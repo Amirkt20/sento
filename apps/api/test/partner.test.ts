@@ -27,7 +27,7 @@ describe('who may do what', () => {
     const offer = { id: 'o1', kind: 'offer', title: 'x', body: '', from: FRIDAY, to: FRIDAY, services: [] };
     const tries: [string, string, object?][] = [
       ['GET', ''], ['GET', `/day?date=${FRIDAY}`], ['POST', '/check-in', { code: r.code }], ['POST', `/reservations/${r.id}/bill`, { total: 1 }],
-      ['POST', `/reservations/${r.id}/no-show`], ['DELETE', `/reservations/${r.id}`], ['POST', `/tables/${r.tableId}/take`, { date: FRIDAY, service: 'dinner', source: 'block' }],
+      ['POST', `/reservations/${r.id}/no-show`], ['POST', `/reservations/${r.id}/call-off`], ['DELETE', `/reservations/${r.id}`], ['POST', `/tables/${r.tableId}/take`, { date: FRIDAY, service: 'dinner', source: 'block' }],
       ['PUT', '/floors', { floors: venue.floors }], ['PUT', '/menu', { menu: [] }], ['PUT', '/offers', offer], ['DELETE', '/offers/o1'], ['GET', '/insights'],
       ['PUT', '/settings', settingsOf(venue)], ['GET', '/members'], ['PUT', '/members', { email: 'a@example.com', role: 'owner' }], ['DELETE', `/members/${stranger.id}`],
       ['GET', '/balance'], ['POST', '/payouts'],

@@ -279,6 +279,26 @@ test.describe('both sides', () => {
     await expect(table(guest, label)).toHaveAttribute('data-look', 'free');
   });
 
+  test('the venue calls a booking off, and the guest gets everything back', async ({ page }) => {
+    const { guest, venue, problems } = await tour(page);
+    const label = await book(guest, 'Rook & Rund');
+    await table(venue, label).click();
+    await venue.getByRole('button', { name: 'We cannot have them' }).click();
+    const sheet = venue.getByRole('dialog');
+    await expect(sheet).toContainText('they get their €30 back');
+    await sheet.getByRole('button', { name: 'Keep it' }).click();
+    await expect(guest.locator('.ticket-status')).toHaveText('Confirmed');
+    await venue.getByRole('button', { name: 'We cannot have them' }).click();
+    await venue.getByRole('button', { name: 'Call it off' }).click();
+    await expect(guest.locator('.ticket-status')).toHaveText('Cancelled');
+    await expect(guest.locator('.ticket-deposit')).toContainText('on its way back');
+    await expect(guest.getByText('Rook & Rund cannot have you after all.')).toBeVisible();
+    await expect(table(venue, label)).toHaveAttribute('data-look', 'closed');
+    await venue.getByRole('button', { name: 'Put it back in the app' }).click();
+    await expect(table(venue, label)).toHaveAttribute('data-look', 'free');
+    expect(problems).toEqual([]);
+  });
+
   test('cancelling late passes the table on, and a walk-in earns the deposit back', async ({ page }) => {
     const { guest, venue } = await tour(page);
     const label = await book(guest, 'Rook & Rund');

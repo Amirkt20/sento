@@ -86,6 +86,8 @@ export function mailFor(kind: Notice['kind'], r: GuestReservation, market: Marke
       return { subject: `A table came free at ${r.venue.name}`, text: `${table}\n\nWe are holding it for you for ${BRAND.waitlistHoldMinutes} minutes: ${web}/checkout/${r.id}\n` };
     case 'deposit_returned':
       return { subject: `${money} is on its way back to you`, text: `${table}\n\nWe have returned your deposit of ${money}. Your bank may need a few days to show it.\n` };
+    case 'called_off':
+      return { subject: `${r.venue.name} cannot have you on ${day}`, text: `${table}\n\n${r.venue.name} had to call this off. We are sorry.${r.depositAmount > 0 ? ` All of your deposit of ${money} is coming back. Your bank may need a few days to show it.` : ''}\n\nFind another table: ${web}\n` };
     case 'deposit_kept':
       return { subject: `Your booking at ${r.venue.name}`, text: `${table}\n\nNobody checked in for this booking, or nobody else took the table, so the deposit of ${money} stays with the venue. If that is wrong, answer this email.\n` };
     default:

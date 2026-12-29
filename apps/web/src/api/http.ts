@@ -199,6 +199,7 @@ export function httpApi({ base = '', approve }: Options = {}): SentoApi {
     venueDay: (id, date) => call('GET', venue(id, `/day?date=${date}`)),
     checkIn: (id, code) => call('POST', venue(id, '/check-in'), { code }),
     closeBill: (id, reservation, total) => call('POST', venue(id, `/reservations/${reservation}/bill`), { total }),
+    callOff: (id, reservation) => call('POST', venue(id, `/reservations/${reservation}/call-off`)),
     markNoShow: (id, reservation) => call('POST', venue(id, `/reservations/${reservation}/no-show`)),
     takeTable: (id, table, date, service, source) => call('POST', venue(id, `/tables/${table}/take`), { date, service, source }),
     freeTable: (id, reservation) => call('DELETE', venue(id, `/reservations/${reservation}`)),

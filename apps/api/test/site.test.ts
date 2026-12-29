@@ -124,7 +124,9 @@ describe('settings', () => {
     const stripe = { ...least, PAYMENTS: 'stripe', STRIPE_PUBLISHABLE_KEY: 'pk', STRIPE_WEBHOOK_SECRET: 'whsec' };
     expect(takesMoney(readConfig({ ...stripe, STRIPE_SECRET_KEY: 'sk_test_1' }))).toBe(false);
     expect(() => readConfig({ ...stripe, STRIPE_SECRET_KEY: 'sk_live_1', COMPANY: 'Sento B.V.' })).toThrow('CONTACT_EMAIL');
-    expect(takesMoney(readConfig({ ...stripe, STRIPE_SECRET_KEY: 'sk_live_1', COMPANY: 'Sento B.V.', CONTACT_EMAIL: 'hello@sento.example' }))).toBe(true);
+    const known = { ...stripe, STRIPE_SECRET_KEY: 'sk_live_1', COMPANY: 'Sento B.V.', CONTACT_EMAIL: 'hello@sento.example' };
+    expect(takesMoney(readConfig(known))).toBe(true);
+    expect(() => readConfig({ ...known, SAMPLE_VENUES: 'yes' })).toThrow('invented venues');
   });
 });
 

@@ -26,9 +26,11 @@ const Env = z.object({
   JWT_SECRET: z.string().min(32, 'JWT_SECRET needs at least 32 characters').optional(),
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_JWKS_URL: z.string().default('https://www.googleapis.com/oauth2/v3/certs'),
+  /** Pretend payments, until there is a key of Stripe. */
   PAYMENTS: z.enum(['fake', 'stripe']).default('fake'),
   STRIPE_SECRET_KEY: z.string().optional(),
   STRIPE_PUBLISHABLE_KEY: z.string().optional(),
+  /** Proves that a report about a payment comes from Stripe. Left empty, the server asks Stripe for the reports itself and keeps the secret in the directory. */
   STRIPE_WEBHOOK_SECRET: z.string().optional(),
   /** Only for tests against a local stand-in for Stripe. */
   STRIPE_API_BASE: z.string().optional(),
@@ -72,6 +74,12 @@ export type Config = Settings & { JWT_SECRET: string };
 /** Stripe's test keys do everything the real ones do, except move money. */
 export const takesMoney = (c: Pick<Settings, 'PAYMENTS' | 'STRIPE_SECRET_KEY'>): boolean => c.PAYMENTS === 'stripe' && !c.STRIPE_SECRET_KEY?.includes('_test_');
 
+/** What follows from a setting, unless somebody says otherwise. */
+const implied = (env: Record<string, string>): Record<string, string> => ({
+  ...(env.RESEND_API_KEY ? { MAIL_FROM: `${BRAND.name} <onboarding@resend.dev>` } : {}),
+  ...(env.STRIPE_SECRET_KEY ? { PAYMENTS: 'stripe' } : {}),
+});
+
 /** What the hosts we know already tell a program about where it runs. Your own settings go before these. */
 function fromHost(env: Record<string, string>): Record<string, string> {
   const database: Record<string, string> = env.DATABASE_URL ? { DIRECTORY_URL: env.DATABASE_URL, REGION_URLS: `eu=${env.DATABASE_URL}`, POOL_SIZE: '6' } : {};
@@ -83,7 +91,7 @@ function fromHost(env: Record<string, string>): Record<string, string> {
 export function readConfig(env: Record<string, string | undefined> = process.env): Settings {
   // Docker and most hosts pass on an empty line for a setting nobody filled in.
   const given = Object.fromEntries(Object.entries(env).filter((e): e is [string, string] => Boolean(e[1])));
-  const parsed = Env.safeParse({ ...fromHost(given), ...(given.RESEND_API_KEY ? { MAIL_FROM: `${BRAND.name} <onboarding@resend.dev>` } : {}), ...given });
+  const parsed = Env.safeParse({ ...fromHost(given), ...implied(given), ...given });
   if (!parsed.success) {
     throw new Error(`Configuration is incomplete:\n${parsed.error.issues.map((i) => `  ${i.path.join('.')}: ${i.message}`).join('\n')}`);
   }
@@ -93,10 +101,11 @@ export function readConfig(env: Record<string, string | undefined> = process.env
     if (at < 1) throw new Error('REGION_URLS must look like "eu=postgres://...,us=postgres://..."');
     return [pair.slice(0, at).trim(), pair.slice(at + 1).trim()] as const;
   }));
-  if (rest.PAYMENTS === 'stripe' && !(rest.STRIPE_SECRET_KEY && rest.STRIPE_WEBHOOK_SECRET && rest.STRIPE_PUBLISHABLE_KEY)) {
-    throw new Error('PAYMENTS=stripe needs STRIPE_SECRET_KEY, STRIPE_PUBLISHABLE_KEY and STRIPE_WEBHOOK_SECRET');
+  if (rest.PAYMENTS === 'stripe' && !(rest.STRIPE_SECRET_KEY && rest.STRIPE_PUBLISHABLE_KEY)) throw new Error('Stripe needs both STRIPE_SECRET_KEY and STRIPE_PUBLISHABLE_KEY');
+  if (takesMoney(rest)) {
+    if (!(rest.COMPANY && rest.CONTACT_EMAIL)) throw new Error('Real payments need COMPANY and CONTACT_EMAIL: people must be able to see whom they pay');
+    if (rest.SAMPLE_VENUES) throw new Error('Real payments and invented venues do not go together. Set SAMPLE_VENUES=no');
   }
-  if (takesMoney(rest) && !(rest.COMPANY && rest.CONTACT_EMAIL)) throw new Error('Real payments need COMPANY and CONTACT_EMAIL: people must be able to see whom they pay');
   if (rest.NODE_ENV === 'production') {
     if (rest.PAYMENTS === 'fake' && env.ALLOW_FAKE_PAYMENTS !== 'yes') {
       throw new Error('PAYMENTS=fake hands out tables without charging anyone. Set ALLOW_FAKE_PAYMENTS=yes if this really is a test site.');

@@ -79,6 +79,11 @@ gets it.
   unique by Stripe's id, refunds and payouts have a key of their own.
 - **A payment can arrive too late.** If the table is still free, the booking
   stands. If not, the money goes straight back.
+- **A venue can call a booking off.** Then the guest gets everything back, however
+  late it is, and the table stays out of the app for that time.
+- **Pretend money stays pretend.** Every payment and every payout account remembers
+  whether it was made without Stripe, in Stripe's test mode, or for real. The worker
+  only sends money back or out for payments of the kind that the site takes now.
 - **Card numbers never come near us.** The form is Stripe's, in Stripe's frame.
 
 ## Live updates
@@ -185,4 +190,6 @@ launch.
 - **Push notifications.** Notices appear in the app and go out by email. An installed
   web app can get them through Web Push; native apps need Apple's and Google's services.
 - **Confirming an email address.** Forgotten passwords are handled; proving an address at sign-up is not.
+- **Closing for a day.** A venue has hours for each day of the week. For a holiday it takes
+  its tables out of the app one at a time.
 - **Moderating** names, menus, offers and pictures after a venue has been let in.

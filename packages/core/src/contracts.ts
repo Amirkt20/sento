@@ -148,7 +148,7 @@ export interface Invitation {
 
 export interface Notice {
   id: string;
-  kind: 'confirmed' | 'table_opened' | 'deposit_returned' | 'deposit_kept' | 'offer' | 'reminder';
+  kind: 'confirmed' | 'table_opened' | 'deposit_returned' | 'deposit_kept' | 'called_off' | 'offer' | 'reminder';
   at: string;
   venueId: string;
   venueName: string;
@@ -334,6 +334,8 @@ export interface SentoApi {
   checkIn(venueId: string, codeOrId: string): Promise<Reservation>;
   closeBill(venueId: string, reservationId: string, total: Minor): Promise<Reservation>;
   markNoShow(venueId: string, reservationId: string): Promise<Reservation>;
+  /** The guest gets everything back, and the table leaves the app for as long as they had it. */
+  callOff(venueId: string, reservationId: string): Promise<Reservation>;
   /** Take a table out of the app for one service: a walk-in, a phone booking, a broken chair. */
   takeTable(venueId: string, tableId: string, date: string, service: ServiceKey, source: 'walk_in' | 'phone' | 'block'): Promise<Reservation>;
   /** Put it back. Guests see it as free at once. */

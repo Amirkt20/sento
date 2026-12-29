@@ -23,7 +23,6 @@ services:
       OPERATOR_PASSWORD: ${OPERATOR_PASSWORD:-only-for-this-machine}
       SAMPLE_VENUES: ${SAMPLE_VENUES:-yes}
       # Empty means: pretend payments, no Google button, emails only in the log.
-      PAYMENTS: ${PAYMENTS:-fake}
       ALLOW_FAKE_PAYMENTS: "yes"
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
       STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY:-}

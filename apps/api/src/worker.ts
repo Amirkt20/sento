@@ -3,6 +3,7 @@ import { businessDate, KEEP_DAYS, MINUTE, SentoError, type Notice } from '@sento
 import { NOBODY } from './config.ts';
 import { mailFor, newVenueMail, Undeliverable, verdictMail, type Mailer } from './mail.ts';
 import { relayOutbox } from './outbox.ts';
+import { accountFor } from './payments.ts';
 import { keepSamplesFresh } from './seed.ts';
 import type { Services } from './services.ts';
 import { onWork, transaction, type JobKind } from './tx.ts';
@@ -138,8 +139,9 @@ export class Worker {
   private async run(pool: pg.Pool, job: Job): Promise<void> {
     switch (job.kind) {
       case 'refund': {
-        const { ref, amount, key } = job.payload as { ref: string; amount: number; key: string };
-        return this.s.payments.refund(ref, amount, key);
+        const { provider, ref, amount, key } = job.payload as { provider: string; ref: string; amount: number; key: string };
+        // Paid while payments were still pretended or tested: there is nothing to send back.
+        return provider === this.s.payments.name ? this.s.payments.refund(ref, amount, key) : undefined;
       }
       case 'transfer': return this.transfer(pool, job);
       case 'remind': return this.s.bookings.remind(job.payload.reservationId as string);
@@ -167,9 +169,14 @@ export class Worker {
 
   private async transfer(pool: pg.Pool, job: Job): Promise<void> {
     const { venueId, amount, currency, reservationId, key } = job.payload as { venueId: string; amount: number; currency: string; reservationId: string; key: string };
-    const { rows } = await pool.query<{ payout_account: string | null }>('SELECT payout_account FROM venues WHERE id = $1', [venueId]);
-    if (!rows[0]?.payout_account) throw new Later('The venue has not entered bank details yet');
-    await this.s.payments.transfer({ account: rows[0].payout_account, amount, currency, reservationId }, key);
+    // A deposit from the time when payments were still pretended or tested never becomes real money.
+    const { rowCount: ours } = await pool.query('SELECT 1 FROM payments WHERE reservation_id = $1 AND provider = $2', [reservationId, this.s.payments.name]);
+    if (ours) {
+      const { rows } = await pool.query<{ payout_account: string | null }>('SELECT payout_account FROM venues WHERE id = $1', [venueId]);
+      const account = accountFor(this.s.payments, rows[0]?.payout_account);
+      if (!account) throw new Later('The venue has not entered bank details yet');
+      await this.s.payments.transfer({ account, amount, currency, reservationId }, key);
+    }
     await transaction(pool, async (db) => {
       // Both or neither: the job is done and the books say so.
       const { rowCount } = await db.query('UPDATE jobs SET done_at = now(), last_error = NULL WHERE id = $1 AND done_at IS NULL', [job.id]);

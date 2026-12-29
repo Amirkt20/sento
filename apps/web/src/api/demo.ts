@@ -1,5 +1,5 @@
 import {
-  addDays, answer, bookingCode, BRAND, businessDate, canAnswer, canArrive, canMarkNoShow, canMove, canSayLate, checkFloors, claimOf, discoverAround,
+  addDays, answer, bookingCode, BRAND, businessDate, canAnswer, canArrive, canCallOff, canMarkNoShow, canMove, canSayLate, checkFloors, claimOf, discoverAround,
   entryAge, fits, isActive, LATE_STEP_MINUTES, mayList, MINUTE, openings, openVenue, overlaps, owedAfterRebooking, planCancel, planHold,
   seatingFor, SentoError, serviceWindow, settleBill, stay, tableOf, tablesOf, toListed, toLocal, townCounts, venuePage, viewerOf, withoutDiets,
   type Answer, type Claim, type DiscoverQuery, type Floor, type FloorDay, type GuestProfile, type GuestReservation, type HoldInput, type Invitation, type LiveEvent,
@@ -450,6 +450,14 @@ export class DemoWorld {
       const endsAt = new Date(Math.min(Date.parse(r.endsAt), Math.max(this.now(), Date.parse(r.startsAt) + MINUTE))).toISOString();
       return this.put({ ...r, status: 'completed', billTotal: total, endsAt, depositStatus: paid > 0 ? 'credited' : r.depositStatus });
     },
+    callOff: (id: string): Reservation => {
+      const r = this.find(id);
+      if (!canCallOff(r)) throw new SentoError('not_allowed_now');
+      const done = this.put({ ...r, status: 'cancelled', depositStatus: r.depositStatus === 'paid' ? 'refunded' : r.depositStatus });
+      this.tell('called_off', done);
+      this.put({ ...r, id: newId('r'), code: bookingCode(), guestId: null, guestName: '', party: 0, source: 'block', arrivedAt: null, lateMinutes: 0, depositAmount: 0, depositStatus: 'none', occasion: null, note: '', diets: [], guests: [] });
+      return done;
+    },
     noShow: (id: string): Reservation => {
       const r = this.find(id);
       if (!canMarkNoShow(this.venue(r.venueId), r, this.now())) throw new SentoError('not_allowed_now');
@@ -589,6 +597,7 @@ export function demoApi(world: DemoWorld, side: 'guest' | 'venue'): SentoApi {
     venueDay: async (id, date) => host.day(id, date),
     checkIn: async (id, code) => host.checkIn(id, code),
     closeBill: async (_venue, id, total) => host.closeBill(id, total),
+    callOff: async (_venue, id) => host.callOff(id),
     markNoShow: async (_venue, id) => host.noShow(id),
     takeTable: async (id, table, date, service, source) => host.take(id, table, date, service, source),
     freeTable: async (_venue, id) => host.free(id),

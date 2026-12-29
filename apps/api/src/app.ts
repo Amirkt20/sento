@@ -336,6 +336,7 @@ export async function makeApp(s: Services, mailer: Mailer): Promise<FastifyInsta
       venue.get('/day', { ...host, schema: { tags: ['venue'], ...at, querystring: z.object({ date: S.date }) } }, async (r) => bookings.day(r.params.id, r.query.date));
       venue.post('/check-in', { ...host, schema: { tags: ['venue'], ...at, body: S.checkIn } }, async (r) => bookings.checkIn(r.params.id, r.body.code));
       venue.post('/reservations/:booking/bill', { ...host, schema: { tags: ['venue'], ...atBooking, body: S.bill } }, async (r) => bookings.closeBill(r.params.id, r.params.booking, r.body.total));
+      venue.post('/reservations/:booking/call-off', { ...host, schema: { tags: ['venue'], ...atBooking, description: 'The guest gets everything back, and the table leaves the app for that time.' } }, async (r) => bookings.callOff(r.params.id, r.params.booking));
       venue.post('/reservations/:booking/no-show', { ...host, schema: { tags: ['venue'], ...atBooking } }, async (r) => bookings.noShow(r.params.id, r.params.booking));
       venue.delete('/reservations/:booking', { ...host, schema: { tags: ['venue'], ...atBooking, description: 'Lifts a walk-in, phone booking or block.' } }, async (r, reply) => {
         await bookings.free(r.params.id, r.params.booking);

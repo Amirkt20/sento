@@ -116,7 +116,7 @@ export function Checkout({ id, diets }: { id: string; diets: readonly Diet[] }) 
           await pay.mutateAsync({ occasion, shareDiets: share, ...(paymentMethod ? { paymentMethod } : {}) });
           nav.swap({ name: 'booking', id: r.id });
         })}>{busy ? t('checkout.paying') : deposit ? t('checkout.pay', { price: f.money(deposit, r.currency) }) : t('checkout.confirm')}</Button>
-        {deposit && !settings.realMoney ? <p className="fine">{t(api.mode === 'demo' ? 'checkout.demo' : 'checkout.test')}</p> : null}
+        {deposit && !settings.realMoney ? <p className="fine">{t(api.mode === 'demo' ? 'checkout.demo' : asksCard ? 'checkout.test_card' : 'checkout.test')}</p> : null}
       </div>
     </div>
   );

@@ -99,6 +99,11 @@ export function canMarkNoShow(venue: Pick<Venue, 'deposit'>, r: Pick<Reservation
   return r.status === 'confirmed' && !r.arrivedAt && now > graceEnds(venue.deposit, Date.parse(r.startsAt), r.lateMinutes);
 }
 
+/** The place cannot have this guest after all. Possible until they sit down, and it never costs the guest anything. */
+export function canCallOff(r: Pick<Reservation, 'status' | 'source'>): boolean {
+  return r.status === 'confirmed' && r.source === 'app';
+}
+
 export function claimOf(r: Reservation, venue: Pick<Venue, 'services'>, market: Pick<Market, 'timeZone'>): Claim | null {
   if (!isActive(r.status)) return null;
   const start = Date.parse(r.startsAt);

@@ -1,10 +1,11 @@
 import { createServer, type Server } from 'node:http';
 import Stripe from 'stripe';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { GuestReservation, Reservation } from '@sento/core';
 import { SentoError } from '@sento/core';
 import { readConfig } from '../src/config.ts';
 import { StripePayments } from '../src/payments.ts';
+import { complete } from '../src/prepare.ts';
 import { transaction } from '../src/tx.ts';
 import { evening, makeOwner, makeWorld, request, type World } from './world.ts';
 
@@ -112,7 +113,7 @@ describe('the venue’s share', () => {
 
   it('is tried again when the processor is down, and never paid twice', async () => {
     await visit();
-    await w.s.dbs.region('eu').query(`UPDATE venues SET payout_account = 'acct_1' WHERE id = 'eu_rookrund'`);
+    await w.s.dbs.region('eu').query(`UPDATE venues SET payout_account = 'fake:acct_1' WHERE id = 'eu_rookrund'`);
     const real = w.payments.transfer.bind(w.payments);
     let calls = 0;
     w.payments.transfer = async (to, key) => {
@@ -144,18 +145,21 @@ describe('the ledger', () => {
 describe('Stripe', () => {
   let server: Server;
   let stripe: StripePayments;
-  const seen: { url: string; body: URLSearchParams; key: string | undefined }[] = [];
-  let next: { status: number; body: object } = { status: 200, body: {} };
+  const seen: { method: string; url: string; body: URLSearchParams; key: string | undefined }[] = [];
+  let next: { status: number; body: object } | ((method: string) => { status: number; body: object }) = { status: 200, body: {} };
+  let base = '';
   beforeAll(async () => {
     server = createServer((q, r) => {
       let body = '';
       q.on('data', (c) => (body += c)).on('end', () => {
-        seen.push({ url: q.url!, body: new URLSearchParams(body), key: q.headers['idempotency-key'] as string | undefined });
-        r.writeHead(next.status, { 'content-type': 'application/json' }).end(JSON.stringify(next.body));
+        seen.push({ method: q.method!, url: q.url!, body: new URLSearchParams(body), key: q.headers['idempotency-key'] as string | undefined });
+        const answer = typeof next === 'function' ? next(q.method!) : next;
+        r.writeHead(answer.status, { 'content-type': 'application/json' }).end(JSON.stringify(answer.body));
       });
     });
     await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-    stripe = new StripePayments({ STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_WEBHOOK_SECRET: 'whsec_test', STRIPE_API_BASE: `http://127.0.0.1:${(server.address() as { port: number }).port}` });
+    base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    stripe = new StripePayments({ STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_WEBHOOK_SECRET: 'whsec_test', STRIPE_API_BASE: base });
   });
   afterAll(() => server.close());
   beforeEach(() => void (seen.length = 0));
@@ -184,6 +188,30 @@ describe('Stripe', () => {
     expect(Object.fromEntries(seen[0]!.body)).toEqual({ payment_intent: 'pi_1', amount: '1200' });
   });
 
+  it('asks for the reports itself, once for each key and address, and keeps the secret', async () => {
+    const url = 'https://sento.example/v1/webhooks/payments';
+    let made = 0;
+    next = (method) => (method === 'GET' ? {
+      status: 200, body: { object: 'list', has_more: false, data: [{ id: 'we_lost', url, metadata: { made_by: 'sento' } }, { id: 'we_by_hand', url, metadata: {} }, { id: 'we_elsewhere', url: 'https://other.example', metadata: { made_by: 'sento' } }] },
+    } : { status: 200, body: { id: 'we_new', secret: `whsec_${++made}` } });
+    const { STRIPE_WEBHOOK_SECRET: _none, ...rest } = w.s.config;
+    const settings = { ...rest, PAYMENTS: 'stripe' as const, STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_API_BASE: base, WEB_ORIGIN: 'https://sento.example' };
+    // Two servers that start at the same moment.
+    const secrets = (await Promise.all([complete(settings), complete(settings)])).map((c) => c.STRIPE_WEBHOOK_SECRET);
+    expect(new Set(secrets).size).toBe(1);
+    expect(seen.filter((s) => s.method === 'POST')).toHaveLength(1);
+    expect(seen.filter((s) => s.method === 'DELETE').map((s) => s.url)).toEqual(['/v1/webhook_endpoints/we_lost']);
+    expect(Object.fromEntries(seen.find((s) => s.method === 'POST')!.body)).toEqual({ url, 'enabled_events[0]': 'payment_intent.succeeded', 'metadata[made_by]': 'sento' });
+    expect((await complete({ ...settings, STRIPE_SECRET_KEY: 'sk_test_y' })).STRIPE_WEBHOOK_SECRET).not.toBe(secrets[0]);
+    expect((await complete({ ...settings, STRIPE_WEBHOOK_SECRET: 'whsec_by_hand' })).STRIPE_WEBHOOK_SECRET).toBe('whsec_by_hand');
+
+    next = { status: 401, body: { error: { type: 'invalid_request_error', message: 'Invalid API Key provided.' } } };
+    await expect(complete({ ...settings, STRIPE_SECRET_KEY: 'sk_test_z' })).rejects.toThrow(/Invalid API Key provided\. Make a webhook there by hand/);
+    // Nothing half done stays behind: the next start tries again.
+    next = () => ({ status: 200, body: { object: 'list', has_more: false, data: [], id: 'we_new', secret: 'whsec_later' } });
+    expect((await complete({ ...settings, STRIPE_SECRET_KEY: 'sk_test_z' })).STRIPE_WEBHOOK_SECRET).toBe('whsec_later');
+  });
+
   it('believes a webhook only when it is signed with our secret', () => {
     const body = JSON.stringify({ id: 'evt_1', object: 'event', type: 'payment_intent.succeeded', data: { object: { id: 'pi_1', amount_received: 3000, metadata: { reservation_id: 'eu_r1' } } } });
     const signed = (secret: string, timestamp = Math.floor(Date.now() / 1000)) => Stripe.webhooks.generateTestHeaderString({ payload: body, secret, timestamp });
@@ -196,11 +224,49 @@ describe('Stripe', () => {
   });
 });
 
+describe('from pretend payments to Stripe', () => {
+  const become = (name: 'fake' | 'stripe_test') => void Object.assign(w.payments, { name });
+  afterEach(() => become('fake'));
+
+  it('sends nobody money that never came in, and still closes the books', async () => {
+    const [guest, owner] = [await w.join(), await makeOwner(w)];
+    await owner.call('POST', '/partner/venues/eu_rookrund/payouts');
+    const [cancelled, visited] = [await w.book(guest, { startsAt: evening('19:00', '2027-01-20') }), await w.book(guest)];
+
+    become('stripe_test');
+    await guest.call('POST', `/reservations/${cancelled.id}/cancel`);
+    w.clock.to(evening('19:00'));
+    await owner.call('POST', '/partner/venues/eu_rookrund/check-in', { code: visited.id });
+    await owner.call('POST', `/partner/venues/eu_rookrund/reservations/${visited.id}/bill`, { total: 9000 });
+    await w.tick();
+    expect([w.payments.refunds, w.payments.transfers, w.errors]).toEqual([[], [], []]);
+    expect((await owner.call('GET', '/partner/venues/eu_rookrund/balance')).body).toEqual({ currency: 'EUR', earned: 2925, paidOut: 2925 });
+  });
+
+  it('asks a venue for its bank details again', async () => {
+    const [guest, owner] = [await w.join(), await makeOwner(w)];
+    await owner.call('POST', '/partner/venues/eu_rookrund/payouts');
+    become('stripe_test');
+    const r = await w.book(guest);
+    w.clock.to(evening('19:00'));
+    await owner.call('POST', '/partner/venues/eu_rookrund/check-in', { code: r.id });
+    await owner.call('POST', `/partner/venues/eu_rookrund/reservations/${r.id}/bill`, { total: 9000 });
+    await w.tick();
+    expect(w.payments.transfers).toEqual([]);
+    await owner.call('POST', '/partner/venues/eu_rookrund/payouts');
+    w.clock.now += 7 * 3_600_000;
+    await w.tick();
+    expect(w.payments.transfers).toMatchObject([{ account: 'fake_acct_eu_rookrund', amount: 2925 }]);
+  });
+});
+
 describe('the configuration', () => {
   const base = { DIRECTORY_URL: 'postgres://x', REGION_URLS: 'eu=postgres://x', JWT_SECRET: 'x'.repeat(40) };
   it('will not start a real server that hands out tables for free', () => {
     expect(() => readConfig({ ...base, NODE_ENV: 'production' })).toThrow(/PAYMENTS=fake/);
     expect(() => readConfig({ ...base, PAYMENTS: 'stripe' })).toThrow(/STRIPE_SECRET_KEY/);
+    // The keys alone are enough to switch it on.
+    expect(readConfig({ ...base, NODE_ENV: 'production', STRIPE_SECRET_KEY: 'sk_test_1', STRIPE_PUBLISHABLE_KEY: 'pk_test_1' }).PAYMENTS).toBe('stripe');
     expect(() => readConfig({ ...base, JWT_SECRET: 'short' })).toThrow(/JWT_SECRET/);
   });
 });

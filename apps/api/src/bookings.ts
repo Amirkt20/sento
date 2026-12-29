@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import {
-  addDays, answer, bookingCode, BRAND, businessDate, canAnswer, canArrive, canMarkNoShow, canMove, canSayLate, checkEntryAge, entryAge, LATE_STEP_MINUTES, MINUTE, planCancel, planHold,
+  addDays, answer, bookingCode, BRAND, businessDate, canAnswer, canArrive, canCallOff, canMarkNoShow, canMove, canSayLate, checkEntryAge, claimOf, entryAge, LATE_STEP_MINUTES, MINUTE, planCancel, planHold,
   planStay, seatingFor, SentoError, serviceWindow, settleBill, stay, tableOf, tablesOf, toLocal, withoutDiets,
   type Answer, type DepositStatus, type Diet, type GuestReservation, type HoldInput, type Invitation, type Market, type Minor, type Notice, type Occasion, type PayInput, type Reservation,
   type ReservationSource, type ReservationStatus, type ServiceKey, type TableGuest, type Venue, type VenueDay, type VenueInsights, type WaitInput,
@@ -166,15 +166,15 @@ export class Bookings {
   // ── Money ──────────────────────────────────────────────────────────────────
 
   private async refund(tx: Tx, r: Reservation, amount: Minor, memo: string): Promise<void> {
-    const { rows } = await tx.query<{ id: string; provider_ref: string; refunded: number }>(
+    const { rows } = await tx.query<{ id: string; provider: string; provider_ref: string; refunded: number }>(
       // Newest first: when somebody managed to pay twice, the second payment is the one that goes back.
-      'SELECT id, provider_ref, refunded FROM payments WHERE reservation_id = $1 AND amount - refunded >= $2 ORDER BY created_at DESC LIMIT 1 FOR UPDATE', [r.id, amount]);
+      'SELECT id, provider, provider_ref, refunded FROM payments WHERE reservation_id = $1 AND amount - refunded >= $2 ORDER BY created_at DESC LIMIT 1 FOR UPDATE', [r.id, amount]);
     const p = rows[0];
     if (!p) throw new Error(`Nothing to refund for ${r.id}`);
     await tx.query('UPDATE payments SET refunded = refunded + $2 WHERE id = $1', [p.id, amount]);
     tx.post(r, memo, [['deposits', amount], ['processor', -amount]]);
     // The key names this exact refund, so however often the job runs, the money moves once.
-    tx.enqueue('refund', { ref: p.provider_ref, amount, key: `refund:${p.id}:${p.refunded}` });
+    tx.enqueue('refund', { provider: p.provider, ref: p.provider_ref, amount, key: `refund:${p.id}:${p.refunded}` });
   }
 
   private payVenue(tx: Tx, r: Reservation, amount: Minor, memo: string): void {
@@ -511,6 +511,21 @@ export class Bookings {
     await tx.query(
       `UPDATE reservations SET during = tstzrange(lower(during), LEAST(upper(during), GREATEST($2::timestamptz, lower(during) + interval '1 minute'))) WHERE id = $1`,
       [id, new Date(this.d.now())]);
+  }
+
+  callOff(venueId: string, id: string): Promise<Reservation> {
+    return this.asStaff(venueId, id, async (tx, r, venue) => {
+      if (!canCallOff(r)) throw new SentoError('not_allowed_now');
+      const market = await this.d.market(venue.marketId);
+      const claim = claimOf(r, venue, market)!;
+      const paid = r.depositStatus === 'paid';
+      const done = await this.update(tx, id, { status: 'cancelled', deposit_status: paid ? 'refunded' : r.depositStatus });
+      if (paid) await this.refund(tx, r, r.depositAmount, 'called off by the venue');
+      await this.tell(tx, done, 'called_off');
+      // Whatever is wrong with this table, it would be just as wrong for the next guest.
+      await this.insert(tx, { venue, market, tableId: r.tableId, guest: null, party: 0, service: r.service, startsAt: Date.parse(r.startsAt), claim, source: 'block', status: 'confirmed', deposit: 0 });
+      return done;
+    });
   }
 
   noShow(venueId: string, id: string): Promise<Reservation> {

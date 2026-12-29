@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
-  canMarkNoShow, currencyDigits, dietsAt, isActive, settleBill, tableOf, toLocal, windowsOn,
+  canCallOff, canMarkNoShow, currencyDigits, dietsAt, isActive, settleBill, tableOf, toLocal, windowsOn,
   type Market, type FloorTable, type Reservation, type ServiceKey, type Venue,
 } from '@sento/core';
 import { useAction, useNow, useVenueDay } from '../api/context.tsx';
@@ -9,7 +9,7 @@ import { DayStrip } from '../guest/Explore.tsx';
 import type { Viewing } from '../guest/VenueScreen.tsx';
 import { useFormats, useText } from '../i18n/index.tsx';
 import { Icon } from '../ui/Icon.tsx';
-import { Button, Chip, Empty, Field, Loading, Segmented, useRun, useSay } from '../ui/kit.tsx';
+import { Button, Chip, Empty, Field, Loading, Segmented, Sheet, useRun, useSay } from '../ui/kit.tsx';
 
 const REFRESH = ['day', 'floor', 'discover', 'reservations'];
 
@@ -50,8 +50,11 @@ function BookingCard({ venue, market, r }: { venue: Venue; market: Market; r: Re
   const t = useText();
   const f = useFormats();
   const now = useNow(5000);
+  const say = useSay();
   const [busy, run] = useRun();
+  const [sure, setSure] = useState(false);
   const checkIn = useAction((api, id: string) => api.checkIn(venue.id, id), REFRESH);
+  const callOff = useAction((api, id: string) => api.callOff(venue.id, id), REFRESH);
   const noShow = useAction((api, id: string) => api.markNoShow(venue.id, id), REFRESH);
   const free = useAction((api, id: string) => api.freeTable(venue.id, id), REFRESH);
   const own = r.source !== 'app';
@@ -67,6 +70,15 @@ function BookingCard({ venue, market, r }: { venue: Venue; market: Market; r: Re
       {r.status === 'confirmed' && r.source === 'app' ? (
         <div className="two-buttons"><Button busy={busy} icon="chair" onClick={() => run(() => checkIn.mutateAsync(r.id))}>{t('host.seat')}</Button>
           {canMarkNoShow(venue, r, now) ? <Button kind="line" busy={busy} onClick={() => run(() => noShow.mutateAsync(r.id))}>{t('host.no_show')}</Button> : null}</div>
+      ) : null}
+      {canCallOff(r) ? <button type="button" className="text-link" onClick={() => setSure(true)}>{t('host.cannot')}</button> : null}
+      {sure ? (
+        <Sheet title={t('host.call_off_title', { name: r.guestName })} onClose={() => setSure(false)} footer={<><Button kind="line" onClick={() => setSure(false)}>{t('cancel.stay')}</Button><Button kind="danger" busy={busy} onClick={async () => {
+          if (await run(() => callOff.mutateAsync(r.id))) say(t('host.called_off', { name: r.guestName }), 'good');
+          setSure(false);
+        }}>{t('host.call_off')}</Button></>}>
+          <p>{r.depositStatus === 'paid' ? t('host.call_off_paid', { price: f.money(r.depositAmount, r.currency) }) : t('host.call_off_free')}</p><p>{t('host.call_off_table', { table: r.tableLabel })}</p>
+        </Sheet>
       ) : null}
       {r.status === 'seated' && r.source === 'app' ? <Bill venue={venue} r={r} market={market} /> : null}
       {own && isActive(r.status) ? <Button wide kind="soft" icon="undo" busy={busy} onClick={() => run(() => free.mutateAsync(r.id))}>{t('host.free')}</Button> : null}

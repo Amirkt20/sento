@@ -41,9 +41,12 @@ database is deleted after a month. So this is a place to try things, not to live
 
 ### From trying to real
 
-1. **Stripe.** Make an account with Connect and iDEAL switched on, and set `PAYMENTS=stripe` with the three
-   Stripe keys. Add a webhook for `https://your-address/v1/webhooks/payments` with the event
-   `payment_intent.succeeded`. Start in test mode.
+1. **Stripe.** Make an account with iDEAL and Connect switched on, and set its two keys: `STRIPE_PUBLISHABLE_KEY` and
+   `STRIPE_SECRET_KEY`. The server then asks Stripe for the reports about payments by itself. Start with the test
+   keys: everything looks and works like the real thing, and no money moves. To change to real money, set the live
+   keys, `COMPANY`, `CONTACT_EMAIL` and `SAMPLE_VENUES=no`; without all of these the server does not start. What was
+   pretended or tested before stays pretend: it never turns into a real refund or payout, and venues enter their
+   bank details again.
 2. **Google.** Make an OAuth client ("Web application") with your address as an authorised JavaScript origin, and
    set `GOOGLE_CLIENT_ID`. The button appears by itself. On Google's Branding page, give the addresses `/privacy` and
    `/terms` of your site, and then publish the app on the Audience page.
@@ -53,7 +56,7 @@ database is deleted after a month. So this is a place to try things, not to live
    that, add the domain at Resend and set `MAIL_FROM`, such as `Sento <hello@your-domain>`: from then on everybody
    gets confirmations, and people can get a new password.
 4. **Who you are.** Set `COMPANY` (name, address, company number) and `CONTACT_EMAIL`. Both appear on `/privacy` and
-   `/terms`, and the server does not take real money without them. What those pages say is in
+   `/terms`, and answers to our mails go to the second one. What those pages say is in
    `apps/web/src/i18n/en.ts`. Let a lawyer read it before you take real money.
 5. **A domain.** Point it at the host, set `WEB_ORIGIN`, and add it to Google's list of origins.
 6. Set `SAMPLE_VENUES=no` when the first real places are in.

@@ -3,7 +3,7 @@ import {
   type Market, type Floor, type Member, type MenuSection, type NewVenue, type Offer, type Photo, type Venue, type VenueRole, type VenueSettings, type VenueToReview,
 } from '@sento/core';
 import { newId, regionOf, type Databases, type Db } from './db.ts';
-import type { PaymentProvider } from './payments.ts';
+import { accountFor, type PaymentProvider } from './payments.ts';
 import type { Photos } from './photos.ts';
 import { channelFor, transaction } from './tx.ts';
 import type { User, Users } from './users.ts';
@@ -205,8 +205,8 @@ export class Partners {
     const venue = await this.d.venues.get(venueId);
     const market = await this.d.market(venue.marketId);
     const { rows } = await db.query<{ payout_account: string | null }>('SELECT payout_account FROM venues WHERE id = $1', [venueId]);
-    const link = await this.d.payments.payoutLink(rows[0]!.payout_account, { id: venueId, name: venue.name, country: market.country }, returnUrl);
-    await db.query('UPDATE venues SET payout_account = $2 WHERE id = $1', [venueId, link.account]);
+    const link = await this.d.payments.payoutLink(accountFor(this.d.payments, rows[0]!.payout_account), { id: venueId, name: venue.name, country: market.country }, returnUrl);
+    await db.query('UPDATE venues SET payout_account = $2 WHERE id = $1', [venueId, `${this.d.payments.name}:${link.account}`]);
     return { url: link.url };
   }
 
