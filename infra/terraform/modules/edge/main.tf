@@ -217,8 +217,8 @@ resource "aws_cloudfront_response_headers_policy" "web" {
       override = true
       content_security_policy = join("; ", [
         "default-src 'self'",
-        "script-src 'self' https://js.stripe.com https://accounts.google.com/gsi/client",
-        "frame-src https://js.stripe.com https://hooks.stripe.com https://accounts.google.com/gsi/",
+        "script-src 'self' https://js.stripe.com https://*.js.stripe.com https://accounts.google.com/gsi/client",
+        "frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://accounts.google.com/gsi/",
         "connect-src 'self' https://api.stripe.com https://accounts.google.com/gsi/ https://api.pdok.nl",
         "style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style",
         "img-src 'self' data: blob: https://*.stripe.com https://service.pdok.nl",

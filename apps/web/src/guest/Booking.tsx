@@ -47,7 +47,7 @@ export function useWhenText(): (r: GuestReservation, market: Market) => string {
 
 const OCCASIONS: Occasion[] = ['birthday', 'anniversary', 'date', 'business'];
 
-export function Checkout({ id, diets }: { id: string; diets: readonly Diet[] }) {
+export function Checkout({ id, diets, refused = false }: { id: string; diets: readonly Diet[]; refused?: boolean }) {
   const t = useText();
   const f = useFormats();
   const nav = useNav();
@@ -108,7 +108,7 @@ export function Checkout({ id, diets }: { id: string; diets: readonly Diet[] }) 
       <div className="chips">{OCCASIONS.map((o) => <button key={o} type="button" className="chip" aria-pressed={occasion === o} onClick={() => setOccasion(occasion === o ? null : o)}><span>{t(`occasion.${o}`)}</span></button>)}</div>
       {diets.length ? <Switch on={share} onChange={setShare} label={t('checkout.share')} hint={f.list(diets.map((d) => t(`diet.${d}`)))} /> : null}
 
-      {asksCard ? <><h2>{t('checkout.card')}</h2><CardForm ref={card} amount={deposit} currency={r.currency} returnUrl={`${location.origin}/booking/${r.id}`} /></> : null}
+      {asksCard ? <><h2>{t('checkout.card')}</h2>{refused ? <p className="notice-box" role="alert">{t('checkout.bank_refused')}</p> : null}<CardForm ref={card} amount={deposit} currency={r.currency} returnUrl={`${location.origin}/booking/${r.id}`} /></> : null}
       <div className="checkout-pay">
         <Button wide icon={deposit ? 'card' : 'check'} busy={busy} onClick={() => run(async () => {
           const paymentMethod = asksCard ? await card.current?.token() : undefined;
@@ -163,8 +163,8 @@ function CalendarButton({ r }: { r: GuestReservation }) {
   return <Button wide kind="line" icon="calendar" onClick={save}>{t('booking.calendar')}</Button>;
 }
 
-/** Some banks send the guest away and back again. The money has arrived; the message that says so is a second behind. */
-const backFromBank = () => new URLSearchParams(location.search).get('redirect_status') === 'succeeded';
+/** Some banks send the guest away and back again. `succeeded` means that the money has arrived; the message that says so is a second behind. */
+const fromBank = (): string | null => new URLSearchParams(location.search).get('redirect_status');
 
 export function BookingScreen({ id }: { id: string }) {
   const t = useText();
@@ -180,7 +180,7 @@ export function BookingScreen({ id }: { id: string }) {
   const arrive = useAction((a, input: string) => a.arrived(input), ['reservations', 'day']);
   const review = useAction((a, stars: number) => a.review(id, stars), ['reservations', 'discover', 'venue']);
   if (pending) return <Loading />;
-  if (r?.status === 'held') return api.mode === 'live' && backFromBank() ? <div className="screen"><Empty title={t('checkout.bank')} action={<Loading />} /></div> : <Checkout id={id} diets={[]} />;
+  if (r?.status === 'held') return api.mode === 'live' && fromBank() === 'succeeded' ? <div className="screen"><Empty title={t('checkout.bank')} action={<Loading />} /></div> : <Checkout id={id} diets={[]} refused={fromBank() === 'failed'} />;
   if (!r || !market) return <div className="screen"><Empty title={t('booking.missing')} action={<Button onClick={() => nav.go({ name: 'bookings' })}>{t('tabs.bookings')}</Button>} /></div>;
   const start = Date.parse(r.startsAt);
   const { lat, lng } = r.venue.location;

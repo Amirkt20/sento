@@ -304,7 +304,7 @@ const FAKE_STRIPE = `
   window.stripeCalls = [];
   window.Stripe = (key) => ({
     elements: (o) => ({
-      create: () => ({ mount: (at) => { at.innerHTML = '<label>Card <input id="pretend-card"></label>'; window.stripeCalls.push(['elements', key, o.amount, o.currency]); }, destroy() {}, on() {} }),
+      create: () => ({ mount: (at) => { at.innerHTML = '<label>Card <input id="pretend-card"></label>'; window.stripeCalls.push(['elements', key, o.amount, o.currency, o.paymentMethodConfiguration]); }, destroy() {}, on() {} }),
       submit: async () => (document.getElementById('pretend-card').value ? {} : { error: { type: 'validation_error' } }),
     }),
     createConfirmationToken: async (o) => (window.stripeCalls.push(['token', o.params.return_url]), { confirmationToken: { id: document.getElementById('pretend-card').value } }),
@@ -315,10 +315,10 @@ test('paying by card: an empty form, a refused card, then one the bank wants to 
   const { page, problems } = await guest(browser, 'Carla Card', '1991-01-01', 'Amsterdam', async (p) => {
     await p.route('**/v1/settings', async (route) => {
       const response = await route.fetch();
-      return route.fulfill({ response, json: { ...await response.json(), stripe: 'pk_test_from_the_test' } });
+      return route.fulfill({ response, json: { ...await response.json(), stripe: 'pk_test_from_the_test', waysToPay: 'pmc_from_the_test' } });
     });
   });
-  await page.route('https://js.stripe.com/**', (route) => route.fulfill({ contentType: 'text/javascript', body: FAKE_STRIPE }));
+  await page.route('https://js.stripe.com/endive/stripe.js', (route) => route.fulfill({ contentType: 'text/javascript', body: FAKE_STRIPE }));
   await visit(page, 'Rook & Rund', 3);
   await page.locator('.table[data-look="free"]').first().click();
   await page.getByRole('button', { name: /^Hold it for/ }).click();
@@ -329,16 +329,20 @@ test('paying by card: an empty form, a refused card, then one the bank wants to 
   await card.fill('declined');
   await pay.click();
   await expect(page.locator('.messages')).toContainText('The payment was refused');
+  // Back from a bank that said no: the table is still theirs, and they can choose another way to pay.
+  const booking = page.url().replace(/^.*\//, '');
+  await page.goto(`/booking/${booking}?redirect_status=failed`);
+  await expect(page.getByRole('alert')).toContainText('Your bank did not finish the payment, and nothing was taken.');
+  await expect(card).toBeVisible();
   // The bank approves, and tells the server through the webhook.
   await page.exposeFunction('bank', async () => {
-    const id = page.url().split('/').pop();
-    await request.post('/v1/webhooks/payments', { data: { type: 'paid', reservationId: id, ref: `pi_${id}`, amount: 3000 } });
+    await request.post('/v1/webhooks/payments', { data: { type: 'paid', reservationId: booking, ref: `pi_${booking}`, amount: 3000 } });
   });
   await card.fill('needs_guest');
   await pay.click();
   await expect(page.locator('.ticket-status')).toHaveText('Confirmed', { timeout: 10_000 });
   const calls = await page.evaluate(() => (window as unknown as { stripeCalls: unknown[][] }).stripeCalls);
-  expect(calls[0]).toEqual(['elements', 'pk_test_from_the_test', 3000, 'eur']);
+  expect(calls[0]).toEqual(['elements', 'pk_test_from_the_test', 3000, 'eur', 'pmc_from_the_test']);
   expect(calls.filter(([what]) => what === 'approve')).toEqual([['approve', 'fake_secret']]);
   expect(problems).toEqual([]);
   // And the policy is really there: something it does not allow is stopped.

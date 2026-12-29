@@ -71,7 +71,8 @@ gets it.
 
 - **A deposit is a part-payment.** Stripe takes it into the platform's account. It
   moves to the venue only when the bill is closed or the guest did not come. Until
-  then a refund needs nobody else's balance.
+  then a refund needs nobody else's balance. The venue is paid out of that very
+  payment, so it does not matter that Stripe needs days to add it to our balance.
 - **The books are double entry.** Every movement is a set of rows that adds up to
   zero. The database checks that at commit and never lets a row change.
 - **Things happen once.** A lost answer means the phone asks again, and Stripe
@@ -79,6 +80,10 @@ gets it.
   unique by Stripe's id, refunds and payouts have a key of their own.
 - **A payment can arrive too late.** If the table is still free, the booking
   stands. If not, the money goes straight back.
+- **Nobody pays and has no table.** With iDEAL the guest leaves for their bank, and
+  Stripe reports how that ended. The worker also looks by itself, every twenty
+  seconds, in case the report got lost. Once the table is gone it closes the
+  payment, so nobody pays for nothing either.
 - **A venue can call a booking off.** Then the guest gets everything back, however
   late it is, and the table stays out of the app for that time.
 - **Pretend money stays pretend.** Every payment and every payout account remembers

@@ -41,12 +41,15 @@ database is deleted after a month. So this is a place to try things, not to live
 
 ### From trying to real
 
-1. **Stripe.** Make an account with iDEAL and Connect switched on, and set its two keys: `STRIPE_PUBLISHABLE_KEY` and
-   `STRIPE_SECRET_KEY`. The server then asks Stripe for the reports about payments by itself. Start with the test
-   keys: everything looks and works like the real thing, and no money moves. To change to real money, set the live
-   keys, `COMPANY`, `CONTACT_EMAIL` and `SAMPLE_VENUES=no`; without all of these the server does not start. What was
-   pretended or tested before stays pretend: it never turns into a real refund or payout, and venues enter their
-   bank details again.
+1. **Stripe.** Make an account, switch Connect on (it pays the venues), and set its two keys:
+   `STRIPE_PUBLISHABLE_KEY` and `STRIPE_SECRET_KEY`. The server does the rest when it starts: it asks Stripe to report
+   payments, registers your address for Apple Pay and Google Pay, and makes a list of ways to pay that is called
+   Sento, with iDEAL, cards, both wallets and Bancontact. Change that list in Stripe under **Settings: Payment
+   methods**. Start with the test keys: everything looks and works like the real thing, and no money moves. To change
+   to real money, set the live keys, `COMPANY`, `CONTACT_EMAIL` and `SAMPLE_VENUES=no`; without all of these the server
+   does not start. For iDEAL, Stripe wants to see your company number and an address to write to on the site, so put
+   both in there. What was pretended or tested before stays pretend: it never turns into a real refund or payout, and
+   venues enter their bank details again.
 2. **Google.** Make an OAuth client ("Web application") with your address as an authorised JavaScript origin, and
    set `GOOGLE_CLIENT_ID`. The button appears by itself. On Google's Branding page, give the addresses `/privacy` and
    `/terms` of your site, and then publish the app on the Audience page.
@@ -94,9 +97,9 @@ account**. Expect to spend a day on the first one.
 
    Commit the `.terraform.lock.hcl` that this writes.
 
-4. In Stripe, add a webhook for `https://your-domain/v1/webhooks/payments` with the event
-   `payment_intent.succeeded`, and copy its signing secret. Do all of this in test mode
-   first.
+4. In Stripe, add a webhook for `https://your-domain/v1/webhooks/payments` with the events
+   `payment_intent.succeeded` and `refund.failed`, and copy its signing secret. Do all of
+   this in test mode first.
 5. Let GitHub into the AWS account without a stored key:
    [GitHub's guide](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws)
    shows the role to make. Limit it to this repository and to the environment
@@ -130,6 +133,7 @@ the previous version working: add first, use it, and remove in a later deploy.
 | Errors in the log | The log group of that region, for example `/sento-eu/server`. A failed refund or payout is retried for ever, more and more slowly; the message says why. |
 | Requests answered with a server error, or slow | Is a database near its largest size? Then the log. |
 | Servers that do not answer | The last deploy, then the log |
+| An email that a refund came back | The guest's bank did not take it, and the money is in your Stripe balance again. Ask the guest for another account. |
 | Database near its largest size | Raise `database_max`. If one region stays busy, plan to split it. |
 | No worker is running | Live updates, emails, refunds and payouts are waiting. Nothing is lost. |
 

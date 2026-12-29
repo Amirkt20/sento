@@ -174,7 +174,7 @@ export class Bookings {
     await tx.query('UPDATE payments SET refunded = refunded + $2 WHERE id = $1', [p.id, amount]);
     tx.post(r, memo, [['deposits', amount], ['processor', -amount]]);
     // The key names this exact refund, so however often the job runs, the money moves once.
-    tx.enqueue('refund', { provider: p.provider, ref: p.provider_ref, amount, key: `refund:${p.id}:${p.refunded}` });
+    tx.enqueue('refund', { provider: p.provider, ref: p.provider_ref, amount, reservationId: r.id, key: `refund:${p.id}:${p.refunded}` });
   }
 
   private payVenue(tx: Tx, r: Reservation, amount: Minor, memo: string): void {
@@ -231,7 +231,10 @@ export class Bookings {
     const charge = await this.d.payments.charge({
       reservationId: id, amount: r.depositAmount, currency: r.currency, returnUrl: `${this.d.config.WEB_ORIGIN}/booking/${id}`, ...(input.paymentMethod ? { method: input.paymentMethod } : {}),
     });
-    if (charge.status === 'needs_guest') return { reservation: await this.forGuest(r), clientSecret: charge.clientSecret };
+    if (charge.status === 'needs_guest') {
+      await transaction(db, async (tx) => tx.enqueue('chase', { provider: this.d.payments.name, ref: charge.ref, reservationId: id }, new Date(this.d.now() + 20_000)));
+      return { reservation: await this.forGuest(r), clientSecret: charge.clientSecret };
+    }
     return { reservation: await this.forGuest(await this.paid(id, charge.ref, r.depositAmount)) };
   }
 
@@ -287,6 +290,26 @@ export class Bookings {
       this.changed(tx, r);
       return r.depositStatus === 'paid' ? r : this.update(tx, id, { deposit_status: 'refunded' });
     });
+  }
+
+  /**
+   * How a payment ended that the guest took to the bank. The webhook usually says so first. This is for when that got
+   * lost, because nobody may pay and then have no table. And it closes the payment once the table is gone, so that
+   * nobody pays for nothing. False while the guest may still be busy.
+   */
+  async chase(id: string, ref: string): Promise<boolean> {
+    const seen = await this.d.payments.look(ref);
+    if (seen.status === 'paid') await this.paid(id, ref, seen.amount);
+    if (seen.status !== 'open') return true;
+    const { rowCount: waiting } = await this.d.dbs.forId(id).query(`SELECT 1 FROM reservations WHERE id = $1 AND status = 'held'`, [id]);
+    if (waiting) return false;
+    await this.d.payments.cancel(ref);
+    return true;
+  }
+
+  /** The guest's bank did not take the money back. A person has to look at that. */
+  async refundFailed(id: string, ref: string, amount: Minor): Promise<void> {
+    await transaction(this.d.dbs.forId(id), async (tx) => tx.enqueue('refund_failed', { reservationId: id, ref, amount }));
   }
 
   /** Someone took a table that another guest had passed on after the deadline: that guest gets the deposit back. */

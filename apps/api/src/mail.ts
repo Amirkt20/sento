@@ -100,6 +100,15 @@ export const resetMail = (link: string, minutes: number): { subject: string; tex
   text: `Somebody, hopefully you, asked for a new password.\n\nChoose one here: ${link}\n\nThe link works once, for ${minutes} minutes. If it was not you, do nothing: your password stays as it is.\n`,
 });
 
+/** For the operator. The guest has a right to this money, and no machine can find out where else to send it. */
+export const refundFailedMail = (r: GuestReservation, amount: number, guest: { email: string } | null): { subject: string; text: string } => {
+  const money = formatMoney(amount, r.currency, 'en');
+  return {
+    subject: `A refund of ${money} came back`,
+    text: `${r.guestName} was to get ${money} back for a booking at ${r.venue.name}, but their bank did not take it. The money is in your Stripe balance again.\n\n${guest ? `Ask them for another account and send it by hand: ${guest.email}` : 'Their account here has been deleted, so there is no address to write to.'}\n\nBooking ${r.id}\n`,
+  };
+};
+
 export const newVenueMail = (v: Pick<VenueToReview, 'name' | 'area' | 'town' | 'registration'>, web: string): { subject: string; text: string } => ({
   subject: `New place to check: ${v.name}, ${v.town}`,
   text: `${v.name}, ${v.area}, ${v.town}\nKVK ${v.registration}\n\nCheck it here, under "To check": ${web}/venue-app\n`,

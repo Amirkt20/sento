@@ -158,7 +158,7 @@ export async function makeApp(s: Services, mailer: Mailer): Promise<FastifyInsta
     return reply.code(leaving ? 503 : 200).send({ ready: !leaving, directory, shared: redis, regions: Object.fromEntries(regions) });
   });
   const settings: SiteSettings = {
-    google: config.GOOGLE_CLIENT_ID ?? null, stripe: config.PAYMENTS === 'stripe' ? config.STRIPE_PUBLISHABLE_KEY ?? null : null,
+    google: config.GOOGLE_CLIENT_ID ?? null, stripe: config.PAYMENTS === 'stripe' ? config.STRIPE_PUBLISHABLE_KEY ?? null : null, waysToPay: config.STRIPE_PAYMENT_METHODS ?? null,
     realMoney: takesMoney(config), mail: reachesGuests(config),
     mapTiles: config.MAP_TILES === 'none' ? null : config.MAP_TILES, addresses: config.ADDRESS_SEARCH,
     company: config.COMPANY ?? null, contact: config.CONTACT_EMAIL ?? null,
@@ -368,8 +368,8 @@ export async function makeApp(s: Services, mailer: Mailer): Promise<FastifyInsta
         return partners.members(r.params.id);
       });
       venue.get('/balance', { ...owner, schema: { tags: ['venue'], ...at } }, async (r) => partners.balance(r.params.id));
-      venue.post('/payouts', { ...owner, schema: { tags: ['venue'], ...at, description: 'A link to enter bank details with the payment processor.' } },
-        async (r) => partners.payoutLink(r.params.id, `${config.WEB_ORIGIN.split(',')[0]}/venue-app/${r.params.id}`));
+      venue.post('/payouts', { ...owner, schema: { tags: ['venue'], ...at, description: 'A link to enter bank details with the payment processor, and later to see the payouts there.' } },
+        async (r) => partners.payoutLink(r.params.id, await me(r), `${config.WEB_ORIGIN.split(',')[0]}/venue-app/${r.params.id}`));
     }, { prefix: '/partner/venues/:id' });
 
     live(v1, s);
@@ -392,7 +392,8 @@ export async function makeApp(s: Services, mailer: Mailer): Promise<FastifyInsta
       scope.post('/webhooks/payments', { schema: { hide: true }, config: { rateLimit: false } }, async (request, reply) => {
         const signature = request.headers['stripe-signature'];
         const event = s.payments.readEvent(request.body as Buffer, typeof signature === 'string' ? signature : undefined);
-        if (event.type === 'paid' && event.ref && event.reservationId && event.amount) await bookings.paid(event.reservationId, event.ref, event.amount);
+        const { type, ref, reservationId, amount } = event;
+        if (type !== 'ignored' && ref && reservationId && amount) await (type === 'paid' ? bookings.paid(reservationId, ref, amount) : bookings.refundFailed(reservationId, ref, amount));
         return reply.code(204).send();
       });
     });

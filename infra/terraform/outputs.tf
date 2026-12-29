@@ -17,6 +17,6 @@ output "distribution_id" {
 }
 
 output "stripe_webhook_url" {
-  description = "Tell Stripe to send payment_intent.succeeded here."
+  description = "Tell Stripe to send payment_intent.succeeded and refund.failed here."
   value       = "https://${var.domain}/v1/webhooks/payments"
 }

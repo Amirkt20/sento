@@ -21,7 +21,7 @@ const log: Log = {
 };
 
 if (role === 'all') await prepare(settings, log.info);
-const config = await complete(settings);
+const config = await complete(settings, (msg) => line('warn', msg));
 const services = makeServices(config);
 await services.ready();
 const mailer = makeMailer(config, log.info);

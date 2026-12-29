@@ -121,10 +121,10 @@ describe('settings', () => {
     expect(() => readConfig({ ...least, NODE_ENV: 'production' })).toThrow('ALLOW_FAKE_PAYMENTS');
   });
   it('take real money only when people can see whom they pay', () => {
-    const stripe = { ...least, PAYMENTS: 'stripe', STRIPE_PUBLISHABLE_KEY: 'pk', STRIPE_WEBHOOK_SECRET: 'whsec' };
-    expect(takesMoney(readConfig({ ...stripe, STRIPE_SECRET_KEY: 'sk_test_1' }))).toBe(false);
-    expect(() => readConfig({ ...stripe, STRIPE_SECRET_KEY: 'sk_live_1', COMPANY: 'Sento B.V.' })).toThrow('CONTACT_EMAIL');
-    const known = { ...stripe, STRIPE_SECRET_KEY: 'sk_live_1', COMPANY: 'Sento B.V.', CONTACT_EMAIL: 'hello@sento.example' };
+    expect(takesMoney(readConfig({ ...least, STRIPE_SECRET_KEY: 'sk_test_1', STRIPE_PUBLISHABLE_KEY: 'pk_test_1' }))).toBe(false);
+    const live = { ...least, STRIPE_SECRET_KEY: 'sk_live_1', STRIPE_PUBLISHABLE_KEY: 'pk_live_1', COMPANY: 'Sento B.V.' };
+    expect(() => readConfig(live)).toThrow('CONTACT_EMAIL');
+    const known = { ...live, CONTACT_EMAIL: 'hello@sento.example' };
     expect(takesMoney(readConfig(known))).toBe(true);
     expect(() => readConfig({ ...known, SAMPLE_VENUES: 'yes' })).toThrow('invented venues');
   });

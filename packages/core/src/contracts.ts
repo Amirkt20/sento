@@ -245,9 +245,8 @@ export interface RealWorld {
   members(venueId: string): Promise<Member[]>;
   addMember(venueId: string, email: string, role: VenueRole): Promise<Member[]>;
   removeMember(venueId: string, userId: string): Promise<Member[]>;
-  /** What the venue has earned from deposits, and how much of it has been paid out. */
-  balance(venueId: string): Promise<{ currency: string; earned: Minor; paidOut: Minor }>;
-  /** Where the owner enters bank details, at the payment processor. */
+  balance(venueId: string): Promise<VenueBalance>;
+  /** Where the owner enters bank details, at the payment processor, and later sees the payouts. */
   payoutLink(venueId: string): Promise<{ url: string }>;
   /** Everything stored about the person asking, as a file. */
   exportData(): Promise<Blob>;
@@ -272,11 +271,21 @@ export interface VenueToReview {
 }
 
 /** What a page has to know about the site it runs on. The server says it, so one build runs anywhere. */
+/** What a venue has earned from deposits, and how much of it has been paid out. */
+export interface VenueBalance {
+  currency: string;
+  earned: Minor;
+  paidOut: Minor;
+  /** Whether there is a bank account to pay it to, or one that the owner started on and did not finish. Null when the processor does not say. */
+  bank: 'missing' | 'unfinished' | 'ready' | null;
+}
+
 export interface SiteSettings {
   /** Client id for the Google button. Null leaves the button out. */
   google: string | null;
-  /** Publishable key for the payment form. */
+  /** Publishable key for the payment form, and the list of ways to pay that it offers. */
   stripe: string | null;
+  waysToPay: string | null;
   /** False while payments are pretended, or go to Stripe's test mode. */
   realMoney: boolean;
   /** Whether the site can send mail, and with that a new password. */

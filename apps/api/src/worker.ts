@@ -1,7 +1,7 @@
 import type pg from 'pg';
 import { businessDate, KEEP_DAYS, MINUTE, SentoError, type Notice } from '@sento/core';
 import { NOBODY } from './config.ts';
-import { mailFor, newVenueMail, Undeliverable, verdictMail, type Mailer } from './mail.ts';
+import { mailFor, newVenueMail, refundFailedMail, Undeliverable, verdictMail, type Mailer } from './mail.ts';
 import { relayOutbox } from './outbox.ts';
 import { accountFor } from './payments.ts';
 import { keepSamplesFresh } from './seed.ts';
@@ -21,9 +21,13 @@ export interface Log {
 }
 
 /** Not a failure: the job simply cannot be done yet. */
-class Later extends Error {}
+class Later extends Error {
+  constructor(message: string, readonly wait = 6 * 60 * MINUTE) {
+    super(message);
+  }
+}
 
-const MAILS: readonly JobKind[] = ['notify', 'new_venue', 'verdict'];
+const MAILS: readonly JobKind[] = ['notify', 'new_venue', 'verdict', 'refund_failed'];
 /** The pauses grow to an hour, so this many tries take about a day. */
 const MAIL_TRIES = 35;
 
@@ -125,7 +129,7 @@ export class Worker {
       } catch (error) {
         const later = error instanceof Later;
         // Money jobs are never given up. They come back ever more slowly, and the metric below rings a bell.
-        const wait = later ? 6 * 60 * MINUTE : Math.min(60 * MINUTE, 2 ** Math.min(job.attempts, 12) * 1000);
+        const wait = later ? (error as Later).wait : Math.min(60 * MINUTE, 2 ** Math.min(job.attempts, 12) * 1000);
         const over = error instanceof Undeliverable || (MAILS.includes(job.kind) && job.attempts >= MAIL_TRIES);
         await pool.query('UPDATE jobs SET run_at = $2, last_error = $3, attempts = attempts - $4, done_at = CASE WHEN $5 THEN now() END WHERE id = $1',
           [job.id, new Date(this.s.now() + wait), String((error as Error).message).slice(0, 500), later ? 1 : 0, over]);
@@ -139,9 +143,22 @@ export class Worker {
   private async run(pool: pg.Pool, job: Job): Promise<void> {
     switch (job.kind) {
       case 'refund': {
-        const { provider, ref, amount, key } = job.payload as { provider: string; ref: string; amount: number; key: string };
+        const { provider, key, ...of } = job.payload as { provider: string; key: string; ref: string; amount: number; reservationId: string };
         // Paid while payments were still pretended or tested: there is nothing to send back.
-        return provider === this.s.payments.name ? this.s.payments.refund(ref, amount, key) : undefined;
+        return provider === this.s.payments.name ? this.s.payments.refund(of, key) : undefined;
+      }
+      case 'refund_failed': {
+        const { reservationId, amount, ref } = job.payload as { reservationId: string; amount: number; ref: string };
+        const to = this.s.config.OPERATOR_EMAIL;
+        if (to === NOBODY) throw new Undeliverable(`Refund ${ref} for ${reservationId} came back, and OPERATOR_EMAIL is empty, so nobody hears about it`);
+        const r = await this.s.bookings.byId(reservationId);
+        const guest = r.guestId ? await this.s.users.byId(r.guestId).catch(() => null) : null;
+        return this.mailer.send({ to, ...refundFailedMail(r, amount, guest), key: ref });
+      }
+      case 'chase': {
+        const { provider, ref, reservationId } = job.payload as { provider: string; ref: string; reservationId: string };
+        if (provider !== this.s.payments.name || await this.s.bookings.chase(reservationId, ref)) return;
+        throw new Later('The guest is still at the bank', 20_000);
       }
       case 'transfer': return this.transfer(pool, job);
       case 'remind': return this.s.bookings.remind(job.payload.reservationId as string);
@@ -170,12 +187,16 @@ export class Worker {
   private async transfer(pool: pg.Pool, job: Job): Promise<void> {
     const { venueId, amount, currency, reservationId, key } = job.payload as { venueId: string; amount: number; currency: string; reservationId: string; key: string };
     // A deposit from the time when payments were still pretended or tested never becomes real money.
-    const { rowCount: ours } = await pool.query('SELECT 1 FROM payments WHERE reservation_id = $1 AND provider = $2', [reservationId, this.s.payments.name]);
-    if (ours) {
+    const { rows: paid } = await pool.query<{ ref: string; rest: number }>(
+      'SELECT provider_ref AS ref, amount - refunded AS rest FROM payments WHERE reservation_id = $1 AND provider = $2', [reservationId, this.s.payments.name]);
+    if (paid.length) {
       const { rows } = await pool.query<{ payout_account: string | null }>('SELECT payout_account FROM venues WHERE id = $1', [venueId]);
       const account = accountFor(this.s.payments, rows[0]?.payout_account);
-      if (!account) throw new Later('The venue has not entered bank details yet');
-      await this.s.payments.transfer({ account, amount, currency, reservationId }, key);
+      if (!account || !(await this.s.payments.canReceive(account))) throw new Later('The venue has not finished entering its bank details');
+      // Somebody who paid twice got one of the two back. The venue's share comes out of the other.
+      const from = paid.find((p) => p.rest >= amount);
+      if (!from) throw new Error(`No payment for ${reservationId} has ${amount} left`);
+      await this.s.payments.transfer({ account, amount, currency, payment: from.ref }, key);
     }
     await transaction(pool, async (db) => {
       // Both or neither: the job is done and the books say so.

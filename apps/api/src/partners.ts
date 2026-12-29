@@ -1,6 +1,6 @@
 import {
   checkFloors, openVenue, PHOTO_LIMIT, SentoError, tablesOf,
-  type Market, type Floor, type Member, type MenuSection, type NewVenue, type Offer, type Photo, type Venue, type VenueRole, type VenueSettings, type VenueToReview,
+  type Market, type Floor, type Member, type MenuSection, type NewVenue, type Offer, type Photo, type Venue, type VenueBalance, type VenueRole, type VenueSettings, type VenueToReview,
 } from '@sento/core';
 import { newId, regionOf, type Databases, type Db } from './db.ts';
 import { accountFor, type PaymentProvider } from './payments.ts';
@@ -200,22 +200,26 @@ export class Partners {
     if (rowCount === 0) throw new SentoError('not_allowed_now', 'A venue needs at least one owner');
   }
 
-  async payoutLink(venueId: string, returnUrl: string): Promise<{ url: string }> {
+  async payoutLink(venueId: string, owner: { email: string }, returnUrl: string): Promise<{ url: string }> {
     const db = this.d.dbs.forId(venueId);
     const venue = await this.d.venues.get(venueId);
     const market = await this.d.market(venue.marketId);
     const { rows } = await db.query<{ payout_account: string | null }>('SELECT payout_account FROM venues WHERE id = $1', [venueId]);
-    const link = await this.d.payments.payoutLink(accountFor(this.d.payments, rows[0]!.payout_account), { id: venueId, name: venue.name, country: market.country }, returnUrl);
+    const link = await this.d.payments.payoutLink(accountFor(this.d.payments, rows[0]!.payout_account), { id: venueId, name: venue.name, country: market.country, email: owner.email }, returnUrl);
     await db.query('UPDATE venues SET payout_account = $2 WHERE id = $1', [venueId, `${this.d.payments.name}:${link.account}`]);
     return { url: link.url };
   }
 
-  /** What the ledger says a venue has earned, and how much of it is still on its way. */
-  async balance(venueId: string): Promise<{ currency: string; earned: number; paidOut: number }> {
+  /** What the ledger says a venue has earned, how much of it is still on its way, and whether it can arrive. */
+  async balance(venueId: string): Promise<VenueBalance> {
     const market = await this.d.market((await this.d.venues.get(venueId)).marketId);
-    const { rows } = await this.d.dbs.forId(venueId).query<{ earned: number; paid_out: number }>(
-      `SELECT COALESCE(-sum(amount) FILTER (WHERE amount < 0), 0)::bigint AS earned, COALESCE(sum(amount) FILTER (WHERE amount > 0), 0)::bigint AS paid_out
-         FROM ledger WHERE account = $1`, [`venue:${venueId}`]);
-    return { currency: market.currency, earned: rows[0]!.earned, paidOut: rows[0]!.paid_out };
+    const { rows } = await this.d.dbs.forId(venueId).query<{ earned: number; paid_out: number; payout_account: string | null }>(
+      `SELECT COALESCE(-sum(amount) FILTER (WHERE amount < 0), 0)::bigint AS earned, COALESCE(sum(amount) FILTER (WHERE amount > 0), 0)::bigint AS paid_out,
+              (SELECT payout_account FROM venues WHERE id = $2) AS payout_account
+         FROM ledger WHERE account = $1`, [`venue:${venueId}`, venueId]);
+    const { earned, paid_out: paidOut, payout_account } = rows[0]!;
+    const account = accountFor(this.d.payments, payout_account);
+    const bank = account ? await this.d.payments.canReceive(account).then((yes) => (yes ? 'ready' : 'unfinished'), () => null) : 'missing';
+    return { currency: market.currency, earned, paidOut, bank };
   }
 }

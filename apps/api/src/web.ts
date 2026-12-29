@@ -7,8 +7,8 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 /** What the page may load and from where. The same list as at the edge: a test compares it with infra/terraform/modules/edge. */
 export const PAGE_POLICY = [
   "default-src 'self'",
-  "script-src 'self' https://js.stripe.com https://accounts.google.com/gsi/client",
-  "frame-src https://js.stripe.com https://hooks.stripe.com https://accounts.google.com/gsi/",
+  "script-src 'self' https://js.stripe.com https://*.js.stripe.com https://accounts.google.com/gsi/client",
+  "frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://accounts.google.com/gsi/",
   "connect-src 'self' https://api.stripe.com https://accounts.google.com/gsi/ https://api.pdok.nl",
   "style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style",
   "img-src 'self' data: blob: https://*.stripe.com https://service.pdok.nl",

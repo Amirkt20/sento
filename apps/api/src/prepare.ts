@@ -4,7 +4,7 @@ import pg from 'pg';
 import { MARKETS } from '@sento/seed';
 import type { Config, Settings } from './config.ts';
 import { migrate } from './migrate.ts';
-import { askForReports } from './payments.ts';
+import { askForReports, introduce, REPORTS, waysToPay } from './payments.ts';
 
 // Works both from source (apps/api/src) and from the build (apps/api/dist).
 const folder = (name: string) => fileURLToPath(new URL(`../migrations/${name}`, import.meta.url));
@@ -30,31 +30,49 @@ export async function prepare(config: Settings, log: (line: string) => void): Pr
   }
 }
 
-/** Secrets that nobody filled in are made by the first server that needs them, and kept in the directory for all the others. */
-export async function complete(settings: Settings): Promise<Config> {
-  const reports = settings.PAYMENTS === 'stripe' && !settings.STRIPE_WEBHOOK_SECRET;
-  if (settings.JWT_SECRET && !reports) return { ...settings, JWT_SECRET: settings.JWT_SECRET };
+/**
+ * What nobody filled in. Secrets are made by the first server that needs them, and kept in the directory for all the
+ * others. Stripe hears about this site: where to report payments, which ways to pay to offer, and its address.
+ */
+export async function complete(settings: Settings, warn: (line: string) => void = () => {}): Promise<Config> {
+  const stripe = settings.PAYMENTS === 'stripe';
+  if (settings.JWT_SECRET && !stripe) return { ...settings, JWT_SECRET: settings.JWT_SECRET };
   const db = new pg.Client({ connectionString: settings.DIRECTORY_URL });
   await db.connect();
-  const kept = async (name: string, make: () => string | Promise<string>): Promise<string> => {
-    // Two servers that start together: the second waits here, and then finds what the first one made.
+  /** Two servers that start together: the second waits here, and then finds what the first one made. */
+  const alone = async <T>(work: () => Promise<T>): Promise<T> => {
     await db.query('BEGIN');
-    await db.query('LOCK TABLE secrets IN EXCLUSIVE MODE');
+    try {
+      await db.query('LOCK TABLE secrets IN EXCLUSIVE MODE');
+      const done = await work();
+      await db.query('COMMIT');
+      return done;
+    } catch (error) {
+      await db.query('ROLLBACK');
+      throw error;
+    }
+  };
+  const kept = (name: string, make: () => string | Promise<string>): Promise<string> => alone(async () => {
     const { rows } = await db.query<{ value: string }>('SELECT value FROM secrets WHERE name = $1', [name]);
     const value = rows[0]?.value ?? await make();
     if (!rows[0]) await db.query('INSERT INTO secrets (name, value) VALUES ($1, $2)', [name, value]);
-    await db.query('COMMIT');
     return value;
-  };
+  });
+  /** Nice to have. The site opens without it. */
+  const ifPossible = <T>(work: Promise<T>, without: string): Promise<T | undefined> => work.catch((error: Error) => void warn(`${without}: ${error.message}`));
   try {
-    const JWT_SECRET = settings.JWT_SECRET ?? await kept('jwt', () => randomBytes(48).toString('base64'));
-    if (!reports) return { ...settings, JWT_SECRET };
-    const address = `${settings.WEB_ORIGIN.split(',')[0]}/v1/webhooks/payments`;
+    const config: Config = { ...settings, JWT_SECRET: settings.JWT_SECRET ?? await kept('jwt', () => randomBytes(48).toString('base64')) };
+    if (!stripe) return config;
+    const { origin, hostname } = new URL(settings.WEB_ORIGIN.split(',')[0]!);
     // Stripe cannot reach this computer. Cards work without it; for a bank, run "stripe listen" and fill in what it says.
-    if (/^http:\/\/(localhost|127\.)/.test(address)) return { ...settings, JWT_SECRET, STRIPE_WEBHOOK_SECRET: randomBytes(24).toString('hex') };
-    // Another key or another address needs a webhook of its own.
-    const which = createHash('sha256').update(`${settings.STRIPE_SECRET_KEY} ${address}`).digest('hex').slice(0, 16);
-    return { ...settings, JWT_SECRET, STRIPE_WEBHOOK_SECRET: await kept(`stripe-webhook-${which}`, () => askForReports(settings, address)) };
+    const here = hostname === 'localhost' || hostname.startsWith('127.');
+    const address = `${origin}/v1/webhooks/payments`;
+    // Another key, another address or other reports need a webhook of their own.
+    const which = createHash('sha256').update([settings.STRIPE_SECRET_KEY, address, ...REPORTS].join(' ')).digest('hex').slice(0, 16);
+    config.STRIPE_WEBHOOK_SECRET ??= here ? randomBytes(24).toString('hex') : await kept(`stripe-webhook-${which}`, () => askForReports(settings, address));
+    config.STRIPE_PAYMENT_METHODS ??= await ifPossible(alone(() => waysToPay(settings)), 'The payment form offers whatever the Stripe account has switched on');
+    if (!here) await ifPossible(introduce(settings, hostname), 'The payment form stays without Apple Pay and Google Pay');
+    return config;
   } finally {
     await db.end();
   }

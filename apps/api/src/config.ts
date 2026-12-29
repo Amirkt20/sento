@@ -28,10 +28,13 @@ const Env = z.object({
   GOOGLE_JWKS_URL: z.string().default('https://www.googleapis.com/oauth2/v3/certs'),
   /** Pretend payments, until there is a key of Stripe. */
   PAYMENTS: z.enum(['fake', 'stripe']).default('fake'),
-  STRIPE_SECRET_KEY: z.string().optional(),
-  STRIPE_PUBLISHABLE_KEY: z.string().optional(),
+  STRIPE_SECRET_KEY: z.string().regex(/^(sk|rk)_/, 'the secret key of Stripe starts with sk_').optional(),
+  /** Every visitor gets to see this one. So it had better not be the other. */
+  STRIPE_PUBLISHABLE_KEY: z.string().regex(/^pk_/, 'the publishable key of Stripe starts with pk_. Never put the secret one here').optional(),
   /** Proves that a report about a payment comes from Stripe. Left empty, the server asks Stripe for the reports itself and keeps the secret in the directory. */
   STRIPE_WEBHOOK_SECRET: z.string().optional(),
+  /** The ways to pay that the form offers: a payment method configuration (pmc_...). Left empty, the server makes one called Sento, and you change it in Stripe's dashboard. */
+  STRIPE_PAYMENT_METHODS: z.string().optional(),
   /** Only for tests against a local stand-in for Stripe. */
   STRIPE_API_BASE: z.string().optional(),
   /** The platform's share of a deposit that reaches a venue, in hundredths of a percent. 250 is 2.5%. */
@@ -45,7 +48,7 @@ const Env = z.object({
   /** A header with the visitor's address that the host always writes itself. Goes before PROXY_HOPS. */
   CLIENT_IP_HEADER: z.string().toLowerCase().optional(),
   /** A key of resend.com, which sends mail over HTTPS: many hosts close the ports for SMTP. Goes before SMTP_URL. */
-  RESEND_API_KEY: z.string().optional(),
+  RESEND_API_KEY: z.string().startsWith('re_', 'a key of Resend starts with re_').optional(),
   RESEND_URL: z.string().default('https://api.resend.com/emails'),
   /** smtp://user:password@host:587. Without this and without Resend, emails are only written to the log. */
   SMTP_URL: z.string().optional(),
@@ -89,8 +92,8 @@ function fromHost(env: Record<string, string>): Record<string, string> {
 }
 
 export function readConfig(env: Record<string, string | undefined> = process.env): Settings {
-  // Docker and most hosts pass on an empty line for a setting nobody filled in.
-  const given = Object.fromEntries(Object.entries(env).filter((e): e is [string, string] => Boolean(e[1])));
+  // Docker and most hosts pass on an empty line for a setting nobody filled in, and a copied key often brings a space along.
+  const given = Object.fromEntries(Object.entries(env).map(([name, value]) => [name, value?.trim() ?? ''] as const).filter(([, value]) => value));
   const parsed = Env.safeParse({ ...fromHost(given), ...implied(given), ...given });
   if (!parsed.success) {
     throw new Error(`Configuration is incomplete:\n${parsed.error.issues.map((i) => `  ${i.path.join('.')}: ${i.message}`).join('\n')}`);
@@ -101,7 +104,10 @@ export function readConfig(env: Record<string, string | undefined> = process.env
     if (at < 1) throw new Error('REGION_URLS must look like "eu=postgres://...,us=postgres://..."');
     return [pair.slice(0, at).trim(), pair.slice(at + 1).trim()] as const;
   }));
-  if (rest.PAYMENTS === 'stripe' && !(rest.STRIPE_SECRET_KEY && rest.STRIPE_PUBLISHABLE_KEY)) throw new Error('Stripe needs both STRIPE_SECRET_KEY and STRIPE_PUBLISHABLE_KEY');
+  if (rest.PAYMENTS === 'stripe') {
+    if (!(rest.STRIPE_SECRET_KEY && rest.STRIPE_PUBLISHABLE_KEY)) throw new Error('Stripe needs both STRIPE_SECRET_KEY and STRIPE_PUBLISHABLE_KEY');
+    if (rest.STRIPE_SECRET_KEY.includes('_test_') !== rest.STRIPE_PUBLISHABLE_KEY.includes('_test_')) throw new Error('One key of Stripe is for tests and the other is not');
+  }
   if (takesMoney(rest)) {
     if (!(rest.COMPANY && rest.CONTACT_EMAIL)) throw new Error('Real payments need COMPANY and CONTACT_EMAIL: people must be able to see whom they pay');
     if (rest.SAMPLE_VENUES) throw new Error('Real payments and invented venues do not go together. Set SAMPLE_VENUES=no');

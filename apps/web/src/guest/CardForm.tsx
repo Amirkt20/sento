@@ -3,7 +3,7 @@ import { SentoError, type Minor } from '@sento/core';
 import { settings } from '../api/settings.ts';
 import { useText } from '../i18n/index.tsx';
 
-// The card form is Stripe's own, in Stripe's own frame. Card numbers never
+// The payment form is Stripe's own, in Stripe's own frame. Card numbers never
 // touch this page or our servers, which keeps both out of PCI scope.
 
 interface StripeElements {
@@ -28,7 +28,8 @@ let loading: Promise<StripeJs> | null = null;
 function loadStripe(): Promise<StripeJs> {
   loading ??= new Promise<StripeJs>((done, fail) => {
     const script = document.createElement('script');
-    script.src = 'https://js.stripe.com/v3/';
+    // The version that goes with the one the server speaks.
+    script.src = 'https://js.stripe.com/endive/stripe.js';
     script.onload = () => (window.Stripe ? done(window.Stripe(settings.stripe!)) : fail(new Error('Stripe did not start')));
     script.onerror = () => fail(new Error('Stripe did not load'));
     document.head.append(script);
@@ -64,7 +65,7 @@ export function CardForm({ amount, currency, returnUrl, ref }: { amount: Minor; 
       if (gone) return;
       const style = getComputedStyle(box.current!);
       const elements = stripe.elements({
-        mode: 'payment', amount, currency: currency.toLowerCase(), locale: 'en',
+        mode: 'payment', amount, currency: currency.toLowerCase(), locale: 'en', ...(settings.waysToPay ? { paymentMethodConfiguration: settings.waysToPay } : {}),
         appearance: { variables: {
           colorPrimary: style.getPropertyValue('--action'), colorBackground: style.getPropertyValue('--raise'), colorText: style.getPropertyValue('--ink'),
           colorDanger: style.getPropertyValue('--bad'), borderRadius: '14px', fontSizeBase: '16px',

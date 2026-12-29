@@ -223,7 +223,8 @@ function OwnerSections({ venue, real }: { venue: Venue; real: RealWorld }) {
     <>
       <section><h3>{t('pay.title')}</h3><p className="hint">{t('pay.text')}</p>
         {b ? <dl className="figures"><div><dt>{t('pay.earned')}</dt><dd>{f.money(b.earned, b.currency)}</dd></div><div><dt>{t('pay.out')}</dt><dd>{f.money(b.paidOut, b.currency)}</dd></div><div><dt>{t('pay.waiting')}</dt><dd>{f.money(b.earned - b.paidOut, b.currency)}</dd></div></dl> : null}
-        <Button kind="line" icon="wallet" busy={busy} onClick={() => run(async () => location.assign((await real.payoutLink(venue.id)).url))}>{t('pay.link')}</Button>
+        {b?.bank === 'ready' ? <p className="good-note"><Icon name="check" size={18} />{t('pay.ready')}</p> : b?.bank === 'unfinished' ? <p className="notice-box">{t('pay.unfinished')}</p> : null}
+        <Button kind="line" icon="wallet" busy={busy} onClick={() => run(async () => location.assign((await real.payoutLink(venue.id)).url))}>{t(b?.bank === 'ready' ? 'pay.see' : b?.bank === 'unfinished' ? 'pay.finish' : 'pay.link')}</Button>
       </section>
       <section><h3>{t('team.title')}</h3><p className="hint">{t('team.text')}</p>
         <ul className="team">{members.data?.map((m) => (
