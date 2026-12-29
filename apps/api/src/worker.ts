@@ -1,7 +1,8 @@
 import type pg from 'pg';
 import { businessDate, KEEP_DAYS, MINUTE, SentoError, type Notice } from '@sento/core';
 import { NOBODY } from './config.ts';
-import { mailFor, newVenueMail, refundFailedMail, Undeliverable, verdictMail, type Mailer } from './mail.ts';
+import type { Sender } from './letter.ts';
+import { mailFor, newVenueMail, refundFailedMail, senderOf, Undeliverable, verdictMail, type Mailer } from './mail.ts';
 import { relayOutbox } from './outbox.ts';
 import { accountFor } from './payments.ts';
 import { keepSamplesFresh } from './seed.ts';
@@ -153,7 +154,7 @@ export class Worker {
         if (to === NOBODY) throw new Undeliverable(`Refund ${ref} for ${reservationId} came back, and OPERATOR_EMAIL is empty, so nobody hears about it`);
         const r = await this.s.bookings.byId(reservationId);
         const guest = r.guestId ? await this.s.users.byId(r.guestId).catch(() => null) : null;
-        return this.mailer.send({ to, ...refundFailedMail(r, amount, guest), key: ref });
+        return this.mailer.send({ to, ...refundFailedMail(r, amount, guest, this.sender), key: ref });
       }
       case 'chase': {
         const { provider, ref, reservationId } = job.payload as { provider: string; ref: string; reservationId: string };
@@ -167,11 +168,11 @@ export class Worker {
         const to = this.s.config.OPERATOR_EMAIL;
         const venue = (await this.s.partners.waiting()).find((v) => v.id === job.payload.venueId);
         if (to === NOBODY || !venue) return;
-        return this.mailer.send({ to, ...newVenueMail(venue, this.web), key: `${venue.id}-${job.id}` });
+        return this.mailer.send({ to, ...newVenueMail(venue, this.sender), key: `${venue.id}-${job.id}` });
       }
       case 'verdict': {
         const { venueId, verdict, reason } = job.payload as { venueId: string; verdict: 'approve' | 'decline'; reason: string };
-        const mail = verdictMail((await this.s.venues.get(venueId)).name, verdict, reason, this.web);
+        const mail = verdictMail((await this.s.venues.get(venueId)).name, verdict, reason, this.sender);
         const sent = await Promise.allSettled((await this.s.partners.ownersOf(venueId)).map((owner, i) => this.mailer.send({ to: owner.email, ...mail, key: `${venueId}-${job.id}-${i}` })));
         // One owner's old address does not keep the others from hearing it.
         const failures = sent.flatMap((x): unknown[] => (x.status === 'rejected' ? [x.reason] : []));
@@ -180,8 +181,8 @@ export class Worker {
     }
   }
 
-  private get web(): string {
-    return this.s.config.WEB_ORIGIN.split(',')[0]!;
+  private get sender(): Sender {
+    return senderOf(this.s.config);
   }
 
   private async transfer(pool: pg.Pool, job: Job): Promise<void> {
@@ -213,7 +214,7 @@ export class Worker {
     });
     if (!user) return;
     const r = await this.s.bookings.byId(notice.reservationId);
-    const mail = mailFor(notice.kind, r, await this.s.market(r.venue.marketId), this.web, this.s.now());
+    const mail = mailFor(notice.kind, r, await this.s.market(r.venue.marketId), this.sender, this.s.now());
     if (mail) await this.mailer.send({ to: user.email, ...mail, key: notice.id });
   }
 

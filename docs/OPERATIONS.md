@@ -65,8 +65,8 @@ database is deleted after a month. So this is a place to try things, not to live
 6. Set `SAMPLE_VENUES=no` when the first real places are in.
 
 `npm run check` tries the keys in your `.env`, with Stripe's test keys only: it charges a test card, sends part of it
-back, goes to the bank and closes the payment there, opens a payout account, pays it, and sends an email to a test
-address of Resend. On a server the same check is `node dist/check.mjs`.
+back, goes to the bank and closes the payment there, opens a payout account and closes it again, and sends an email to a
+test address of Resend. On a server the same check is `node dist/check.mjs`.
 
 ## Large: AWS
 

@@ -74,6 +74,9 @@ export type Settings = Omit<z.infer<typeof Env>, 'REGION_URLS'> & { regions: Map
 /** The same with nothing missing: see `complete` in prepare.ts. */
 export type Config = Settings & { JWT_SECRET: string };
 
+/** Where people open the app. There can be more addresses that may use the API; the first is the one we send them to. */
+export const siteOf = (c: Pick<Settings, 'WEB_ORIGIN'>): string => c.WEB_ORIGIN.split(',')[0]!;
+
 /** Stripe's test keys do everything the real ones do, except move money. */
 export const takesMoney = (c: Pick<Settings, 'PAYMENTS' | 'STRIPE_SECRET_KEY'>): boolean => c.PAYMENTS === 'stripe' && !c.STRIPE_SECRET_KEY?.includes('_test_');
 

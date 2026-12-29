@@ -1,14 +1,14 @@
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
 import { createServer as createSocketServer, type AddressInfo } from 'node:net';
-import type { GuestReservation } from '@sento/core';
+import type { GuestReservation, Market } from '@sento/core';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { readConfig } from '../src/config.ts';
-import { makeMailer, reachesGuests, Undeliverable, type Mail } from '../src/mail.ts';
+import { mailFor, makeMailer, newVenueMail, reachesGuests, refundFailedMail, resetMail, Undeliverable, verdictMail, type Mail } from '../src/mail.ts';
 import { Worker } from '../src/worker.ts';
 import { makeWorld, type World } from './world.ts';
 
 const port = (server: { address(): unknown }) => (server.address() as AddressInfo).port;
-const mail: Mail = { to: 'noor@example.com', subject: 'Your table', text: 'See you there', calendar: 'BEGIN:VCALENDAR', key: 'eu_n1' };
+const mail: Mail = { to: 'noor@example.com', subject: 'Your table', text: 'See you there', html: '<p>See you there</p>', calendar: 'BEGIN:VCALENDAR', key: 'eu_n1' };
 const outcome = (work: Promise<void>) => work.then(() => 'sent', (e: Error) => `${e instanceof Undeliverable ? 'never' : 'again'}: ${e.message}`);
 
 describe('mail over HTTPS', () => {
@@ -32,12 +32,12 @@ describe('mail over HTTPS', () => {
   afterAll(() => resend.close());
   const mailer = () => makeMailer({ RESEND_API_KEY: 're_test', RESEND_URL: `http://127.0.0.1:${port(resend)}/emails`, SMTP_URL: 'smtp://not-used', MAIL_FROM: 'Sento <hello@sento.example>', CONTACT_EMAIL: 'team@sento.example' }, () => {});
 
-  it('sends the text, and the evening as a file for the calendar', async () => {
+  it('sends the words, the same as a page, and the evening as a file for the calendar', async () => {
     await mailer().send(mail);
     expect(asked).toHaveLength(1);
     expect(asked[0]!.headers).toMatchObject({ authorization: 'Bearer re_test', 'content-type': 'application/json', 'idempotency-key': 'eu_n1' });
     const { attachments, ...rest } = asked[0]!.body;
-    expect(rest).toEqual({ from: 'Sento <hello@sento.example>', reply_to: 'team@sento.example', to: 'noor@example.com', subject: 'Your table', text: 'See you there' });
+    expect(rest).toEqual({ from: 'Sento <hello@sento.example>', reply_to: 'team@sento.example', to: 'noor@example.com', subject: 'Your table', text: 'See you there', html: '<p>See you there</p>' });
     const [file] = attachments as { filename: string; content: string; content_type: string }[];
     expect(file).toMatchObject({ filename: 'sento.ics', content_type: 'text/calendar; charset=utf-8; method=PUBLISH' });
     expect(Buffer.from(file!.content, 'base64').toString()).toBe('BEGIN:VCALENDAR');
@@ -47,6 +47,7 @@ describe('mail over HTTPS', () => {
     await mailer().send({ to: 'a@example.com', subject: 's', text: 't' });
     expect(asked[0]!.headers).not.toHaveProperty('idempotency-key');
     expect(asked[0]!.body).not.toHaveProperty('attachments');
+    expect(asked[0]!.body).not.toHaveProperty('html');
   });
 
   it('knows a mail that can never arrive from a bad moment', async () => {
@@ -90,6 +91,86 @@ describe('mail over SMTP', () => {
     expect(await attempt('RCPT', '550 No such user')).toMatch(/^never: .*No such user/);
     expect(await attempt('RCPT', '452 Mailbox full')).toMatch(/^again/);
     expect(await attempt('MAIL', '550 You may not send from here')).toMatch(/^again/);
+  });
+});
+
+describe('what a mail says', () => {
+  const sender = { web: 'https://sento.example' };
+  const market = { timeZone: 'Europe/Amsterdam' } as Market;
+  const now = Date.parse('2027-01-02T10:00:00Z');
+  const booking = (over: object = {}, venue: object = {}, rules: object = {}) => ({
+    id: 'eu_r1', code: 'K7M2', tableLabel: '7', party: 4, startsAt: '2027-01-08T18:00:00Z', endsAt: '2027-01-08T20:00:00Z', depositAmount: 3000, currency: 'EUR', status: 'confirmed', holdExpiresAt: null, guestName: 'Noor',
+    venue: { name: 'Rook & Rund', area: 'Wyck', town: 'Maastricht', kind: 'restaurant', location: { lat: 50.849, lng: 5.702 }, deposit: { mode: 'per_table', amount: 3000, freeCancelHours: 24, refundIfRebooked: false, graceMinutes: 15, ...rules }, ...venue }, ...over,
+  }) as unknown as GuestReservation;
+  /** What somebody reads who sees the page: no tags, and the signs that stand for a letter turned back into it. */
+  const read = (html: string) => html.replace(/<(style|title)>.*?<\/\1>|<[^>]+>/gs, ' ').replace(/&#(\d+);/g, (_, n: string) => String.fromCharCode(Number(n))).replaceAll('&nbsp;', ' ').replace(/[\s\u2007\u034f]+/g, ' ');
+  const all = [
+    ...(['confirmed', 'reminder', 'table_opened', 'deposit_returned', 'called_off', 'deposit_kept'] as const).map((kind) => mailFor(kind, booking(), market, sender, now)!),
+    resetMail('https://sento.example/reset/abc', 30, sender), refundFailedMail(booking(), 3000, { email: 'noor@example.com' }, sender), newVenueMail({ name: 'Bar Bellini', area: 'Centrum', town: 'Amsterdam', registration: '12345678' }, sender),
+    verdictMail('Bar Bellini', 'approve', '', sender), verdictMail('Bar Bellini', 'decline', 'The number belongs to a garage.', sender),
+  ];
+
+  it('is the same in words and as a page', () => {
+    for (const m of all) {
+      const page = read(m.html!);
+      // Addresses are behind the links of the page, and the page draws the table.
+      for (const line of m.text.split('\n').filter((x) => x && x !== '--')) {
+        if (/^Your code is/.test(line)) expect(page).toContain('K7M2 Your code. Show it when you arrive.');
+        else if (/^Rook & Rund, Wyck/.test(line)) expect(page).toContain('Rook & Rund Wyck, Maastricht');
+        else expect([m.subject, page.includes(line.replace(/: https:.*/, ''))]).toEqual([m.subject, true]);
+      }
+      for (const [link] of m.text.matchAll(/https:\S+/g)) expect(m.html).toContain(`href="${link.replaceAll('&', '&#38;')}"`);
+    }
+  });
+
+  it('can be read aloud, and tells more in the list of mails than its subject', () => {
+    for (const m of all) {
+      expect(m.html).toMatch(/^<!doctype html>\n<html lang="en" dir="ltr">/);
+      expect(m.html!.match(/<h1/g)).toHaveLength(1);
+      expect(m.html!.match(/<table(?![^>]*role="presentation")/g)).toBeNull();
+      const peek = read(/mso-hide:all;">(.*?)<\/div>/s.exec(m.html!)![1]!).trim();
+      expect(peek.length).toBeGreaterThan(15);
+      expect(peek.length).toBeLessThan(90);
+      expect(m.subject).not.toContain(peek);
+      expect(m.html!.length).toBeLessThan(20_000); // Gmail cuts off what is longer than 102 kB
+    }
+  });
+
+  it('never lets a name become part of the page', () => {
+    const name = '<img src=x onerror="alert(1)">\'s & "Co"';
+    for (const m of [mailFor('confirmed', booking({ tableLabel: '<b>1</b>' }, { name }), market, sender, now)!, refundFailedMail(booking({ guestName: name }), 3000, null, sender), verdictMail(name, 'decline', name, sender)]) {
+      expect(m.html).not.toMatch(/<img src=x|<b>/);
+      expect(read(m.html!)).toContain(name.replace(/\s+/g, ' '));
+    }
+  });
+
+  it('says until when the deposit comes back, in the time of the place', () => {
+    const body = (rules: object = {}, over: object = {}, at = now, venue: object = {}) => mailFor('confirmed', booking(over, venue, rules), market, sender, at)!.text;
+    expect(body()).toContain('You paid €30 to keep the table. It comes off your bill.\n\nCancel before Thursday 7 January at 19:00 and you get all of it back. After that, or if you do not come, the venue keeps it.');
+    const late = Date.parse('2027-01-08T12:00:00Z');
+    expect(body({}, {}, late)).toContain('It is too late to cancel for free. If you do not come, the venue keeps it.');
+    expect(body({ refundIfRebooked: true }, {}, late)).toContain('if another guest takes your table you still get it back');
+    expect(body({}, { depositAmount: 0 })).not.toMatch(/paid|deposit/);
+    expect(body()).not.toContain('ID');
+    expect(body({}, {}, now, { kind: 'bar' })).toContain('bring your ID');
+  });
+
+  it('gives the code only for a table that is theirs, and the last moment for one that is not yet', () => {
+    expect(all.filter((m) => /K7M2/.test(m.text + m.html!)).map((m) => m.subject)).toEqual(['Your table at Rook & Rund, Friday 8 January at 19:00', 'Today at 19:00: Rook & Rund']);
+    expect(mailFor('table_opened', booking({ holdExpiresAt: '2027-01-08T10:52:00Z' }), market, sender, now)!.text).toContain('We are holding it for you until 11:52.');
+    expect(mailFor('offer', booking(), market, sender, now)).toBeNull();
+  });
+
+  it('tells apart why a deposit stays with the venue', () => {
+    const why = (status: string) => mailFor('deposit_kept', booking({ status }), market, sender, now)!.text;
+    expect(why('no_show')).toContain('Nobody checked in for this booking, so the deposit of €30 stays with the venue.');
+    expect(why('passed_on')).toContain('nobody else took the table, so the deposit of €30 stays with the venue.');
+  });
+
+  it('names the company once there is one', () => {
+    const { text, html } = resetMail('https://sento.example/reset/abc', 30, { ...sender, company: 'Sento B.V., KVK 12345678' });
+    for (const x of [text, read(html!)]) expect(x).toContain('Sento is run by Sento B.V., KVK 12345678.');
+    expect(all.some((m) => m.text.includes('is run by'))).toBe(false);
   });
 });
 

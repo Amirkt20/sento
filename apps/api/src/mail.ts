@@ -1,11 +1,14 @@
 import { createTransport } from 'nodemailer';
-import { BRAND, calendarFile, formatMoney, toLocal, type GuestReservation, type Market, type Notice, type VenueToReview } from '@sento/core';
-import type { Config } from './config.ts';
+import { BRAND, calendarFile, formatMoney, freeCancelUntil, toLocal, type GuestReservation, type Market, type Notice, type VenueToReview } from '@sento/core';
+import { siteOf, type Config } from './config.ts';
+import { write, type Letter, type Sender } from './letter.ts';
 
 export interface Mail {
   to: string;
   subject: string;
   text: string;
+  /** The same words as a page. */
+  html?: string;
   /** An .ics file for the evening itself. */
   calendar?: string | undefined;
   /** The same on every try, so that a mail whose answer got lost on the way does not arrive twice. */
@@ -31,10 +34,12 @@ export function makeMailer(config: MailSettings, log: (line: string) => void): M
 /** Whether mail reaches everybody. Resend's own address is for trying it out: it only writes to the owner of the key. */
 export const reachesGuests = (c: MailSettings): boolean => Boolean(c.RESEND_API_KEY ? !c.MAIL_FROM.includes('@resend.dev') : c.SMTP_URL);
 
+export const senderOf = (c: Pick<Config, 'WEB_ORIGIN' | 'COMPANY'>): Sender => ({ web: siteOf(c), company: c.COMPANY });
+
 function overSmtp({ SMTP_URL, MAIL_FROM: from, CONTACT_EMAIL: replyTo }: MailSettings): Mailer {
   const transport = createTransport(SMTP_URL!);
   return {
-    send: ({ to, subject, text, calendar }) => transport.sendMail({ from, ...(replyTo ? { replyTo } : {}), to, subject, text, ...(calendar ? { icalEvent: { method: 'PUBLISH', filename: FILE, content: calendar } } : {}) })
+    send: ({ to, subject, text, html, calendar }) => transport.sendMail({ from, ...(replyTo ? { replyTo } : {}), to, subject, text, ...(html ? { html } : {}), ...(calendar ? { icalEvent: { method: 'PUBLISH', filename: FILE, content: calendar } } : {}) })
       .then(() => {}, (error: Error & { command?: string; responseCode?: number }) => {
         throw error.command === 'RCPT TO' && (error.responseCode ?? 0) >= 500 ? new Undeliverable(error.message) : error;
       }),
@@ -42,12 +47,12 @@ function overSmtp({ SMTP_URL, MAIL_FROM: from, CONTACT_EMAIL: replyTo }: MailSet
 }
 
 /** Resend takes mail as an ordinary web request. Many hosts close the ports that SMTP needs. */
-async function overHttps(config: MailSettings, { to, subject, text, calendar, key }: Mail): Promise<void> {
+async function overHttps(config: MailSettings, { to, subject, text, html, calendar, key }: Mail): Promise<void> {
   const response = await fetch(config.RESEND_URL, {
     method: 'POST',
     headers: { authorization: `Bearer ${config.RESEND_API_KEY}`, 'content-type': 'application/json', ...(key ? { 'idempotency-key': key } : {}) },
     body: JSON.stringify({
-      from: config.MAIL_FROM, ...(config.CONTACT_EMAIL ? { reply_to: config.CONTACT_EMAIL } : {}), to, subject, text,
+      from: config.MAIL_FROM, ...(config.CONTACT_EMAIL ? { reply_to: config.CONTACT_EMAIL } : {}), to, subject, text, ...(html ? { html } : {}),
       ...(calendar ? { attachments: [{ filename: FILE, content: Buffer.from(calendar).toString('base64'), content_type: 'text/calendar; charset=utf-8; method=PUBLISH' }] } : {}),
     }),
     signal: AbortSignal.timeout(15_000),
@@ -62,60 +67,112 @@ async function overHttps(config: MailSettings, { to, subject, text, calendar, ke
   throw itself ? new Undeliverable(reason) : new Error(reason);
 }
 
+type Written = Omit<Mail, 'to' | 'key'>;
+const BOOKED = 'You get this because you booked a table with this address.';
+
 /** Every notice in the app also goes out by email, because the app may be closed when it matters. */
-export function mailFor(kind: Notice['kind'], r: GuestReservation, market: Market, web: string, now: number): { subject: string; text: string; calendar?: string } | null {
-  const { time } = toLocal(r.startsAt, market.timeZone);
-  const day = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: market.timeZone }).format(new Date(r.startsAt));
-  const when = `${day} at ${time}`;
-  const money = formatMoney(r.depositAmount, r.currency, 'en');
-  const link = `${web}/booking/${r.id}`;
-  const table = `Table ${r.tableLabel} at ${r.venue.name}, ${when}, for ${r.party}.`;
+export function mailFor(kind: Notice['kind'], r: GuestReservation, market: Market, sender: Sender, now: number): Written | null {
+  const dayOf = (at: number | string) => new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: market.timeZone }).format(new Date(at));
+  const timeOf = (at: number | string) => toLocal(at, market.timeZone).time;
+  const { name, area, town, location: { lat, lng }, deposit: rules } = r.venue;
+  const [day, time, money, party] = [dayOf(r.startsAt), timeOf(r.startsAt), formatMoney(r.depositAmount, r.currency, 'en'), r.party === 1 ? 'one' : String(r.party)];
+  const link = `${sender.web}/booking/${r.id}`;
+  const ticket = {
+    venue: name, place: `${area}, ${town}`, directions: `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`,
+    day, time, table: r.tableLabel, party: r.party,
+  };
+  const evening = `${day} at ${time}, for ${party}`;
+  const which = `table ${r.tableLabel} at ${name}, ${evening}`;
+  const peek = `Table ${r.tableLabel} for ${party}. Your code is ${r.code}.`;
+  const id = r.venue.kind === 'bar' ? ['This is a bar, so bring your ID. They will ask for it.'] : [];
+  const bank = 'Your bank may need a few days to show it.';
+  const again = { text: 'Find another table', link: sender.web };
+  const letter = (parts: Omit<Letter, 'why'>) => write({ ...parts, why: BOOKED }, sender);
   switch (kind) {
-    case 'confirmed':
+    case 'confirmed': {
+      const until = freeCancelUntil(rules, Date.parse(r.startsAt));
+      const cancel = until > now ? `Cancel before ${dayOf(until)} at ${timeOf(until)} and you get all of it back. After that, or if you do not come, the venue keeps it.`
+        : rules.refundIfRebooked ? 'It is too late to cancel for free, but if another guest takes your table you still get it back. If you do not come, the venue keeps it.'
+          : 'It is too late to cancel for free. If you do not come, the venue keeps it.';
       return {
-        subject: `Your table at ${r.venue.name}, ${when}`,
-        text: `${table}\n\nYour code is ${r.code}. Show it when you arrive.\n\n${r.depositAmount > 0 ? `You paid ${money} to keep the table. It comes off your bill that evening. If you do not come, the venue keeps it.\n\n` : ''}See or change your booking: ${link}\n`,
+        ...letter({
+          subject: `Your table at ${name}, ${day} at ${time}`, peek, title: `Table ${r.tableLabel} is yours`, ticket: { ...ticket, code: r.code },
+          body: [...(r.depositAmount > 0 ? [`You paid ${money} to keep the table. It comes off your bill.`, cancel] : ['Can you not make it? Give the table back in the app, so that somebody else can sit there.']), ...id],
+          button: { text: 'See or change your booking', link },
+        }),
         calendar: calendarFile({
-          id: r.id, title: `${r.venue.name}, table ${r.tableLabel}`, place: `${r.venue.name}, ${r.venue.area}, ${r.venue.town}`, at: r.venue.location, startsAt: r.startsAt, endsAt: r.endsAt,
+          id: r.id, title: `${name}, table ${r.tableLabel}`, place: `${name}, ${area}, ${town}`, at: r.venue.location, startsAt: r.startsAt, endsAt: r.endsAt,
           text: `Table ${r.tableLabel} for ${r.party}. Your code is ${r.code}: show it at the door.`, link, remindMinutes: 120,
         }, now),
       };
+    }
     case 'reminder':
-      return { subject: `Today at ${time}: ${r.venue.name}`, text: `${table}\n\nYour code is ${r.code}. Running late? Tell them here: ${link}\n` };
-    case 'table_opened':
-      return { subject: `A table came free at ${r.venue.name}`, text: `${table}\n\nWe are holding it for you for ${BRAND.waitlistHoldMinutes} minutes: ${web}/checkout/${r.id}\n` };
+      return letter({
+        subject: `Today at ${time}: ${name}`, peek, title: `See you at ${time}`, ticket: { ...ticket, code: r.code },
+        body: ['Running late? Say so in the app, and they keep your table a little longer.', ...id], button: { text: 'Open your booking', link },
+      });
+    case 'table_opened': {
+      const until = r.holdExpiresAt ? `until ${timeOf(r.holdExpiresAt)}` : 'for a few minutes';
+      return letter({
+        subject: `A table came free at ${name}`, peek: `We are holding it for you ${until}.`, title: 'A table came free', ticket,
+        body: [`We are holding it for you ${until}.`, ...(r.depositAmount > 0 ? [`The deposit is ${money}, and it comes off your bill.`] : [])], button: { text: 'Take this table', link: `${sender.web}/checkout/${r.id}` },
+      });
+    }
     case 'deposit_returned':
-      return { subject: `${money} is on its way back to you`, text: `${table}\n\nWe have returned your deposit of ${money}. Your bank may need a few days to show it.\n` };
+      return letter({ subject: `${money} is on its way back to you`, peek: bank, title: `${money} is on its way back`, body: [`This is your deposit for ${which}.`, bank], button: again });
     case 'called_off':
-      return { subject: `${r.venue.name} cannot have you on ${day}`, text: `${table}\n\n${r.venue.name} had to call this off. We are sorry.${r.depositAmount > 0 ? ` All of your deposit of ${money} is coming back. Your bank may need a few days to show it.` : ''}\n\nFind another table: ${web}\n` };
+      return letter({
+        subject: `${name} cannot have you on ${day}`, title: `${name} cannot have you on ${day}`, peek: r.depositAmount > 0 ? `Your deposit of ${money} is coming back.` : 'We are sorry. There are other tables.',
+        body: [`${name} had to call off your booking: table ${r.tableLabel}, ${evening}. We are sorry.`, ...(r.depositAmount > 0 ? [`All of your deposit of ${money} is coming back. ${bank}`] : [])], button: again,
+      });
     case 'deposit_kept':
-      return { subject: `Your booking at ${r.venue.name}`, text: `${table}\n\nNobody checked in for this booking, or nobody else took the table, so the deposit of ${money} stays with the venue. If that is wrong, answer this email.\n` };
+      return letter({
+        subject: `Your booking at ${name}`, peek: `The deposit of ${money} stays with ${name}.`, title: `${name} keeps the deposit`,
+        body: [
+          `This is about ${which}.`,
+          `${r.status === 'no_show' ? 'Nobody checked in for this booking' : 'You cancelled when it was too late to do that for free, and nobody else took the table'}, so the deposit of ${money} stays with the venue.`,
+          'Is that wrong? Answer this email.',
+        ],
+      });
     default:
       return null;
   }
 }
 
-export const resetMail = (link: string, minutes: number): { subject: string; text: string } => ({
-  subject: `Choose a new password for ${BRAND.name}`,
-  text: `Somebody, hopefully you, asked for a new password.\n\nChoose one here: ${link}\n\nThe link works once, for ${minutes} minutes. If it was not you, do nothing: your password stays as it is.\n`,
-});
+export const resetMail = (link: string, minutes: number, sender: Sender): Written => write({
+  subject: `Choose a new password for ${BRAND.name}`, peek: `The link works once, for ${minutes} minutes.`, title: 'Choose a new password',
+  body: ['Somebody, hopefully you, asked for a new password.'], button: { text: 'Choose a new password', link },
+  note: `The link works once, for ${minutes} minutes. If it was not you, do nothing: your password stays as it is.`,
+  why: 'You get this because somebody asked for it with this address.',
+}, sender);
+
+const RUNS_IT = `You get this because you look after ${BRAND.name}.`;
 
 /** For the operator. The guest has a right to this money, and no machine can find out where else to send it. */
-export const refundFailedMail = (r: GuestReservation, amount: number, guest: { email: string } | null): { subject: string; text: string } => {
+export const refundFailedMail = (r: GuestReservation, amount: number, guest: { email: string } | null, sender: Sender): Written => {
   const money = formatMoney(amount, r.currency, 'en');
-  return {
-    subject: `A refund of ${money} came back`,
-    text: `${r.guestName} was to get ${money} back for a booking at ${r.venue.name}, but their bank did not take it. The money is in your Stripe balance again.\n\n${guest ? `Ask them for another account and send it by hand: ${guest.email}` : 'Their account here has been deleted, so there is no address to write to.'}\n\nBooking ${r.id}\n`,
-  };
+  return write({
+    subject: `A refund of ${money} came back`, peek: `${r.guestName} still has to get it.`, title: `A refund of ${money} came back`,
+    body: [
+      `${r.guestName} was to get ${money} back for a booking at ${r.venue.name}, but their bank did not take it. The money is in your Stripe balance again.`,
+      guest ? `Ask them for another account and send it by hand: ${guest.email}` : 'Their account here has been deleted, so there is no address to write to.',
+    ],
+    note: `Booking ${r.id}`, why: RUNS_IT,
+  }, sender);
 };
 
-export const newVenueMail = (v: Pick<VenueToReview, 'name' | 'area' | 'town' | 'registration'>, web: string): { subject: string; text: string } => ({
-  subject: `New place to check: ${v.name}, ${v.town}`,
-  text: `${v.name}, ${v.area}, ${v.town}\nKVK ${v.registration}\n\nCheck it here, under "To check": ${web}/venue-app\n`,
-});
+export const newVenueMail = (v: Pick<VenueToReview, 'name' | 'area' | 'town' | 'registration'>, sender: Sender): Written => write({
+  subject: `New place to check: ${v.name}, ${v.town}`, peek: `KVK ${v.registration}. Guests do not see it yet.`, title: 'A new place to check',
+  body: [`${v.name}, ${v.area}, ${v.town}. KVK ${v.registration}.`, 'Guests do not see it until you open it. You find it under "To check".'],
+  button: { text: 'Check it', link: `${sender.web}/venue-app` }, why: RUNS_IT,
+}, sender);
 
-export function verdictMail(name: string, verdict: 'approve' | 'decline', reason: string, web: string): { subject: string; text: string } {
+export function verdictMail(name: string, verdict: 'approve' | 'decline', reason: string, sender: Sender): Written {
+  const why = `You get this because you listed ${name}.`;
   return verdict === 'approve'
-    ? { subject: `${name} is open for bookings`, text: `Good news: guests can now find ${name} and book a table.\n\nYour evening is here: ${web}/venue-app\n` }
-    : { subject: `We could not list ${name}`, text: `We could not confirm that ${name} exists as it was listed, so guests do not see it.\n\n${reason ? `${reason}\n\n` : ''}Is this a mistake? Answer this email and tell us how we can check it.\n` };
+    ? write({ subject: `${name} is open for bookings`, peek: 'Guests can find it from now on.', title: `${name} is open for bookings`, body: [`Good news: guests can now find ${name} and book a table.`], button: { text: 'See your evening', link: `${sender.web}/venue-app` }, why }, sender)
+    : write({
+      subject: `We could not list ${name}`, peek: 'Is this a mistake? Tell us.', title: `We could not list ${name}`,
+      body: [`We could not confirm that ${name} exists as it was listed, so guests do not see it.`, ...(reason ? [reason] : []), 'Is this a mistake? Answer this email and tell us how we can check it.'], why,
+    }, sender);
 }

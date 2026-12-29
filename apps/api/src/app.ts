@@ -9,8 +9,8 @@ import { hasZodFastifySchemaValidationErrors, jsonSchemaTransform, serializerCom
 import { z } from 'zod';
 import { alcoholAccess, BRAND, discoverAround, SentoError, toLocal, venuePage, viewerOf, type ErrorCode, type Notice, type SiteSettings, type VenuePage } from '@sento/core';
 import { live } from './live.ts';
-import { takesMoney } from './config.ts';
-import { reachesGuests, resetMail, type Mailer } from './mail.ts';
+import { siteOf, takesMoney } from './config.ts';
+import { reachesGuests, resetMail, senderOf, type Mailer } from './mail.ts';
 import { once } from './once.ts';
 import { PHOTO_BYTES } from './photos.ts';
 import * as S from './schemas.ts';
@@ -201,7 +201,7 @@ export async function makeApp(s: Services, mailer: Mailer): Promise<FastifyInsta
       // Answer first, so that nobody can tell from the time it takes whether the address is known here.
       void users.forgot(email).then(async (made) => {
         if (!made) return;
-        await mailer.send({ to: made.email, ...resetMail(`${config.WEB_ORIGIN.split(',')[0]}/reset/${made.token}`, RESET_MINUTES) });
+        await mailer.send({ to: made.email, ...resetMail(`${siteOf(config)}/reset/${made.token}`, RESET_MINUTES, senderOf(config)) });
       }).catch((error: unknown) => request.log.error(error));
       return reply.code(204).send();
     });
@@ -369,7 +369,7 @@ export async function makeApp(s: Services, mailer: Mailer): Promise<FastifyInsta
       });
       venue.get('/balance', { ...owner, schema: { tags: ['venue'], ...at } }, async (r) => partners.balance(r.params.id));
       venue.post('/payouts', { ...owner, schema: { tags: ['venue'], ...at, description: 'A link to enter bank details with the payment processor, and later to see the payouts there.' } },
-        async (r) => partners.payoutLink(r.params.id, await me(r), config.WEB_ORIGIN.split(',')[0]!));
+        async (r) => partners.payoutLink(r.params.id, await me(r), siteOf(config)));
     }, { prefix: '/partner/venues/:id' });
 
     live(v1, s);

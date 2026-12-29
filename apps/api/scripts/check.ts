@@ -1,6 +1,7 @@
 import { BRAND, calendarFile, SentoError } from '@sento/core';
-import { readConfig, takesMoney } from '../src/config.ts';
-import { makeMailer } from '../src/mail.ts';
+import { readConfig, siteOf, takesMoney } from '../src/config.ts';
+import { write } from '../src/letter.ts';
+import { makeMailer, senderOf } from '../src/mail.ts';
 import { connect, makePayments, type ChargeResult } from '../src/payments.ts';
 import { complete } from '../src/prepare.ts';
 
@@ -10,7 +11,7 @@ import { complete } from '../src/prepare.ts';
  */
 const config = await complete(readConfig(), (line) => console.log(`note    ${line}`));
 const id = `check_${Date.now().toString(36)}`;
-const web = config.WEB_ORIGIN.split(',')[0]!;
+const web = siteOf(config);
 let failed = 0;
 
 async function step<T>(what: string, work: () => Promise<T>): Promise<T | null> {
@@ -80,9 +81,14 @@ else await checkStripe();
 
 if (config.RESEND_API_KEY || config.SMTP_URL) {
   const startsAt = new Date(Date.now() + 86_400_000).toISOString();
+  const mail = write({
+    subject: `${BRAND.name}: this is only a check`, peek: 'If you can read this, emails work.', title: 'Emails work',
+    ticket: { venue: 'Nowhere Kitchen', place: 'Nowhere', directions: web, day: 'Tomorrow', time: '19:00', table: '7', party: 4, code: 'T3ST' },
+    body: ['This is what a booking looks like. Nothing has been booked.'], button: { text: `Open ${BRAND.name}`, link: web }, why: 'You get this because somebody ran the check.',
+  }, senderOf(config));
   await step('an email goes out, with the evening for the calendar', () => makeMailer(config, () => {}).send({
     // An address of Resend itself, where nobody reads along.
-    to: 'delivered@resend.dev', subject: `${BRAND.name}: this is only a check`, text: 'If you can read this, emails work.\n', key: id,
+    to: 'delivered@resend.dev', ...mail, key: id,
     calendar: calendarFile({ id, title: 'Check', place: 'Nowhere', at: { lat: 52.3731, lng: 4.8926 }, startsAt, endsAt: startsAt, text: 'Only a check.', link: web, remindMinutes: 120 }, Date.now()),
   }));
 } else console.log('note    no mail service, so nobody gets an email');

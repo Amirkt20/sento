@@ -244,7 +244,7 @@ describe('a refund that the guest’s bank sends back', () => {
     expect((await request(w.app, 'POST', '/webhooks/payments', { type: 'refund_failed', reservationId: r.id, ref: 're_9', amount: 3000 })).status).toBe(204);
     await w.tick();
     expect(w.mails).toMatchObject([{ to: 'team@example.com', subject: 'A refund of €30 came back', key: 're_9' }]);
-    expect(w.mails[0]!.text).toMatch(/^Gerda Gone was to get €30 back for a booking at Rook & Rund.*Ask them for another account and send it by hand: gerda\.gone\./s);
+    expect(w.mails[0]!.text).toMatch(/Gerda Gone was to get €30 back for a booking at Rook & Rund.*Ask them for another account and send it by hand: gerda\.gone\./s);
     expect(w.errors).toEqual([]);
   });
 });

@@ -6,7 +6,7 @@ import {
   type Answer, type DepositStatus, type Diet, type GuestReservation, type HoldInput, type Invitation, type Market, type Minor, type Notice, type Occasion, type PayInput, type Reservation,
   type ReservationSource, type ReservationStatus, type ServiceKey, type TableGuest, type Venue, type VenueDay, type VenueInsights, type WaitInput,
 } from '@sento/core';
-import type { Config } from './config.ts';
+import { siteOf, type Config } from './config.ts';
 import { isConflict, newId, regionOf, type Databases } from './db.ts';
 import type { Metrics } from './metrics.ts';
 import { platformFee, type PaymentProvider } from './payments.ts';
@@ -229,7 +229,7 @@ export class Bookings {
     if (r.status === 'confirmed') return { reservation: await this.forGuest(r) };
     if (r.depositAmount === 0) return { reservation: await this.forGuest(await this.confirmFree(id)) };
     const charge = await this.d.payments.charge({
-      reservationId: id, amount: r.depositAmount, currency: r.currency, returnUrl: `${this.d.config.WEB_ORIGIN}/booking/${id}`, ...(input.paymentMethod ? { method: input.paymentMethod } : {}),
+      reservationId: id, amount: r.depositAmount, currency: r.currency, returnUrl: `${siteOf(this.d.config)}/booking/${id}`, ...(input.paymentMethod ? { method: input.paymentMethod } : {}),
     });
     if (charge.status === 'needs_guest') {
       await transaction(db, async (tx) => tx.enqueue('chase', { provider: this.d.payments.name, ref: charge.ref, reservationId: id }, new Date(this.d.now() + 20_000)));

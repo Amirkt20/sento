@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { MARKETS } from '@sento/seed';
-import type { Config, Settings } from './config.ts';
+import { siteOf, type Config, type Settings } from './config.ts';
 import { migrate } from './migrate.ts';
 import { askForReports, introduce, REPORTS, waysToPay } from './payments.ts';
 
@@ -63,7 +63,7 @@ export async function complete(settings: Settings, warn: (line: string) => void 
   try {
     const config: Config = { ...settings, JWT_SECRET: settings.JWT_SECRET ?? await kept('jwt', () => randomBytes(48).toString('base64')) };
     if (!stripe) return config;
-    const { origin, hostname } = new URL(settings.WEB_ORIGIN.split(',')[0]!);
+    const { origin, hostname } = new URL(siteOf(settings));
     // Stripe cannot reach this computer. Cards work without it; for a bank, run "stripe listen" and fill in what it says.
     const here = hostname === 'localhost' || hostname.startsWith('127.');
     const address = `${origin}/v1/webhooks/payments`;
