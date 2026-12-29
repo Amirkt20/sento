@@ -38,6 +38,8 @@ export async function web(app: FastifyInstance, folder: string, { samples }: { s
       // Names in there change with their content. The map is only drawn again once in a long while.
       void reply.header('cache-control', name.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : name.startsWith('/map/') ? 'public, max-age=86400' : 'no-cache');
       void reply.header('content-security-policy', PAGE_POLICY);
+      // Stripe's payment form shows our letters, and fetches them from its own page.
+      if (name.endsWith('.woff2')) void reply.header('access-control-allow-origin', '*');
     },
   });
   const page = readFileSync(resolve(root, 'index.html'));

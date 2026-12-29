@@ -33,6 +33,7 @@ beforeAll(async () => {
   await writeFile(join(folder, 'index.html'), '<!doctype html><title>Sento</title><div id="root"></div>');
   await writeFile(join(folder, 'assets/app-abc123.js'), 'console.log("hello")');
   await writeFile(join(folder, 'assets/app-abc123.js.gz'), gzipSync('console.log("hello")'));
+  await writeFile(join(folder, 'assets/text-abc123.woff2'), 'letters');
   const port = await freePort();
   base = `http://127.0.0.1:${port}`;
   child = spawn(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('../src/main.ts', import.meta.url))], {
@@ -69,6 +70,9 @@ describe('one program and one database', () => {
     const plain = await fetch(`${base}/assets/app-abc123.js`, { headers: { 'accept-encoding': 'identity' } });
     expect([plain.status, plain.headers.get('cache-control'), await plain.text()]).toEqual([200, 'public, max-age=31536000, immutable', 'console.log("hello")']);
     expect((await fetch(`${base}/assets/app-abc123.js`, { headers: { 'accept-encoding': 'gzip' } })).headers.get('content-encoding')).toBe('gzip');
+    // The letters may be fetched from Stripe's payment form, which is a page of another site. Nothing else may.
+    expect((await fetch(`${base}/assets/text-abc123.woff2`)).headers.get('access-control-allow-origin')).toBe('*');
+    expect(plain.headers.get('access-control-allow-origin')).toBeNull();
     // A file that is gone must not turn into the page, or a phone with an old version would run HTML as a script.
     expect((await fetch(`${base}/assets/app-old.js`, { headers: page })).status).toBe(404);
     expect((await fetch(`${base}/../../etc/passwd`, { headers: page })).status).not.toBe(500);

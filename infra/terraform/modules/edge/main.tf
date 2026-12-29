@@ -229,6 +229,15 @@ resource "aws_cloudfront_response_headers_policy" "web" {
       ])
     }
   }
+  # Stripe's payment form shows our letters, and fetches them from its own page.
+  # All of this is public, so it does not matter who asks.
+  cors_config {
+    access_control_allow_credentials = false
+    access_control_allow_headers { items = ["*"] }
+    access_control_allow_methods { items = ["GET", "HEAD"] }
+    access_control_allow_origins { items = ["*"] }
+    origin_override = true
+  }
   custom_headers_config {
     items {
       header   = "Permissions-Policy"

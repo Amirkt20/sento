@@ -1,5 +1,6 @@
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { SentoError, type Minor } from '@sento/core';
+import textFont from '@fontsource-variable/hanken-grotesk/files/hanken-grotesk-latin-wght-normal.woff2?url';
 import { settings } from '../api/settings.ts';
 import { useText } from '../i18n/index.tsx';
 
@@ -21,6 +22,9 @@ declare global {
   }
 }
 
+/** Most people here pay with iDEAL, so it comes first. Stripe leaves out what the guest's phone or your account cannot do. */
+const ORDER = ['ideal', 'apple_pay', 'google_pay', 'card', 'bancontact'];
+
 /** Without a key the server runs with pretend payments, and there is nothing to fill in. */
 export const takesMoney = (): boolean => settings.stripe !== null;
 
@@ -30,7 +34,9 @@ function loadStripe(): Promise<StripeJs> {
     const script = document.createElement('script');
     // The version that goes with the one the server speaks.
     script.src = 'https://js.stripe.com/endive/stripe.js';
-    script.onload = () => (window.Stripe ? done(window.Stripe(settings.stripe!)) : fail(new Error('Stripe did not start')));
+    // With a test key Stripe adds a button of its own to the page, for developers. It lies over ours.
+    const options = { developerTools: { assistant: { enabled: false } } };
+    script.onload = () => (window.Stripe ? done(window.Stripe(settings.stripe!, options)) : fail(new Error('Stripe did not start')));
     script.onerror = () => fail(new Error('Stripe did not load'));
     document.head.append(script);
   }).catch((error: unknown) => {
@@ -64,14 +70,17 @@ export function CardForm({ amount, currency, returnUrl, ref }: { amount: Minor; 
     loadStripe().then((stripe) => {
       if (gone) return;
       const style = getComputedStyle(box.current!);
+      const ours = (name: string) => style.getPropertyValue(name).trim();
       const elements = stripe.elements({
         mode: 'payment', amount, currency: currency.toLowerCase(), locale: 'en', ...(settings.waysToPay ? { paymentMethodConfiguration: settings.waysToPay } : {}),
+        // The form is a page of Stripe's inside ours, so it has to be told how things look here and fetches the letters itself.
+        fonts: [{ family: 'Sento', src: `url(${new URL(textFont, location.href).href})`, weight: '100 900' }],
         appearance: { variables: {
-          colorPrimary: style.getPropertyValue('--action'), colorBackground: style.getPropertyValue('--raise'), colorText: style.getPropertyValue('--ink'),
-          colorDanger: style.getPropertyValue('--bad'), borderRadius: '14px', fontSizeBase: '16px',
+          colorPrimary: ours('--action'), colorBackground: ours('--raise'), colorText: ours('--ink'), colorTextSecondary: ours('--ink-2'), colorTextPlaceholder: ours('--ink-2'),
+          colorDanger: ours('--bad'), borderRadius: '14px', fontSizeBase: '16px', fontFamily: 'Sento, system-ui, sans-serif',
         } },
       });
-      element = elements.create('payment', { layout: 'tabs' });
+      element = elements.create('payment', { layout: 'tabs', paymentMethodOrder: ORDER });
       element.on('loaderror', () => setFailed(true));
       element.mount(box.current!);
       form.current = { stripe, elements };
