@@ -4,6 +4,11 @@ Reservations by the table, for restaurants and bars in the Netherlands. Guests s
 the room from above, choose their own table and pay a deposit that comes off the
 bill. Venues draw their floor plan, set the deposit and run the evening from a tablet.
 
+**Online:** [sento-nl.up.railway.app](https://sento-nl.up.railway.app) for guests, and
+[/venue-app](https://sento-nl.up.railway.app/venue-app) for venues. Every place in it is invented and
+no real money moves. A second copy to try things on: [sento-lvtq.onrender.com](https://sento-lvtq.onrender.com).
+Both take whatever is pushed to `main`.
+
 ## Run it
 
 You need Docker.

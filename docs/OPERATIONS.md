@@ -25,10 +25,12 @@ The rest is in `.env.example`.
 ### Railway
 
 1. **New project**, then **Database: PostgreSQL**.
-2. **Create: GitHub repository**, and choose this one. Railway finds the `Dockerfile`.
+2. **Create: GitHub repository**, and choose this one. Railway finds the `Dockerfile`. If the repository is not in the
+   list, let [Railway's GitHub app](https://github.com/apps/railway-app/installations/new) see it first.
 3. In the service, under **Variables**: `DATABASE_URL` = `${{Postgres.DATABASE_URL}}`, `SAMPLE_VENUES` = `yes`,
    `ALLOW_FAKE_PAYMENTS` = `yes`, and an `OPERATOR_PASSWORD` of your own.
 4. Under **Settings**: the region Amsterdam for both, `/readyz` as healthcheck path, and **Generate domain**.
+   Set `WEB_ORIGIN` to that address; links in emails use it.
 
 ### Render
 
