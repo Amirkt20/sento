@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ambienceOf, BRAND, businessDate, depositFor, distanceMetres, freeCancelUntil, inSun, isAlcoholic, minutesOf, nearestOpenings, openings, stay, sunAt, sunSpell, tablesOf,
+  ambienceOf, BRAND, businessDate, closedOn, depositFor, distanceMetres, freeCancelUntil, inSun, isAlcoholic, minutesOf, nearestOpenings, openings, stay, sunAt, sunSpell, tablesOf,
   tableState, toInstant, toLocal, windowAt,
   type Diet, type Floor, type FloorTable, type GuestProfile, type MenuSection, type Opening, type ServiceKey, type Sun, type VenuePage,
 } from '@sento/core';
@@ -119,9 +119,10 @@ function TablePicker({ venue, at: startAt, onLook }: { venue: VenuePage; at?: nu
   const claims = day.data?.claims ?? [];
   const now = useNow(60_000);
   const all = useMemo(
-    () => (day.data ? openings({ services: venue.services, tables: tablesOf(day.data.floors), claims: day.data.claims, timeZone: market.timeZone, date, party, now }) : []),
-    [day.data, venue.services, date, party, market.timeZone, now],
+    () => (day.data ? openings({ services: venue.services, closed: venue.closed, tables: tablesOf(day.data.floors), claims: day.data.claims, timeZone: market.timeZone, date, party, now }) : []),
+    [day.data, venue.services, venue.closed, date, party, market.timeZone, now],
   );
+  const why = closedOn(venue.closed, date)?.note;
   const target = wanted ?? toInstant(date, plan.time, market.timeZone);
   const chosen: Opening | null = all.find((o) => o.at === wanted) ?? nearestOpenings(all, target, 1)[0] ?? [...all].sort((a, b) => Math.abs(a.at - target) - Math.abs(b.at - target))[0] ?? null;
   const services = [...new Set(all.map((o) => o.service))];
@@ -182,7 +183,7 @@ function TablePicker({ venue, at: startAt, onLook }: { venue: VenuePage; at?: nu
             setWanted(first?.at ?? null);
           }} />
       ) : null}
-      {day.isPending ? <Loading /> : all.length === 0 ? <Empty title={t('picker.closed')}>{t('picker.closed_text')}</Empty> : (
+      {day.isPending ? <Loading /> : all.length === 0 ? <Empty title={t('picker.closed')}>{why ? <><span dir="auto">{why}</span><br /></> : null}{t('picker.closed_text')}</Empty> : (
         <>
           <div className="time-strip" ref={strip} role="group" aria-label={t('when.time')} inert={stale}>
             {times.map((o) => (
@@ -255,7 +256,17 @@ export function VenueScreen({ id, at, profile, onLook }: { id: string; at?: numb
   if (venue.isPending) return <Loading />;
   if (venue.isError) return <Empty title={t('error.load')} action={<Button onClick={nav.back}>{t('kit.back')}</Button>} />;
   const v = venue.data;
-  const hours = v.services.filter((s) => s.enabled);
+  const hours = v.services.filter((s) => s.enabled && s.days.length);
+  const today = toLocal(api.now(), v.market.timeZone).date;
+  const shut = (v.closed ?? []).filter((c) => c.to >= today).slice(0, 4);
+  /** "Tue to Sun", or the days one by one when they do not follow each other. Nothing when it is all of them. */
+  const daysText = (days: number[]): string => {
+    const week = [1, 2, 3, 4, 5, 6, 0].filter((d) => days.includes(d));
+    const names = week.map((d) => f.weekday(d, 'short'));
+    if (week.length === 7) return '';
+    const inARow = week.length > 2 && week.every((d, i) => i === 0 || (d || 7) === (week[i - 1]! || 7) + 1);
+    return inARow ? t('offer.range', { from: names[0]!, to: names.at(-1)! }) : f.list(names);
+  };
   const clock = (time: string) => f.time(Date.UTC(2026, 0, 1, 0, minutesOf(time)), { timeZone: 'UTC' });
   return (
     <div className="screen venue-screen">
@@ -277,7 +288,8 @@ export function VenueScreen({ id, at, profile, onLook }: { id: string; at?: numb
       <section className="venue-block"><h2>{t('venue.good')}</h2>
         <ul className="ticks">{v.features.map((x) => <li key={x}><Icon name="check" size={17} />{t(`feature.${x}`)}</li>)}{v.diets.map((x) => <li key={x}><Icon name="check" size={17} />{t(`diet.${x}`)}</li>)}</ul></section>
       <section className="venue-block"><h2>{t('venue.hours')}</h2>
-        <dl className="hours">{hours.map((s) => <div key={s.key}><dt>{t(`service.${s.key}`)}</dt><dd>{clock(s.opens)}–{clock(s.closes)}<small>{t('venue.last', { time: clock(s.lastSeating) })}</small></dd></div>)}</dl></section>
+        <dl className="hours">{hours.map((s) => <div key={s.key}><dt>{t(`service.${s.key}`)}</dt><dd>{clock(s.opens)}–{clock(s.closes)}<small>{f.parts(daysText(s.days), t('venue.last', { time: clock(s.lastSeating) }))}</small></dd></div>)}</dl>
+        {shut.map((c) => <p key={c.from} className="hint">{t('venue.closed', { days: c.from === c.to ? f.day(c.from, today) : t('offer.range', { from: f.day(c.from, today), to: f.day(c.to, today) }) })} <span dir="auto">{c.note}</span></p>)}</section>
       </div>
     </div>
   );

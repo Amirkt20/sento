@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { GuestReservation, Notice, Reservation, VenueDay } from '@sento/core';
-import { evening, FRIDAY, makeOwner, makeWorld, tableFor, type Person, type World } from './world.ts';
+import type { DiscoverResult, GuestReservation, Notice, Reservation, Venue, VenueDay, VenuePage } from '@sento/core';
+import { DAM, evening, FRIDAY, makeOwner, makeWorld, tableFor, type Person, type World } from './world.ts';
 
 let w: World;
 beforeAll(async () => {
@@ -264,6 +264,53 @@ describe('a venue that cannot have its guest after all', () => {
     expect(block).toMatchObject({ startsAt: r.startsAt, endsAt: r.endsAt, guestName: '' });
     expect((await owner.call('DELETE', `/partner/venues/eu_rookrund/reservations/${block.id}`)).status).toBe(204);
     expect((await w.hold(next, { tableId: r.tableId })).status).toBe(200);
+  });
+
+  it('can shut for some days: nobody new gets in, and it decides what happens to those who had booked', async () => {
+    const base = '/partner/venues/eu_rookrund';
+    const [SATURDAY, SUNDAY, MONDAY] = ['2027-01-09', '2027-01-10', '2027-01-11'];
+    const [paid, other, later, owner] = [await w.join(), await w.join(), await w.join(), await makeOwner(w)];
+    const [a, b, c] = [await w.book(paid, { startsAt: evening('19:00', SATURDAY) }), await w.book(other, { startsAt: evening('18:00', SUNDAY) }), await w.book(later, { startsAt: evening('19:00', MONDAY) })];
+    const shut = await owner.call<{ venue: Venue; bookings: number }>('POST', `${base}/closed`, { from: SATURDAY, to: SUNDAY, note: ' Staff party ' });
+    expect([shut.status, shut.body.bookings, shut.body.venue.closed]).toEqual([200, 2, [{ from: SATURDAY, to: SUNDAY, note: 'Staff party' }]]);
+
+    const late = await w.join();
+    expect((await w.hold(late, { startsAt: evening('20:00', SATURDAY) })).body.error.code).toBe('closed_that_day');
+    expect((await late.call('POST', '/waitlist', { venueId: 'eu_rookrund', date: SUNDAY, service: 'dinner', party: 2 })).body.error.code).toBe('closed_that_day');
+    const card = async (date: string) => (await late.call<DiscoverResult>('POST', '/discover', { marketId: 'nl', near: DAM, kind: 'restaurant', date, time: '19:00', party: 2, sort: 'match', name: 'rook & rund' })).body.cards[0]!;
+    expect(await card(SUNDAY)).toMatchObject({ closed: true, openings: [] });
+    expect(await card(MONDAY)).toMatchObject({ closed: false });
+    expect((await late.call<VenuePage>('GET', '/venues/eu_rookrund')).body.closed).toEqual([{ from: SATURDAY, to: SUNDAY, note: 'Staff party' }]);
+    // What they had booked still stands, and they can still give it back themselves.
+    expect(await w.read(a.id)).toMatchObject({ status: 'confirmed', deposit_status: 'paid' });
+
+    const callOffAll = (from: string, to: string) => owner.call<{ calledOff: number; error: { code: string } }>('POST', `${base}/closed/call-off`, { from, to });
+    expect((await callOffAll(SATURDAY, MONDAY)).body.error.code).toBe('not_allowed_now'); // it is open on Monday
+    expect((await callOffAll(SATURDAY, SUNDAY)).body).toEqual({ calledOff: 2 });
+    await w.tick();
+    expect([await w.read(a.id), await w.read(b.id), await w.read(c.id)].map((r) => [r.status, r.deposit_status])).toEqual([['cancelled', 'refunded'], ['cancelled', 'refunded'], ['confirmed', 'paid']]);
+    expect(w.payments.refunds.map((r) => r.ref).sort()).toEqual([`fake_${a.id}`, `fake_${b.id}`].sort());
+    expect(w.mails.filter((m) => /cannot have you/.test(m.subject)).map((m) => m.to).sort()).toEqual([paid, other].map((p) => p.session.profile.email).sort());
+    expect((await callOffAll(SATURDAY, SUNDAY)).body).toEqual({ calledOff: 0 });
+
+    // Open again, and every table is there: nothing was blocked on the way.
+    expect((await owner.call<Venue>('DELETE', `${base}/closed/${SATURDAY}`)).body.closed).toEqual([]);
+    expect((await w.hold(late, { startsAt: evening('19:00', SATURDAY), tableId: a.tableId })).status).toBe(200);
+    expect((await callOffAll(SATURDAY, SATURDAY)).body.error.code).toBe('not_allowed_now');
+  });
+
+  it('cannot shut in the past or back to front, and forgets days that are over', async () => {
+    const owner = await makeOwner(w, 'eu_stilleuur');
+    const shut = (from: string, to = from, note = '') => owner.call<{ venue: Venue; error: { code: string } }>('POST', '/partner/venues/eu_stilleuur/closed', { from, to, note });
+    expect((await shut('2027-01-07')).body.error.code).toBe('invalid');
+    expect((await shut('2027-01-12', '2027-01-11')).body.error.code).toBe('invalid');
+    expect((await shut('2027-02-30')).body.error.code).toBe('invalid');
+    expect((await shut(FRIDAY)).status).toBe(200);
+    // The same first day again changes what was there.
+    expect((await shut('2027-02-01', '2027-02-14')).status).toBe(200);
+    expect((await shut('2027-02-01', '2027-02-07', 'Holidays')).body.venue.closed).toEqual([{ from: FRIDAY, to: FRIDAY, note: '' }, { from: '2027-02-01', to: '2027-02-07', note: 'Holidays' }]);
+    w.clock.to(evening('12:00', '2027-01-20'));
+    expect((await shut('2027-03-01')).body.venue.closed!.map((c) => c.from)).toEqual(['2027-02-01', '2027-03-01']);
   });
 
   it('can do that once, before they sit down, and only with its own guests', async () => {

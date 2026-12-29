@@ -1,4 +1,4 @@
-import type { ServiceHours, ServiceKey } from './types.ts';
+import type { Closure, ServiceHours, ServiceKey } from './types.ts';
 
 export const MINUTE = 60_000;
 export const HOUR = 60 * MINUTE;
@@ -101,7 +101,10 @@ export function serviceWindow(hours: ServiceHours, date: string, timeZone: strin
   };
 }
 
-/** Every service that runs on this date, in the order the day goes. */
+/** Whether the place has closed for this day. The day is the one a service begins on: a bar that is shut on Friday is still open at 00:30 that night if it opened on Thursday. */
+export const closedOn = (closed: readonly Closure[] | undefined, date: string): Closure | undefined => closed?.find((c) => c.from <= date && date <= c.to);
+
+/** Every service that runs on this date by the hours of the week, in the order the day goes. */
 export function windowsOn(services: ServiceHours[], date: string, timeZone: string): ServiceWindow[] {
   return services
     .map((s) => serviceWindow(s, date, timeZone))

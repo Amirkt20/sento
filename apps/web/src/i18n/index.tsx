@@ -22,7 +22,9 @@ export interface Formats {
   time: (instant: number | string, market: Pick<Market, 'timeZone'>) => string;
   /** "Today", "Tomorrow" or "Thu 31 Dec". */
   day: (date: string, today: string) => string;
-  shortDay: (date: string) => { weekday: string; day: string };
+  shortDay: (date: string) => { weekday: string; day: string; month: string };
+  /** 0 is Sunday. */
+  weekday: (day: number, style: 'short' | 'long') => string;
   /** 29 December 2026 */
   longDay: (date: string) => string;
   list: (items: string[]) => string;
@@ -37,6 +39,7 @@ function build(lang: Lang): { t: Translate; f: Formats } {
   const dayFormat = new Intl.DateTimeFormat(locale, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
   const weekday = new Intl.DateTimeFormat(locale, { weekday: 'short', timeZone: 'UTC' });
   const dayNumber = new Intl.DateTimeFormat(locale, { day: 'numeric', timeZone: 'UTC' });
+  const month = new Intl.DateTimeFormat(locale, { month: 'short', timeZone: 'UTC' });
   const joiner = new Intl.ListFormat(locale, { type: 'conjunction', style: 'long' });
   const clocks = new Map<string, Intl.DateTimeFormat>();
 
@@ -68,7 +71,9 @@ function build(lang: Lang): { t: Translate; f: Formats } {
       if (Date.parse(date) - Date.parse(today) === 86_400_000) return t('day.tomorrow');
       return dayFormat.format(new Date(`${date}T00:00:00Z`));
     },
-    shortDay: (date) => ({ weekday: weekday.format(new Date(`${date}T00:00:00Z`)), day: dayNumber.format(new Date(`${date}T00:00:00Z`)) }),
+    // The fourth of January 2026 was a Sunday.
+    weekday: (day, style) => new Intl.DateTimeFormat(locale, { weekday: style, timeZone: 'UTC' }).format(Date.UTC(2026, 0, 4 + day)),
+    shortDay: (date) => ({ weekday: weekday.format(new Date(`${date}T00:00:00Z`)), day: dayNumber.format(new Date(`${date}T00:00:00Z`)), month: month.format(new Date(`${date}T00:00:00Z`)) }),
     longDay: (date) => new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`)),
     list: (items) => joiner.format(items),
     parts: (...items) => items.filter(Boolean).join(', '),

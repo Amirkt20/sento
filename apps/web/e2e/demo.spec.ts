@@ -346,11 +346,75 @@ test.describe('both sides', () => {
     await venue.getByLabel('What guests should know').fill('Sit down after nine and dessert is on us.');
     await venue.getByRole('button', { name: 'Publish' }).click();
     await expect(guest.locator('.venue-screen').getByText('Late table, free dessert')).toBeVisible();
-    await venue.getByRole('button', { name: 'Deposit' }).click();
+    await venue.getByRole('button', { name: 'Settings' }).click();
     await venue.getByLabel('Amount').fill('25');
     await venue.getByRole('button', { name: 'Save changes' }).click();
     await guest.locator('.table[data-look="free"]').first().click();
     await expect(guest.getByRole('button', { name: 'Hold it for €50' })).toBeVisible();
+  });
+
+  test('the venue closes for two days: guests see why, and it decides about those who had booked', async ({ page }) => {
+    const { guest, venue, problems } = await tour(page);
+    await visit(guest, 'Rook & Rund');
+    await venue.getByRole('button', { name: 'Settings' }).click();
+    // Something half typed elsewhere on this screen survives all of this.
+    await venue.getByLabel('Amount', { exact: true }).fill('25');
+    await venue.getByRole('button', { name: 'Close on other days' }).click();
+    await venue.getByLabel('First day').fill('2027-01-09');
+    await venue.getByLabel('Last day').fill('2027-01-10');
+    await venue.getByLabel('What guests read, if you like').fill('Staff party');
+    await venue.getByRole('button', { name: 'Close on these days' }).click();
+    await venue.getByRole('dialog', { name: /guests have booked already/ }).getByRole('button', { name: 'Let them come' }).click();
+    await expect(venue.getByRole('listitem').filter({ hasText: 'Staff party' })).toContainText('Tomorrow to Sun 10 Jan');
+    await expect(venue.getByLabel('Amount', { exact: true })).toHaveValue('25');
+
+    await guest.getByRole('button', { name: 'Tomorrow' }).click();
+    await expect(guest.getByRole('heading', { name: 'Closed that day' })).toBeVisible();
+    await expect(guest.locator('.picker')).toContainText('Staff party');
+    await expect(guest.locator('.venue-block', { hasText: 'Opening hours' })).toContainText('Closed: Tomorrow to Sun 10 Jan. Staff party');
+
+    await venue.getByRole('button', { name: 'Floor', exact: true }).click();
+    await venue.getByRole('button', { name: 'Tomorrow' }).click();
+    const banner = venue.locator('.closed-day');
+    await expect(banner).toContainText('Closed: Tomorrow to Sun 10 Jan. Staff party');
+    await banner.getByRole('button', { name: /^Call off all/ }).click();
+    await venue.getByRole('dialog').getByRole('button', { name: /^Call off all/ }).click();
+    await expect(venue.locator('.floor-plan')).toHaveCount(0);
+    await banner.getByRole('button', { name: 'Open again' }).click();
+    await expect(venue.locator('.floor-plan')).toBeVisible();
+    await expect(guest.getByRole('heading', { name: 'Closed that day' })).toHaveCount(0);
+    expect(problems).toEqual([]);
+  });
+
+  test('a birthday next month: any day up to three months ahead', async ({ page }) => {
+    const { guest, venue } = await tour(page);
+    await visit(guest, 'Rook & Rund');
+    await guest.getByLabel('Another day').fill('2027-02-20');
+    await expect(guest.locator('.day-strip [aria-pressed="true"]')).toHaveText('Feb20');
+    await guest.locator('.table[data-look="free"]').first().click();
+    await guest.getByRole('button', { name: /^Hold it for/ }).click();
+    await guest.getByRole('button', { name: /^Pay/ }).click();
+    await expect(guest.locator('.ticket')).toContainText('Sat 20 Feb');
+    // The floor went to the same day, and shows who is coming.
+    await expect(venue.locator('.day-strip [aria-pressed="true"]')).toHaveText('Feb20');
+    await expect(venue.locator('.arrivals')).toContainText('Sam Rivers');
+    // Too far for the calendar, so it stays where it was.
+    await expect(guest.getByLabel('Another day')).toHaveCount(0);
+  });
+
+  test('a burst pipe: closing this one evening from the floor, and a weekly day off', async ({ page }) => {
+    const { guest, venue } = await tour(page);
+    await visit(guest, 'Rook & Rund');
+    await venue.getByRole('button', { name: 'Close on this day' }).click();
+    await venue.getByRole('dialog', { name: 'Close on this day?' }).getByRole('button', { name: 'Close on this day' }).click();
+    await expect(venue.locator('.closed-day')).toContainText('Closed: Today.');
+    await expect(guest.getByRole('heading', { name: 'Closed that day' })).toBeVisible();
+    await venue.getByRole('button', { name: 'Settings' }).click();
+    for (const meal of await venue.getByRole('group', { name: 'Days of the week' }).all()) await meal.getByRole('button', { name: 'Monday' }).click();
+    await venue.getByRole('button', { name: 'Save changes' }).click();
+    await expect(guest.locator('.venue-block', { hasText: 'Opening hours' })).toContainText('Tue to Sun, last table');
+    await guest.locator('.day-strip button', { hasText: '11' }).click();
+    await expect(guest.getByRole('heading', { name: 'Closed that day' })).toBeVisible();
   });
 
   test('drawing the room: move, undo, refuse an overlap, publish', async ({ page }) => {

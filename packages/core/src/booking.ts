@@ -4,7 +4,8 @@ import { SentoError, type HoldInput } from './contracts.ts';
 import { cancelOutcome, depositFor, graceEnds } from './deposit.ts';
 import { tablesOf } from './floor.ts';
 import { isActive } from './reservation.ts';
-import { MINUTE, SLOT_MINUTES, toLocal, windowAt } from './time.ts';
+import { BOOK_DAYS } from './rules.ts';
+import { closedOn, MINUTE, SLOT_MINUTES, toLocal, windowAt } from './time.ts';
 import type {
   Market, DepositStatus, FloorTable, Minor, Reservation, ReservationStatus, ServiceKey, Venue,
 } from './types.ts';
@@ -35,8 +36,10 @@ export function planStay(args: { venue: Venue; market: Market; input: HoldInput;
   if (!window || (startsAt - window.opens) % (SLOT_MINUTES * MINUTE) !== 0) {
     throw new SentoError('invalid', 'The venue does not seat guests at that time');
   }
+  if (closedOn(venue.closed, window.date)) throw new SentoError('closed_that_day', 'The venue is closed that day');
   // Five minutes of slack for a guest who was choosing while the clock ticked over.
   if (startsAt < now - 5 * MINUTE) throw new SentoError('not_allowed_now', 'That time has passed');
+  if (startsAt > now + (BOOK_DAYS + 1) * 24 * 60 * MINUTE) throw new SentoError('not_allowed_now', 'That is too far ahead');
 
   const table = tablesOf(venue.floors).find((t) => t.id === input.tableId);
   if (!table) throw new SentoError('not_found', 'No such table');

@@ -1,6 +1,6 @@
 import {
   DIETS, DRINKS, MOODS, PHOTO_LIMIT, SERVICE_KEYS, TABLE_FEATURES, TASTES, VENUE_FEATURES,
-  type Answer, type DiscoverQuery, type Floor, type GuestProfile, type HoldInput, type MenuSection, type NewVenue, type Offer, type PayInput,
+  type Answer, type Closure, type DiscoverQuery, type Floor, type GuestProfile, type HoldInput, type MenuSection, type NewVenue, type Offer, type PayInput,
   type VenueSettings, type WaitInput,
 } from '@sento/core';
 import { z } from 'zod';
@@ -113,6 +113,10 @@ export const settings = z.object({
   }),
   services: z.array(hours).min(1).max(SERVICE_KEYS.length),
 }).refine((s) => new Set(s.services.map((x) => x.key)).size === s.services.length, 'The same meal is listed twice') satisfies z.ZodType<VenueSettings>;
+
+/** A year at a time is enough for anybody. */
+export const closure = z.object({ from: date, to: date, note: text(80).default('') })
+  .refine((c) => c.from <= c.to && Date.parse(c.to) - Date.parse(c.from) <= 366 * 86_400_000, 'It ends before it starts, or lasts too long') satisfies z.ZodType<Closure>;
 
 export const newVenue = z.object({
   name, kind, marketId: id, area: text(80).min(1), town: text(80).min(1), registration: text(20).min(1), location: latLng, tastes, drinks, moods,

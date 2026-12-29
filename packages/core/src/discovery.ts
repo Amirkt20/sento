@@ -94,7 +94,7 @@ export function discover(args: Nearby & { market: Market; viewer: Viewer; query:
       features: v.features, tier: v.tier, averagePerGuest: v.averagePerGuest, currency: market.currency,
       rating: averageRating(v), ratingCount: v.ratingCount, look: v.look, ways: from.map((p) => distanceMetres(p, v.location)), sunny: sunny(v),
       deposit: depositFor(v.deposit, { party: query.party, service: at[0]?.service ?? 'dinner' }),
-      openings: at, reasons: reasons.filter(news), offer: offerOn(v.offers, query.date), entryAge: entryAge(v, market), ...(v.sample ? { sample: true } : {}),
+      openings: at, closed: openings(v.id).length === 0, reasons: reasons.filter(news), offer: offerOn(v.offers, query.date), entryAge: entryAge(v, market), ...(v.sample ? { sample: true } : {}),
     };
   });
   return { access, within, total: ranked.length, cards };

@@ -21,7 +21,7 @@ import { web } from './web.ts';
 const STATUS: Record<ErrorCode, number> = {
   invalid: 400, unauthorized: 401, wrong_password: 401, payment_failed: 402, forbidden: 403, age_restricted: 403, not_found: 404, wrong_code: 404,
   email_taken: 409, table_taken: 409, not_allowed_now: 409, table_has_bookings: 409, hold_expired: 410, floor_invalid: 422, not_table_service: 422,
-  table_full: 409, seat_taken: 409, link_expired: 410, photo_refused: 422, no_room: 409, one_at_a_time: 409,
+  closed_that_day: 409, table_full: 409, seat_taken: 409, link_expired: 410, photo_refused: 422, no_room: 409, one_at_a_time: 409,
   rate_limited: 429, server: 500, offline: 503,
 };
 
@@ -358,6 +358,11 @@ export async function makeApp(s: Services, mailer: Mailer): Promise<FastifyInsta
       venue.put('/photos', { ...manager, schema: { tags: ['venue'], ...at, body: S.photos } }, async (r) => partners.savePhotos(r.params.id, r.body.photos));
       venue.get('/insights', { ...manager, schema: { tags: ['venue'], ...at } }, async (r) => bookings.insights(r.params.id));
       venue.put('/settings', { ...owner, schema: { tags: ['venue'], ...at, body: S.settings } }, async (r) => partners.saveSettings(r.params.id, r.body));
+      venue.post('/closed', { ...manager, schema: { tags: ['venue'], ...at, body: S.closure, description: 'Shut for a run of days. Bookings that are there already still stand, and the answer says how many.' } },
+        async (r) => partners.closeDays(r.params.id, r.body));
+      venue.delete('/closed/:from', { ...manager, schema: { tags: ['venue'], params: z.object({ id: S.id, from: S.date }) } }, async (r) => partners.openDays(r.params.id, r.params.from));
+      venue.post('/closed/call-off', { ...manager, schema: { tags: ['venue'], ...at, body: S.closure, description: 'Calls off every booking on these days, which must be closed. The guests get everything back.' } },
+        async (r) => ({ calledOff: await bookings.callOffDays(r.params.id, r.body) }));
       venue.get('/members', { ...owner, schema: { tags: ['venue'], ...at } }, async (r) => partners.members(r.params.id));
       venue.put('/members', { ...owner, schema: { tags: ['venue'], ...at, body: S.member } }, async (r) => {
         await partners.addMember(r.params.id, r.body.email, r.body.role);

@@ -1,6 +1,6 @@
 import {
-  checkFloors, openVenue, PHOTO_LIMIT, SentoError, tablesOf,
-  type Market, type Floor, type Member, type MenuSection, type NewVenue, type Offer, type Photo, type Venue, type VenueBalance, type VenueRole, type VenueSettings, type VenueToReview,
+  checkFloors, openVenue, PHOTO_LIMIT, SentoError, tablesOf, toLocal,
+  type Closure, type Market, type Floor, type Member, type MenuSection, type NewVenue, type Offer, type Photo, type Venue, type VenueBalance, type VenueRole, type VenueSettings, type VenueToReview,
 } from '@sento/core';
 import { newId, regionOf, type Databases, type Db } from './db.ts';
 import { accountFor, type PaymentProvider } from './payments.ts';
@@ -101,6 +101,24 @@ export class Partners {
   /** New hours and deposits apply to new bookings. Whoever has already booked keeps the terms they agreed to. */
   saveSettings(venueId: string, settings: VenueSettings): Promise<Venue> {
     return this.edit(venueId, () => settings);
+  }
+
+  /** Bookings that are there already still stand: only the venue can say what should happen to them. */
+  async closeDays(venueId: string, days: Closure): Promise<{ venue: Venue; bookings: number }> {
+    const venue = await this.edit(venueId, async (v) => {
+      const today = toLocal(this.d.now(), (await this.d.market(v.marketId)).timeZone).date;
+      if (days.to < today) throw new SentoError('invalid', 'These days have passed');
+      const others = (v.closed ?? []).filter((c) => c.to >= today && c.from !== days.from);
+      if (others.length >= 50) throw new SentoError('no_room', 'Too many closed days');
+      return { closed: [...others, days].sort((a, b) => a.from.localeCompare(b.from)) };
+    });
+    const { rows } = await this.d.dbs.forId(venueId).query<{ n: number }>(
+      `SELECT count(*) AS n FROM reservations WHERE venue_id = $1 AND business_date BETWEEN $2 AND $3 AND source = 'app' AND status = 'confirmed'`, [venueId, days.from, days.to]);
+    return { venue, bookings: rows[0]!.n };
+  }
+
+  openDays(venueId: string, from: string): Promise<Venue> {
+    return this.edit(venueId, ({ closed = [] }) => ({ closed: closed.filter((c) => c.from !== from) }));
   }
 
   saveFloors(venueId: string, floors: Floor[]): Promise<Venue> {

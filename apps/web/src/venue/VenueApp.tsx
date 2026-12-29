@@ -109,7 +109,7 @@ function NewVenueForm({ market, onDone, onCancel }: { market: Market; onDone: (i
   );
 }
 
-function Console({ venueId, tab, focus }: { venueId: string; tab: Tab; focus: Viewing | null }) {
+function Console({ venueId, role, tab, focus }: { venueId: string; role: VenueRole; tab: Tab; focus: Viewing | null }) {
   const { t } = useLanguage();
   const venue = useVenueAdmin(venueId);
   const markets = useMarkets().data;
@@ -118,7 +118,7 @@ function Console({ venueId, tab, focus }: { venueId: string; tab: Tab; focus: Vi
   const market = markets?.find((c) => c.id === v?.marketId);
   if (!v || !market) return <Loading />;
   const props = { venue: v, market };
-  return tab === 'tonight' ? <Tonight key={v.id} {...props} focus={focus} /> : tab === 'plan' ? <PlanTab {...props} /> : tab === 'menu' ? <MenuTab key={v.id} {...props} />
+  return tab === 'tonight' ? <Tonight key={v.id} {...props} mayClose={role !== 'host'} focus={focus} /> : tab === 'plan' ? <PlanTab {...props} /> : tab === 'menu' ? <MenuTab key={v.id} {...props} />
     : tab === 'offers' ? <OffersTab key={v.id} {...props} /> : tab === 'settings' ? <SettingsTab key={v.id} {...props} /> : <InsightsTab {...props} />;
 }
 
@@ -179,7 +179,7 @@ export function VenueApp({ follow }: { follow?: Viewing | null }) {
         {current && current.state !== 'open' && page !== 'new' && page !== 'check' ? <p className="notice-box in-review"><Icon name="clock" size={20} /><span>{t(current.state === 'new' ? 'host.in_review' : 'host.declined')}</span></p> : null}
         {session.isPending || !markets.length ? <Loading /> : page === 'check' && api.real ? <ToCheck real={api.real} />
           : page === 'new' ? <NewVenueForm market={markets[0]!} onCancel={() => setPage('tonight')} onDone={(id) => (setChosen(id), setPage('tonight'))} />
-            : venueId ? <Console venueId={venueId} tab={page as Tab} focus={follow?.venueId === venueId ? follow! : null} />
+            : venueId ? <Console venueId={venueId} role={current!.role} tab={page as Tab} focus={follow?.venueId === venueId ? follow! : null} />
               : <Empty title={t('host.none')} action={<Button onClick={() => setPage('new')}>{t('new.add')}</Button>}>{t('host.none_text')}</Empty>}
       </main>
       <BookingToasts />

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { marketById, sampleVenues } from '@sento/seed';
 import {
-  answer, ANYONE, businessDate, canArrive, canMarkNoShow, canSayLate, claimOf, dietsAt, discover, discoverAround, ENOUGH, entryAge, HOST, LIST_LIMIT, openings, openVenue,
+  addDays, answer, ANYONE, BOOK_DAYS, businessDate, canArrive, canMarkNoShow, canSayLate, claimOf, dietsAt, discover, discoverAround, ENOUGH, entryAge, HOST, LIST_LIMIT, openings, openVenue,
   owedAfterRebooking, planCancel, planHold, RINGS, SentoError, surprise, tableOf, tablesOf, toInstant, toListed, venuePage,
   type Answer, type DiscoverQuery, type HoldInput, type NewVenue, type Reservation, type Venue, type Viewer,
 } from '../src/index.ts';
@@ -87,6 +87,26 @@ describe('holding a table', () => {
     expect(code(hold({ party: 2.5 }))).toBe('invalid');
     expect(code(hold({ tableId: 'eu_korsi_t1' }))).toBe('not_found');
   });
+  it('takes nobody on a closed day, but a late bar finishes the night before', () => {
+    const late = { key: 'late' as const, enabled: true, opens: '21:00', closes: '03:00', lastSeating: '01:00', turnMinutes: 90, days: [0, 1, 2, 3, 4, 5, 6] };
+    const shut = (id: string, from: string, startsAt: number, over: Partial<Venue> = {}) => () => planHold({
+      venue: { ...venue(id), ...over, closed: [{ from, to: from, note: 'Private party' }] }, market: nl, birthDate: '1995-05-05', now,
+      input: { venueId: id, tableId: `${id}_t1`, startsAt: new Date(startsAt).toISOString(), party: 2 },
+    });
+    const [tomorrow, midnight] = [addDays(DAY, 1), at('00:30', addDays(DAY, 1))];
+    expect(code(shut('eu_rookrund', DAY, at('19:30')))).toBe('closed_that_day');
+    expect(code(shut('eu_rookrund', tomorrow, at('19:30')))).toBe('ok');
+    expect(code(shut('eu_avondrood', DAY, midnight, { services: [late] }))).toBe('closed_that_day');
+    expect(code(shut('eu_avondrood', tomorrow, midnight, { services: [late] }))).toBe('ok');
+    // Somebody who had booked before that keeps the table they had.
+    const closed: Venue = { ...venue('eu_rookrund'), closed: [{ from: DAY, to: DAY, note: '' }] };
+    expect(claimOf(booking(), closed, nl)).toMatchObject({ from: at('19:30'), to: at('21:30') });
+  });
+  it('looks three months ahead and no further', () => {
+    const on = (days: number) => hold({ startsAt: new Date(at('19:30', addDays(DAY, days))).toISOString() });
+    expect(code(on(BOOK_DAYS))).toBe('ok');
+    expect(code(on(BOOK_DAYS + 2))).toBe('not_allowed_now');
+  });
   it('checks age at bars that pour alcohol, and only there', () => {
     const bar = { tableId: 'eu_avondrood_t1' };
     expect(code(hold(bar, 'eu_avondrood', '2010-01-01'))).toBe('age_restricted');
@@ -146,7 +166,7 @@ describe('the list', () => {
   const viewer: Viewer = { ...ANYONE, tastes: ['steak'], drinks: ['negroni'], moods: ['quiet'], birthDate: '1995-05-05' };
   const query: DiscoverQuery = { marketId: 'nl', near: AMSTERDAM, kind: 'restaurant', date: DAY, time: '19:30', party: 2, sort: 'match' };
   const free = (q: DiscoverQuery, when: number) => (id: string) =>
-    openings({ services: venue(id).services, tables: tablesOf(venue(id).floors), claims: [], timeZone: nl.timeZone, date: q.date, party: q.party, now: when });
+    openings({ services: venue(id).services, closed: venue(id).closed, tables: tablesOf(venue(id).floors), claims: [], timeZone: nl.timeZone, date: q.date, party: q.party, now: when });
   const run = (over: Partial<DiscoverQuery> = {}, who = viewer, within: number | null = 8000, when = now) => {
     const q = { ...query, ...over };
     return discover({ venues: listed, market: nl, viewer: who, query: q, now: when, within, openings: free(q, when) });

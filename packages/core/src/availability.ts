@@ -1,5 +1,5 @@
-import { arrivals, MINUTE, windowsOn, type ServiceWindow } from './time.ts';
-import type { Floor, FloorTable, ServiceHours, ServiceKey } from './types.ts';
+import { arrivals, closedOn, MINUTE, windowsOn, type ServiceWindow } from './time.ts';
+import type { Closure, Floor, FloorTable, ServiceHours, ServiceKey } from './types.ts';
 
 export type ClaimState = 'held' | 'booked' | 'seated' | 'blocked';
 
@@ -55,6 +55,7 @@ export type BookableTable = Pick<FloorTable, 'id' | 'seats' | 'minParty' | 'book
 
 export interface OpeningsQuery {
   services: ServiceHours[];
+  closed: readonly Closure[] | undefined;
   tables: readonly BookableTable[];
   claims: readonly Pick<Claim, 'tableId' | 'from' | 'to'>[];
   timeZone: string;
@@ -63,8 +64,9 @@ export interface OpeningsQuery {
   now: number;
 }
 
-/** Every arrival time that day with the number of tables that would still fit the party. */
+/** Every arrival time that day with the number of tables that would still fit the party. Empty when the place is closed. */
 export function openings(q: OpeningsQuery): Opening[] {
+  if (closedOn(q.closed, q.date)) return [];
   const fitting = q.tables.filter((t) => t.bookable && fits(t, q.party));
   // The server does this for every venue in town, so look at each claim once, not once per table and time.
   const taken = new Map<string, { from: number; to: number }[]>();

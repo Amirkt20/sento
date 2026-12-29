@@ -1,9 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import {
-  addDays, answer, bookingCode, BRAND, businessDate, canAnswer, canArrive, canCallOff, canMarkNoShow, canMove, canSayLate, checkEntryAge, claimOf, entryAge, LATE_STEP_MINUTES, MINUTE, planCancel, planHold,
+  addDays, answer, BOOK_DAYS, bookingCode, BRAND, businessDate, canAnswer, canArrive, canCallOff, canMarkNoShow, canMove, canSayLate, checkEntryAge, claimOf, closedOn, entryAge, LATE_STEP_MINUTES, MINUTE, planCancel, planHold,
   planStay, seatingFor, SentoError, serviceWindow, settleBill, stay, tableOf, tablesOf, toLocal, withoutDiets,
-  type Answer, type DepositStatus, type Diet, type GuestReservation, type HoldInput, type Invitation, type Market, type Minor, type Notice, type Occasion, type PayInput, type Reservation,
+  type Answer, type Closure, type DepositStatus, type Diet, type GuestReservation, type HoldInput, type Invitation, type Market, type Minor, type Notice, type Occasion, type PayInput, type Reservation,
   type ReservationSource, type ReservationStatus, type ServiceKey, type TableGuest, type Venue, type VenueDay, type VenueInsights, type WaitInput,
 } from '@sento/core';
 import { siteOf, type Config } from './config.ts';
@@ -377,7 +377,8 @@ export class Bookings {
     const market = await this.d.market(venue.marketId);
     const hours = venue.services.find((s) => s.key === input.service);
     const window = hours ? serviceWindow(hours, input.date, market.timeZone) : null;
-    if (!window || window.lastSeating < this.d.now()) throw new SentoError('not_allowed_now');
+    if (!window || window.lastSeating < this.d.now() || window.opens > this.d.now() + (BOOK_DAYS + 1) * 1440 * MINUTE) throw new SentoError('not_allowed_now');
+    if (closedOn(venue.closed, input.date)) throw new SentoError('closed_that_day', 'The venue is closed that day');
     checkEntryAge(venue, market, user.birthDate, input.date);
     await transaction(this.d.dbs.forId(venue.id), async (tx) => {
       await tx.query(
@@ -545,10 +546,26 @@ export class Bookings {
       const done = await this.update(tx, id, { status: 'cancelled', deposit_status: paid ? 'refunded' : r.depositStatus });
       if (paid) await this.refund(tx, r, r.depositAmount, 'called off by the venue');
       await this.tell(tx, done, 'called_off');
-      // Whatever is wrong with this table, it would be just as wrong for the next guest.
-      await this.insert(tx, { venue, market, tableId: r.tableId, guest: null, party: 0, service: r.service, startsAt: Date.parse(r.startsAt), claim, source: 'block', status: 'confirmed', deposit: 0 });
+      // Whatever is wrong with this table, it would be just as wrong for the next guest. When the whole place is shut there is no next guest.
+      if (!closedOn(venue.closed, businessDate(r.startsAt, market.timeZone))) await this.insert(tx, { venue, market, tableId: r.tableId, guest: null, party: 0, service: r.service, startsAt: Date.parse(r.startsAt), claim, source: 'block', status: 'confirmed', deposit: 0 });
       return done;
     });
+  }
+
+  /** Every booking on days that are closed. Each in its own transaction, so one guest who is just cancelling does not stop the rest. */
+  async callOffDays(venueId: string, { from, to }: Pick<Closure, 'from' | 'to'>): Promise<number> {
+    const { closed } = await this.d.venues.fresh(this.d.dbs.forId(venueId), venueId);
+    for (let day = from; day <= to; day = addDays(day, 1)) if (!closedOn(closed, day)) throw new SentoError('not_allowed_now', `The venue is open on ${day}`);
+    const { rows } = await this.d.dbs.forId(venueId).query<{ id: string }>(
+      `SELECT id FROM reservations WHERE venue_id = $1 AND business_date BETWEEN $2 AND $3 AND source = 'app' AND status = 'confirmed' ORDER BY starts_at`, [venueId, from, to]);
+    let done = 0;
+    for (const { id } of rows) {
+      done += await this.callOff(venueId, id).then(() => 1, (error: unknown) => {
+        if (error instanceof SentoError) return 0;
+        throw error;
+      });
+    }
+    return done;
   }
 
   noShow(venueId: string, id: string): Promise<Reservation> {

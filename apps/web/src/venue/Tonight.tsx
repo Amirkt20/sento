@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
-  canCallOff, canMarkNoShow, currencyDigits, dietsAt, isActive, settleBill, tableOf, toLocal, windowsOn,
+  canCallOff, canMarkNoShow, closedOn, currencyDigits, dietsAt, isActive, settleBill, tableOf, toLocal, windowsOn,
   type Market, type FloorTable, type Reservation, type ServiceKey, type Venue,
 } from '@sento/core';
 import { useAction, useNow, useVenueDay } from '../api/context.tsx';
@@ -10,6 +10,7 @@ import type { Viewing } from '../guest/VenueScreen.tsx';
 import { useFormats, useText } from '../i18n/index.tsx';
 import { Icon } from '../ui/Icon.tsx';
 import { Button, Chip, Empty, Field, Loading, Segmented, Sheet, useRun, useSay } from '../ui/kit.tsx';
+import { ClosedDay, CloseThisDay } from './Closed.tsx';
 
 const REFRESH = ['day', 'floor', 'discover', 'reservations'];
 
@@ -87,7 +88,8 @@ function BookingCard({ venue, market, r }: { venue: Venue; market: Market; r: Re
   );
 }
 
-export function Tonight({ venue, market, focus }: { venue: Venue; market: Market; focus?: Viewing | null }) {
+/** `mayClose`: hosts run the evening, but whether there is one is up to the manager. */
+export function Tonight({ venue, market, mayClose, focus }: { venue: Venue; market: Market; mayClose: boolean; focus?: Viewing | null }) {
   const t = useText();
   const f = useFormats();
   const say = useSay();
@@ -138,6 +140,8 @@ export function Tonight({ venue, market, focus }: { venue: Venue; market: Market
   const free = tables.filter((x) => x.bookable && at(x).length === 0).length;
   const deposits = inService.filter((r) => ['paid', 'credited', 'kept'].includes(r.depositStatus)).reduce((n, r) => n + r.depositAmount, 0);
   const waiting = day.data?.waiting.filter((w) => w.service === current) ?? [];
+  const shut = closedOn(venue.closed, date);
+  const left = (day.data?.reservations ?? []).filter(canCallOff).length;
   const pick = (id: string) => {
     setTableId(id === tableId ? null : id);
     const i = floors.findIndex((x) => x.tables.some((y) => y.id === id));
@@ -156,10 +160,11 @@ export function Tonight({ venue, market, focus }: { venue: Venue; market: Market
   return (
     <div className="tonight">
       <div className="tonight-top">
-        <DayStrip value={date} today={today} days={7} onChange={(d) => (setDate(d), setTableId(null))} />
+        <DayStrip value={date} today={today} onChange={(d) => (setDate(d), setTableId(null))} />
         {windows.length > 1 && current ? <Segmented<ServiceKey> label={t('picker.service')} value={current} onChange={(s) => (setService(s), setTableId(null))} options={windows.map((w) => ({ value: w.key, label: t(`service.${w.key}`) }))} /> : null}
       </div>
-      {!current ? <Empty title={t('picker.closed')} /> : day.isPending ? <Loading /> : (
+      {shut ? <ClosedDay key={date} venue={venue} market={market} date={date} days={shut} left={left} /> : null}
+      {shut && !left ? null : !current ? <Empty title={t('picker.closed')} /> : day.isPending ? <Loading /> : (
         <>
           <dl className="figures">
             <div><dd>{f.number(guests)}</dd><dt>{t('host.guests')}</dt></div><div><dd>{f.number(free)}</dd><dt>{t('host.free_tables')}</dt></div><div><dd>{f.money(deposits, market.currency)}</dd><dt>{t('host.deposits')}</dt></div>
@@ -208,6 +213,7 @@ export function Tonight({ venue, market, focus }: { venue: Venue; market: Market
                   ))}</ul>
                 )}
                 {waiting.length ? <p className="hint"><Icon name="bell" size={16} /> {t('host.waiting', { n: waiting.length })}</p> : null}
+                {mayClose && !shut ? <CloseThisDay key={date} venue={venue} market={market} date={date} /> : null}
               </section>
             </aside>
           </div>

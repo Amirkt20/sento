@@ -3,7 +3,7 @@ import type { Claim, Opening } from './availability.ts';
 import type { Reason, SortKey } from './ranking.ts';
 import type { Answer } from './invitation.ts';
 import type {
-  DepositPolicy, Diet, Drink, Floor, FloorTable, GuestProfile, LatLng, Market, MenuSection, Minor, Mood, Occasion, Offer, Photo,
+  Closure, DepositPolicy, Diet, Drink, Floor, FloorTable, GuestProfile, LatLng, Market, MenuSection, Minor, Mood, Occasion, Offer, Photo,
   Reservation, ServiceHours, ServiceKey, TableGuest, Taste, Venue, VenueFeature, VenueKind, VenueLook, VenueState,
 } from './types.ts';
 
@@ -62,6 +62,8 @@ export interface VenueCard {
   sunny: boolean;
   deposit: Minor;
   openings: Opening[];
+  /** Nobody can arrive any more that day: it is closed, or the last hour has passed. Without it, no openings means that it is full. */
+  closed: boolean;
   reasons: Reason[];
   offer: Offer | null;
   entryAge: number;
@@ -222,7 +224,7 @@ export type ErrorCode =
   | 'invalid' | 'unauthorized' | 'forbidden' | 'not_found' | 'rate_limited' | 'offline'
   | 'email_taken' | 'wrong_password' | 'age_restricted' | 'table_taken' | 'hold_expired' | 'payment_failed'
   | 'not_allowed_now' | 'wrong_code' | 'table_has_bookings' | 'floor_invalid' | 'not_table_service'
-  | 'table_full' | 'seat_taken' | 'link_expired' | 'photo_refused' | 'no_room' | 'one_at_a_time' | 'server';
+  | 'closed_that_day' | 'table_full' | 'seat_taken' | 'link_expired' | 'photo_refused' | 'no_room' | 'one_at_a_time' | 'server';
 
 export class SentoError extends Error {
   constructor(readonly code: ErrorCode, message: string = code, readonly data: Record<string, unknown> = {}) {
@@ -354,6 +356,12 @@ export interface SentoApi {
   saveOffer(venueId: string, offer: Offer): Promise<Venue>;
   removeOffer(venueId: string, offerId: string): Promise<Venue>;
   saveSettings(venueId: string, settings: VenueSettings): Promise<Venue>;
+  /** Shut for a run of days. Bookings that are there already still stand; `bookings` says how many. */
+  closeDays(venueId: string, days: Closure): Promise<{ venue: Venue; bookings: number }>;
+  /** Open again on the days that began on this date. */
+  openDays(venueId: string, from: string): Promise<Venue>;
+  /** Call off every booking between two days, both included, that are closed. Says how many. */
+  callOffDays(venueId: string, days: Pick<Closure, 'from' | 'to'>): Promise<{ calledOff: number }>;
   /** Stores a picture. It shows up once it is in the venue's photos or in an offer. */
   uploadPhoto(venueId: string, picture: Blob): Promise<Photo>;
   savePhotos(venueId: string, photos: Photo[]): Promise<Venue>;

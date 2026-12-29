@@ -155,7 +155,7 @@ export class Venues {
     const key = `${venue.id}:${date}:${party}`;
     const kept = this.open.get(key);
     if (kept && kept.until > Date.now()) return kept.list;
-    const list = openings({ services: venue.services, tables, claims, timeZone: market.timeZone, date, party, now });
+    const list = openings({ services: venue.services, closed: venue.closed, tables, claims, timeZone: market.timeZone, date, party, now });
     if (this.open.size > 50_000) this.open.clear();
     this.open.set(key, { until: Date.now() + 2000, list });
     return list;

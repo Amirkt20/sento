@@ -1,6 +1,9 @@
 import type { MenuSection, Minor } from './types.ts';
 import { isAlcoholic } from './age.ts';
 
+/** How far ahead a table can be booked. Long enough for Christmas, short enough that a place still knows its own plans. */
+export const BOOK_DAYS = 90;
+
 /**
  * For how many days things are kept. The server deletes by this list and the
  * privacy page reads it out, so what we promise is what happens. The last two

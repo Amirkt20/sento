@@ -129,9 +129,15 @@ describe('availability', () => {
     expect(stay(whole, at('19:00'))).toEqual({ from: at('18:00'), to: at('23:00') });
   });
 
+  it('stays shut on the days it has closed, the first and the last one too', () => {
+    const closed = [{ from: '2027-01-10', to: '2027-01-12', note: '' }];
+    const on = (date: string) => openings({ services: [dinner], closed, tables: floor().tables, claims: [], timeZone: AMS, date, party: 2, now: at('12:00') - 5 * 86_400_000 }).length;
+    expect(['2027-01-09', '2027-01-10', '2027-01-11', '2027-01-12', '2027-01-13'].map(on)).toEqual([8, 0, 0, 0, 8]);
+  });
+
   it('offers the free times nearest to the one asked for', () => {
     const all = openings({
-      services: [dinner], tables: floor().tables, claims: [claim('18:00', '20:00')], timeZone: AMS,
+      services: [dinner], closed: undefined, tables: floor().tables, claims: [claim('18:00', '20:00')], timeZone: AMS,
       date: '2027-01-10', party: 2, now: at('12:00'),
     });
     expect(all).toHaveLength(8);

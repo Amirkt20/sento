@@ -195,6 +195,6 @@ launch.
 - **Push notifications.** Notices appear in the app and go out by email. An installed
   web app can get them through Web Push; native apps need Apple's and Google's services.
 - **Confirming an email address.** Forgotten passwords are handled; proving an address at sign-up is not.
-- **Closing for a day.** A venue has hours for each day of the week. For a holiday it takes
-  its tables out of the app one at a time.
+- **Other hours for one day.** A venue can close for a day or a holiday, but New Year's Eve with
+  one sitting at six still means changing the hours and changing them back.
 - **Moderating** names, menus, offers and pictures after a venue has been let in.

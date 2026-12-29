@@ -13,6 +13,7 @@ import { useFormats, useText } from '../i18n/index.tsx';
 import { Icon } from '../ui/Icon.tsx';
 import { Button, Chip, Empty, Field, IconButton, Loading, Segmented, Stepper, Switch, useRun, useSay } from '../ui/kit.tsx';
 import { shrink } from '../ui/picture.ts';
+import { ClosedSection } from './Closed.tsx';
 import { parseAmount } from './Tonight.tsx';
 
 interface TabProps {
@@ -246,7 +247,9 @@ export function SettingsTab({ venue, market }: TabProps) {
   const t = useText();
   const f = useFormats();
   const say = useSay();
-  const start: VenueSettings = useMemo(() => settingsOf(venue), [venue]);
+  // Only when these really changed: closing for a day or adding a photo must not undo what somebody is typing here.
+  const stored = JSON.stringify(settingsOf(venue));
+  const start = useMemo(() => JSON.parse(stored) as VenueSettings, [stored]);
   const [s, setS] = useState(start);
   const [busy, run] = useRun();
   const save = useAction((a, v: VenueSettings) => a.saveSettings(venue.id, v), TOUCH);
@@ -289,6 +292,10 @@ export function SettingsTab({ venue, market }: TabProps) {
                   <Field label={t('set.last')}>{(fid) => <input id={fid} type="time" step={1800} value={x.lastSeating} onChange={(e) => e.target.value && setService(x.key, { lastSeating: e.target.value })} />}</Field>
                   <Field label={t('set.closes')}>{(fid) => <input id={fid} type="time" step={1800} value={x.closes} onChange={(e) => e.target.value && setService(x.key, { closes: e.target.value })} />}</Field>
                 </div>
+                <div className="weekdays" role="group" aria-label={t('set.days')}>{[1, 2, 3, 4, 5, 6, 0].map((d) => (
+                  <button key={d} type="button" aria-pressed={x.days.includes(d)} aria-label={f.weekday(d, 'long')} onClick={() => setService(x.key, { days: toggled(x.days, d).sort() })}>{f.weekday(d, 'short')}</button>
+                ))}</div>
+                {x.days.length ? null : <p className="hint">{t('set.no_days')}</p>}
                 <Segmented label={t('set.turn')} value={String(x.turnMinutes)} onChange={(v) => setService(x.key, { turnMinutes: Number(v) })} options={[...new Set([60, 90, 120, 150, x.turnMinutes, 0])].filter((n) => n > 0).sort((a, b) => a - b).concat(0).map((n) => ({ value: String(n), label: n === 0 ? t('set.whole') : t('minutes', { n }) }))} />
               </>
             ) : null}
@@ -296,6 +303,7 @@ export function SettingsTab({ venue, market }: TabProps) {
         ))}
         {missing.length ? <div className="chips">{missing.map((k) => <Chip key={k} icon="plus" onClick={() => set({ services: [...s.services, { key: k, enabled: true, opens: k === 'late' ? '21:00' : k === 'breakfast' ? '08:00' : k === 'lunch' ? '12:00' : '17:30', closes: k === 'late' ? '01:00' : k === 'breakfast' ? '11:30' : k === 'lunch' ? '15:30' : '23:00', lastSeating: k === 'late' ? '23:30' : k === 'breakfast' ? '10:30' : k === 'lunch' ? '14:00' : '21:30', turnMinutes: 90, days: [0, 1, 2, 3, 4, 5, 6] }] })}>{t(`service.${k}`)}</Chip>)}</div> : null}
       </section>
+      <ClosedSection venue={venue} market={market} />
       <section><Field label={t('set.about')}>{(fid) => <textarea id={fid} rows={3} maxLength={300} dir="auto" value={s.about} onChange={(e) => set({ about: e.target.value })} />}</Field>
         <h3>{t('set.features')}</h3><div className="chips">{VENUE_FEATURES.map((x) => <Chip key={x} on={s.features.includes(x)} onClick={() => set({ features: toggled(s.features, x) })}>{t(`feature.${x}`)}</Chip>)}</div>
         <h3>{t('set.diets')}</h3><div className="chips">{DIETS.map((x) => <Chip key={x} on={s.diets.includes(x)} onClick={() => set({ diets: toggled(s.diets, x) })}>{t(`diet.${x}`)}</Chip>)}</div></section>

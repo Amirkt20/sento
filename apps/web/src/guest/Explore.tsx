@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
-  addDays, alongRoads, currencyDigits, DIETS, distanceMetres, DRINKS, middleOf, minutesOf, MOODS, readWish, SLOT_MINUTES, splitPlace, surprise, TASTES, toInstant, townCounts, travel,
+  addDays, alongRoads, BOOK_DAYS, currencyDigits, DIETS, distanceMetres, DRINKS, middleOf, minutesOf, MOODS, readWish, SLOT_MINUTES, splitPlace, surprise, TASTES, toInstant, townCounts, travel,
   VENUE_FEATURES,
   type AlcoholAccess, type Diet, type DiscoverQuery, type Drink, type GuestProfile, type LatLng, type Mood, type Reason, type SortKey, type Taste,
   type VenueCard, type VenueFeature, type VenueKind,
@@ -73,12 +73,22 @@ export function WhenSheet({ onClose }: { onClose: () => void }) {
 export function DayStrip({ value, today, onChange, days = 14 }: { value: string; today: string; onChange: (date: string) => void; days?: number }) {
   const t = useText();
   const f = useFormats();
+  const strip = useRef<HTMLDivElement>(null);
+  const soon = Array.from({ length: days }, (_, i) => addDays(today, i));
+  // The chosen day stands in the middle, so there is always another one to press on either side.
+  useEffect(() => {
+    const [box, day] = [strip.current, strip.current?.querySelector<HTMLElement>('[aria-pressed="true"]')];
+    if (box && day) box.scrollTo({ left: day.offsetLeft - box.offsetLeft - box.clientWidth / 2 + day.clientWidth / 2, behavior: 'smooth' });
+  }, [value]);
   return (
-    <div className="day-strip" role="group" aria-label={t('when.day')}>
-      {Array.from({ length: days }, (_, i) => addDays(today, i)).map((d, i) => {
+    <div className="day-strip" ref={strip} role="group" aria-label={t('when.day')}>
+      {[...soon, ...(soon.includes(value) ? [] : [value])].map((d, i) => {
         const s = f.shortDay(d);
-        return <button key={d} type="button" aria-pressed={d === value} aria-label={f.day(d, today)} onClick={() => onChange(d)}><small>{i === 0 ? t('day.today') : s.weekday}</small><b>{s.day}</b></button>;
+        return <button key={d} type="button" aria-pressed={d === value} aria-label={f.day(d, today)} onClick={() => onChange(d)}><small>{i === 0 ? t('day.today') : i < days ? s.weekday : s.month}</small><b>{s.day}</b></button>;
       })}
+      <label className="day-later"><Icon name="calendar" size={20} /><small>{t('day.later')}</small>
+        <input type="date" aria-label={t('day.other')} min={today} max={addDays(today, BOOK_DAYS)} value={value}
+          onChange={(e) => e.target.value >= today && e.target.value <= addDays(today, BOOK_DAYS) && onChange(e.target.value)} /></label>
     </div>
   );
 }
@@ -170,7 +180,7 @@ function Card({ card, index, people }: { card: VenueCard; index: number; people:
         <div className="card-times" role="group" aria-label={t('card.times', { name: card.name })}>
           {card.openings.map((o) => <button key={o.at} type="button" onClick={() => open(o.at)}><b>{f.time(o.at, market)}</b><small>{t('card.free', { n: o.free })}</small></button>)}
         </div>
-      ) : <p className="card-full">{t('card.full')}</p>}
+      ) : <p className="card-full">{t(card.closed ? 'card.closed' : 'card.full')}</p>}
     </article>
   );
 }

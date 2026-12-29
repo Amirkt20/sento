@@ -223,7 +223,7 @@ test('an owner opens a new bar, the operator lets it in, a colleague joins, and 
   await expect(owner.page.getByText('We are checking this place.')).toBeVisible();
 
   // A picture, through the real upload.
-  await owner.page.getByRole('button', { name: 'Deposit' }).click();
+  await owner.page.getByRole('button', { name: 'Settings' }).click();
   const png = await owner.page.evaluate(async () => {
     const c = Object.assign(document.createElement('canvas'), { width: 2400, height: 1600 });
     const g = c.getContext('2d')!;

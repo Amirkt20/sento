@@ -104,6 +104,14 @@ export interface ServiceHours {
   days: number[];
 }
 
+/** Days on which a place stays shut, whatever its hours say. Local calendar dates, both included. */
+export interface Closure {
+  from: string;
+  to: string;
+  /** Guests read this. May be empty. */
+  note: string;
+}
+
 export interface DepositPolicy {
   mode: 'per_guest' | 'per_table' | 'none';
   amount: Minor;
@@ -185,6 +193,8 @@ export interface Venue {
   minAge: number;
   servesAlcohol: boolean;
   services: ServiceHours[];
+  /** Missing as long as there is nothing in it. */
+  closed?: Closure[];
   deposit: DepositPolicy;
   look: VenueLook;
   floors: Floor[];
