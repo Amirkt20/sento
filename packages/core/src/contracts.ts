@@ -285,6 +285,9 @@ export interface SiteSettings {
   mapTiles: string | null;
   /** Whether to look up street addresses. */
   addresses: boolean;
+  /** Who runs the site and where to write to: for the privacy page and the terms. */
+  company: string | null;
+  contact: string | null;
 }
 
 export interface SentoApi {

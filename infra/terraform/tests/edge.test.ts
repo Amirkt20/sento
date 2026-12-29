@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { PAGE_POLICY } from '../../../apps/api/src/web.ts';
+import { KEEP_DAYS } from '../../../packages/core/src/rules.ts';
 
 // The two small programs that run at the front door, loaded the way CloudFront loads them.
 
@@ -56,5 +57,13 @@ describe('the policy for what the page may load', () => {
   it('is the same here as where the API serves the page itself', () => {
     const list = /content_security_policy = join\("; ", \[([\s\S]*?)\]\)/.exec(read('main.tf'))![1]!;
     expect([...list.matchAll(/"([^"]+)"/g)].map((m) => m[1]).join('; ')).toBe(PAGE_POLICY);
+  });
+});
+
+describe('what the privacy page promises', () => {
+  const days = (file: string, setting: string) => Number(new RegExp(`${setting}\\s*=\\s*(\\d+)`).exec(readFileSync(new URL(`../modules/${file}`, import.meta.url), 'utf8'))?.[1]);
+  it('is how long logs and safety copies really stay', () => {
+    expect(days('app/main.tf', 'retention_in_days')).toBe(KEEP_DAYS.logs);
+    expect(days('postgres/main.tf', 'backup_retention_period')).toBe(KEEP_DAYS.backups);
   });
 });

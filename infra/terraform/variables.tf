@@ -24,6 +24,16 @@ variable "second_region" {
   default     = false
 }
 
+variable "company" {
+  description = "Who runs the site: name, address and company number. On the privacy page and in the terms."
+  type        = string
+}
+
+variable "contact_email" {
+  description = "Where guests and venues can write to, and where the answers to our mails go."
+  type        = string
+}
+
 variable "operator_email" {
   description = "The account that lets new venues in."
   type        = string

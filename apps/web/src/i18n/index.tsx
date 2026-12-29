@@ -23,6 +23,8 @@ export interface Formats {
   /** "Today", "Tomorrow" or "Thu 31 Dec". */
   day: (date: string, today: string) => string;
   shortDay: (date: string) => { weekday: string; day: string };
+  /** 29 December 2026 */
+  longDay: (date: string) => string;
   list: (items: string[]) => string;
   parts: (...items: string[]) => string;
   /** "12 min by bike" */
@@ -67,6 +69,7 @@ function build(lang: Lang): { t: Translate; f: Formats } {
       return dayFormat.format(new Date(`${date}T00:00:00Z`));
     },
     shortDay: (date) => ({ weekday: weekday.format(new Date(`${date}T00:00:00Z`)), day: dayNumber.format(new Date(`${date}T00:00:00Z`)) }),
+    longDay: (date) => new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`)),
     list: (items) => joiner.format(items),
     parts: (...items) => items.filter(Boolean).join(', '),
     travel: (metres) => {

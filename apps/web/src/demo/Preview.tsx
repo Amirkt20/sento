@@ -42,7 +42,7 @@ export function Preview({ start = '#/', exit }: { start?: string; /** Where "Bac
 
   const home = start === '#/tour' ? '#/tour' : '#/';
   const links = useMemo<Links>(() => ({
-    guest: part === 'tour' ? exit ?? '#/' : home, venue: '#/venue-app', tour: '#/tour', join: (t) => `#/join/${t}`, shareable: false,
+    guest: part === 'tour' ? exit ?? '#/' : home, venue: '#/venue-app', tour: '#/tour', legal: null, join: (t) => `#/join/${t}`, shareable: false,
   }), [part, exit, home]);
   return (
     <LinksProvider value={links}>

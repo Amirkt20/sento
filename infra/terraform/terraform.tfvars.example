@@ -1,6 +1,8 @@
 domain                 = "example.com"
 image_tag              = "the-git-commit-that-ci-pushed"
 alarm_email            = "you@example.com"
+company                = "Your Company B.V., Street 1, 6211 AB Maastricht, KVK 12345678"
+contact_email          = "hello@example.com"
 operator_email         = "you@example.com"
 operator_password      = "at least twelve characters"
 stripe_publishable_key = "pk_test_..."

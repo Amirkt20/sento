@@ -19,6 +19,8 @@ jobs:
       TF_VAR_domain: ${{ vars.DOMAIN }}
       TF_VAR_alarm_email: ${{ vars.ALARM_EMAIL }}
       TF_VAR_second_region: ${{ vars.SECOND_REGION || 'false' }}
+      TF_VAR_company: ${{ vars.COMPANY }}
+      TF_VAR_contact_email: ${{ vars.CONTACT_EMAIL }}
       TF_VAR_operator_email: ${{ vars.OPERATOR_EMAIL }}
       TF_VAR_operator_password: ${{ secrets.OPERATOR_PASSWORD }}
       TF_VAR_google_client_id: ${{ vars.GOOGLE_CLIENT_ID }}

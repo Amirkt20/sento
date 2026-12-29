@@ -6,7 +6,7 @@ import { toInstant, type Market, type GuestReservation, type Session, type Venue
 import { MARKETS, marketById, sampleVenues } from '@sento/seed';
 import { makeApp } from '../src/app.ts';
 import { readConfig } from '../src/config.ts';
-import type { Mailer } from '../src/mail.ts';
+import type { Mail, Mailer } from '../src/mail.ts';
 import { complete } from '../src/prepare.ts';
 import { relayOutbox } from '../src/outbox.ts';
 import { FakePayments } from '../src/payments.ts';
@@ -55,7 +55,7 @@ export interface World {
   app: FastifyInstance;
   worker: Worker;
   payments: FakePayments;
-  mails: { to: string; subject: string; text: string; calendar?: string }[];
+  mails: Mail[];
   errors: unknown[];
   clock: { now: number; to: (iso: string) => void };
   venue: (id: string) => Venue | undefined;
@@ -102,7 +102,7 @@ export async function makeWorld(options: { env?: Record<string, string>; venues?
   for (const v of venues) await transaction(s.dbs.forId(v.id), (db) => s.venues.insert(db, v, null));
 
   const mails: World['mails'] = [];
-  const mailer: Mailer = { send: async (to, subject, text, calendar) => void mails.push({ to, subject, text, ...(calendar ? { calendar } : {}) }) };
+  const mailer: Mailer = { send: async (mail) => void mails.push(mail) };
   const app = await makeApp(s, mailer);
   const errors: unknown[] = [];
   const worker = new Worker(s, mailer, { info: () => {}, error: (e) => void errors.push(e) });

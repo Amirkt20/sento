@@ -1,6 +1,6 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual, type ScryptOptions } from 'node:crypto';
 import { createRemoteJWKSet, jwtVerify, SignJWT, type JWTVerifyGetKey } from 'jose';
-import { ACCOUNT_MIN_AGE, ageOn, BRAND, SentoError, type Market, type GuestProfile, type Session } from '@sento/core';
+import { ACCOUNT_MIN_AGE, ageOn, BRAND, KEEP_DAYS, SentoError, type Market, type GuestProfile, type Session } from '@sento/core';
 import type { Config } from './config.ts';
 import { newId, type Databases, type Db } from './db.ts';
 import { transaction } from './tx.ts';
@@ -32,7 +32,7 @@ export interface SignedIn {
 }
 
 export const ACCESS_MINUTES = 15;
-export const REFRESH_DAYS = 60;
+export const REFRESH_DAYS = KEEP_DAYS.signedIn;
 export const RESET_MINUTES = 30;
 const ISSUER = BRAND.slug;
 

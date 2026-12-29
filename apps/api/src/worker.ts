@@ -1,7 +1,7 @@
 import type pg from 'pg';
-import { businessDate, MINUTE, SentoError, type Notice } from '@sento/core';
+import { businessDate, KEEP_DAYS, MINUTE, SentoError, type Notice } from '@sento/core';
 import { NOBODY } from './config.ts';
-import { mailFor, newVenueMail, verdictMail, type Mailer } from './mail.ts';
+import { mailFor, newVenueMail, Undeliverable, verdictMail, type Mailer } from './mail.ts';
 import { relayOutbox } from './outbox.ts';
 import { keepSamplesFresh } from './seed.ts';
 import type { Services } from './services.ts';
@@ -21,6 +21,10 @@ export interface Log {
 
 /** Not a failure: the job simply cannot be done yet. */
 class Later extends Error {}
+
+const MAILS: readonly JobKind[] = ['notify', 'new_venue', 'verdict'];
+/** The pauses grow to an hour, so this many tries take about a day. */
+const MAIL_TRIES = 35;
 
 interface Round {
   /** Do not wait any longer: there is something to do. */
@@ -121,9 +125,10 @@ export class Worker {
         const later = error instanceof Later;
         // Money jobs are never given up. They come back ever more slowly, and the metric below rings a bell.
         const wait = later ? 6 * 60 * MINUTE : Math.min(60 * MINUTE, 2 ** Math.min(job.attempts, 12) * 1000);
-        await pool.query('UPDATE jobs SET run_at = $2, last_error = $3, attempts = attempts - $4 WHERE id = $1',
-          [job.id, new Date(this.s.now() + wait), String((error as Error).message).slice(0, 500), later ? 1 : 0]);
-        this.s.metrics.jobs.inc({ kind: job.kind, result: later ? 'later' : 'failed' });
+        const over = error instanceof Undeliverable || (MAILS.includes(job.kind) && job.attempts >= MAIL_TRIES);
+        await pool.query('UPDATE jobs SET run_at = $2, last_error = $3, attempts = attempts - $4, done_at = CASE WHEN $5 THEN now() END WHERE id = $1',
+          [job.id, new Date(this.s.now() + wait), String((error as Error).message).slice(0, 500), later ? 1 : 0, over]);
+        this.s.metrics.jobs.inc({ kind: job.kind, result: later ? 'later' : over ? 'given_up' : 'failed' });
         if (!later) this.log.error(error, `job ${job.id} (${job.kind}) failed, try ${job.attempts}`);
       }
     }));
@@ -143,13 +148,15 @@ export class Worker {
         const to = this.s.config.OPERATOR_EMAIL;
         const venue = (await this.s.partners.waiting()).find((v) => v.id === job.payload.venueId);
         if (to === NOBODY || !venue) return;
-        const { subject, text } = newVenueMail(venue, this.web);
-        return this.mailer.send(to, subject, text);
+        return this.mailer.send({ to, ...newVenueMail(venue, this.web), key: `${venue.id}-${job.id}` });
       }
       case 'verdict': {
         const { venueId, verdict, reason } = job.payload as { venueId: string; verdict: 'approve' | 'decline'; reason: string };
-        const { subject, text } = verdictMail((await this.s.venues.get(venueId)).name, verdict, reason, this.web);
-        for (const owner of await this.s.partners.ownersOf(venueId)) await this.mailer.send(owner.email, subject, text);
+        const mail = verdictMail((await this.s.venues.get(venueId)).name, verdict, reason, this.web);
+        const sent = await Promise.allSettled((await this.s.partners.ownersOf(venueId)).map((owner, i) => this.mailer.send({ to: owner.email, ...mail, key: `${venueId}-${job.id}-${i}` })));
+        // One owner's old address does not keep the others from hearing it.
+        const failures = sent.flatMap((x): unknown[] => (x.status === 'rejected' ? [x.reason] : []));
+        if (failures.length) throw failures.find((e) => !(e instanceof Undeliverable)) ?? failures[0];
       }
     }
   }
@@ -179,16 +186,16 @@ export class Worker {
     if (!user) return;
     const r = await this.s.bookings.byId(notice.reservationId);
     const mail = mailFor(notice.kind, r, await this.s.market(r.venue.marketId), this.web, this.s.now());
-    if (mail) await this.mailer.send(user.email, mail.subject, mail.text, mail.calendar);
+    if (mail) await this.mailer.send({ to: user.email, ...mail, key: notice.id });
   }
 
   private async tidy(pool: pg.Pool): Promise<void> {
     await pool.query(`DELETE FROM idempotency WHERE created_at < now() - interval '1 day'`);
     await pool.query(`DELETE FROM jobs WHERE done_at < now() - interval '30 days'`);
-    await pool.query(`DELETE FROM notices WHERE created_at < now() - interval '180 days'`);
+    await pool.query('DELETE FROM notices WHERE created_at < now() - make_interval(days => $1)', [KEEP_DAYS.notices]);
     await pool.query('DELETE FROM waitlist WHERE business_date < $1', [businessDate(this.s.now() - 2 * 86_400_000, 'UTC')]);
     // Friends' names and diets were for one evening. A month later nobody needs them.
-    await pool.query(`UPDATE reservations SET guests = '[]', invite = NULL WHERE invite IS NOT NULL AND starts_at < now() - interval '30 days'`);
+    await pool.query(`UPDATE reservations SET guests = '[]', invite = NULL WHERE invite IS NOT NULL AND starts_at < now() - make_interval(days => $1)`, [KEEP_DAYS.friends]);
     await this.s.photos.tidy(pool);
     await this.s.dbs.directory.query('DELETE FROM refresh_tokens WHERE expires_at < now()');
     await this.s.dbs.directory.query('DELETE FROM password_resets WHERE expires_at < now()');

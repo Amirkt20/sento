@@ -42,9 +42,17 @@ const Env = z.object({
   PROXY_HOPS: z.coerce.number().int().min(0).default(0),
   /** A header with the visitor's address that the host always writes itself. Goes before PROXY_HOPS. */
   CLIENT_IP_HEADER: z.string().toLowerCase().optional(),
-  /** smtp://user:password@host:587. Without it, emails are only written to the log. */
+  /** A key of resend.com, which sends mail over HTTPS: many hosts close the ports for SMTP. Goes before SMTP_URL. */
+  RESEND_API_KEY: z.string().optional(),
+  RESEND_URL: z.string().default('https://api.resend.com/emails'),
+  /** smtp://user:password@host:587. Without this and without Resend, emails are only written to the log. */
   SMTP_URL: z.string().optional(),
+  /** Needs an address of your own domain. Until there is one, Resend lends an address that only writes to the owner of the key. */
   MAIL_FROM: z.string().default(`${BRAND.name} <hello@localhost>`),
+  /** Who runs this site: name, address and company number. On the privacy page and in the terms. Real payments need it. */
+  COMPANY: z.string().optional(),
+  /** Where guests and venues can write to, and where the answers to our mails go. */
+  CONTACT_EMAIL: z.email().optional(),
   /** The account that looks at new venues. It exists as soon as there is a password for it here, and that password always wins. */
   OPERATOR_EMAIL: z.email().default(NOBODY),
   OPERATOR_PASSWORD: z.string().min(12, 'OPERATOR_PASSWORD needs at least 12 characters').optional(),
@@ -61,6 +69,9 @@ export type Settings = Omit<z.infer<typeof Env>, 'REGION_URLS'> & { regions: Map
 /** The same with nothing missing: see `complete` in prepare.ts. */
 export type Config = Settings & { JWT_SECRET: string };
 
+/** Stripe's test keys do everything the real ones do, except move money. */
+export const takesMoney = (c: Pick<Settings, 'PAYMENTS' | 'STRIPE_SECRET_KEY'>): boolean => c.PAYMENTS === 'stripe' && !c.STRIPE_SECRET_KEY?.includes('_test_');
+
 /** What the hosts we know already tell a program about where it runs. Your own settings go before these. */
 function fromHost(env: Record<string, string>): Record<string, string> {
   const database: Record<string, string> = env.DATABASE_URL ? { DIRECTORY_URL: env.DATABASE_URL, REGION_URLS: `eu=${env.DATABASE_URL}`, POOL_SIZE: '6' } : {};
@@ -72,7 +83,7 @@ function fromHost(env: Record<string, string>): Record<string, string> {
 export function readConfig(env: Record<string, string | undefined> = process.env): Settings {
   // Docker and most hosts pass on an empty line for a setting nobody filled in.
   const given = Object.fromEntries(Object.entries(env).filter((e): e is [string, string] => Boolean(e[1])));
-  const parsed = Env.safeParse({ ...fromHost(given), ...given });
+  const parsed = Env.safeParse({ ...fromHost(given), ...(given.RESEND_API_KEY ? { MAIL_FROM: `${BRAND.name} <onboarding@resend.dev>` } : {}), ...given });
   if (!parsed.success) {
     throw new Error(`Configuration is incomplete:\n${parsed.error.issues.map((i) => `  ${i.path.join('.')}: ${i.message}`).join('\n')}`);
   }
@@ -85,6 +96,7 @@ export function readConfig(env: Record<string, string | undefined> = process.env
   if (rest.PAYMENTS === 'stripe' && !(rest.STRIPE_SECRET_KEY && rest.STRIPE_WEBHOOK_SECRET && rest.STRIPE_PUBLISHABLE_KEY)) {
     throw new Error('PAYMENTS=stripe needs STRIPE_SECRET_KEY, STRIPE_PUBLISHABLE_KEY and STRIPE_WEBHOOK_SECRET');
   }
+  if (takesMoney(rest) && !(rest.COMPANY && rest.CONTACT_EMAIL)) throw new Error('Real payments need COMPANY and CONTACT_EMAIL: people must be able to see whom they pay');
   if (rest.NODE_ENV === 'production') {
     if (rest.PAYMENTS === 'fake' && env.ALLOW_FAKE_PAYMENTS !== 'yes') {
       throw new Error('PAYMENTS=fake hands out tables without charging anyone. Set ALLOW_FAKE_PAYMENTS=yes if this really is a test site.');

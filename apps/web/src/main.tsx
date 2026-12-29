@@ -20,6 +20,7 @@ const load = (): Promise<ComponentType> => {
     case 'venue-app': return import('./venue/VenueApp.tsx').then((m) => () => <m.VenueApp />);
     case 'join': return import('./guest/Party.tsx').then((m) => () => <m.Join token={token} />);
     case 'reset': return import('./guest/Welcome.tsx').then((m) => () => <m.ResetPassword token={token} />);
+    case 'privacy': case 'terms': return import('./guest/Legal.tsx').then((m) => () => <m.Legal page={part} />);
     case 'tour': return import('./demo/tour.ts').then((m) => () => <m.Preview start="#/tour" exit="/" />);
     default: return import('./guest/GuestApp.tsx').then((m) => () => <m.GuestApp />);
   }

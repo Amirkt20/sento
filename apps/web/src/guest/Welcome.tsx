@@ -6,9 +6,8 @@ import { useApi, useSessionAction } from '../api/context.tsx';
 import { Candle, Dish, Fork, Glass, Knife } from '../art/Tabletop.tsx';
 import { useText } from '../i18n/index.tsx';
 import { AppFrame, Button, Field, useExplain } from '../ui/kit.tsx';
-import { useLinks } from '../ui/links.tsx';
+import { LegalLinks, useLinks } from '../ui/links.tsx';
 import { Wordmark } from '../ui/Logo.tsx';
-import { PrivacyLink } from './Privacy.tsx';
 
 function TableScene() {
   return (
@@ -85,7 +84,7 @@ export function Welcome({ host = false }: { host?: boolean }) {
               {host ? <a className="text-link" href={links.guest}>{t('welcome.to_guest')}</a> : links.venue ? <a className="text-link" href={links.venue}>{t('welcome.to_host')}</a> : null}
               {links.tour ? <a className="text-link" href={links.tour}>{t('welcome.tour')}</a> : null}
             </div>
-            {demo ? <p className="fine">{t('welcome.demo')}</p> : <PrivacyLink />}
+            {demo ? <p className="fine">{t('welcome.demo')}</p> : <div className="welcome-legal"><p className="fine">{t('legal.agree')}</p><LegalLinks /></div>}
           </>
         ) : form === 'sent' ? (
           <><h1>{t('forgot.title')}</h1><p>{t('forgot.sent')}</p><Button wide kind="line" onClick={() => setForm('enter')}>{t('kit.back')}</Button></>

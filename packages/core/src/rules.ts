@@ -1,6 +1,13 @@
 import type { MenuSection, Minor } from './types.ts';
 import { isAlcoholic } from './age.ts';
 
+/**
+ * For how many days things are kept. The server deletes by this list and the
+ * privacy page reads it out, so what we promise is what happens. The last two
+ * are set in infra/terraform, and a test compares them.
+ */
+export const KEEP_DAYS = { signedIn: 60, friends: 30, notices: 180, logs: 30, backups: 14 } as const;
+
 export interface ServiceStyle {
   /** Staff bring food or drinks to the table. */
   tableService: boolean;

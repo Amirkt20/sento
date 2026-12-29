@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import type { DiscoverResult, Session, SiteSettings } from '@sento/core';
 import { freePort } from '../scripts/databases.ts';
 import { Cache } from '../src/cache.ts';
-import { readConfig } from '../src/config.ts';
+import { readConfig, takesMoney } from '../src/config.ts';
 import { complete } from '../src/prepare.ts';
 import { sharedInMemory } from '../src/shared.ts';
 import { databaseUrl } from './global-setup.ts';
@@ -119,6 +119,12 @@ describe('settings', () => {
     expect(() => readConfig({ ...least, PAYMENTS: 'stripe', STRIPE_SECRET_KEY: 'sk_test_1' })).toThrow('STRIPE_PUBLISHABLE_KEY');
     expect(() => readConfig({ ...least, OPERATOR_PASSWORD: 'short' })).toThrow('OPERATOR_PASSWORD');
     expect(() => readConfig({ ...least, NODE_ENV: 'production' })).toThrow('ALLOW_FAKE_PAYMENTS');
+  });
+  it('take real money only when people can see whom they pay', () => {
+    const stripe = { ...least, PAYMENTS: 'stripe', STRIPE_PUBLISHABLE_KEY: 'pk', STRIPE_WEBHOOK_SECRET: 'whsec' };
+    expect(takesMoney(readConfig({ ...stripe, STRIPE_SECRET_KEY: 'sk_test_1' }))).toBe(false);
+    expect(() => readConfig({ ...stripe, STRIPE_SECRET_KEY: 'sk_live_1', COMPANY: 'Sento B.V.' })).toThrow('CONTACT_EMAIL');
+    expect(takesMoney(readConfig({ ...stripe, STRIPE_SECRET_KEY: 'sk_live_1', COMPANY: 'Sento B.V.', CONTACT_EMAIL: 'hello@sento.example' }))).toBe(true);
   });
 });
 

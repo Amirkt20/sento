@@ -45,10 +45,18 @@ database is deleted after a month. So this is a place to try things, not to live
    Stripe keys. Add a webhook for `https://your-address/v1/webhooks/payments` with the event
    `payment_intent.succeeded`. Start in test mode.
 2. **Google.** Make an OAuth client ("Web application") with your address as an authorised JavaScript origin, and
-   set `GOOGLE_CLIENT_ID`. The button appears by itself.
-3. **Emails.** Set `SMTP_URL` and `MAIL_FROM`. From then on confirmations go out and people can get a new password.
-4. **A domain.** Point it at the host and set `WEB_ORIGIN`.
-5. Set `SAMPLE_VENUES=no` when the first real places are in.
+   set `GOOGLE_CLIENT_ID`. The button appears by itself. On Google's Branding page, give the addresses `/privacy` and
+   `/terms` of your site, and then publish the app on the Audience page.
+3. **Emails.** Make an account at [resend.com](https://resend.com), make a key that may only send, and set it as
+   `RESEND_API_KEY`. Resend works over HTTPS. Railway closes the ports for SMTP below its Pro plan, so a mail server
+   (`SMTP_URL`) only works there on a bigger one. Until you have a domain, Resend writes to nobody but you. After
+   that, add the domain at Resend and set `MAIL_FROM`, such as `Sento <hello@your-domain>`: from then on everybody
+   gets confirmations, and people can get a new password.
+4. **Who you are.** Set `COMPANY` (name, address, company number) and `CONTACT_EMAIL`. Both appear on `/privacy` and
+   `/terms`, and the server does not take real money without them. What those pages say is in
+   `apps/web/src/i18n/en.ts`. Let a lawyer read it before you take real money.
+5. **A domain.** Point it at the host, set `WEB_ORIGIN`, and add it to Google's list of origins.
+6. Set `SAMPLE_VENUES=no` when the first real places are in.
 
 ## Large: AWS
 
@@ -91,7 +99,7 @@ account**. Expect to spend a day on the first one.
    shows the role to make. Limit it to this repository and to the environment
    `production`.
 6. In GitHub, create the environment `production` with the variables `AWS_ROLE`,
-   `DOMAIN`, `ALARM_EMAIL`, `OPERATOR_EMAIL`, `STRIPE_PUBLISHABLE_KEY` and `GOOGLE_CLIENT_ID`, and the
+   `DOMAIN`, `COMPANY`, `CONTACT_EMAIL`, `ALARM_EMAIL`, `OPERATOR_EMAIL`, `STRIPE_PUBLISHABLE_KEY` and `GOOGLE_CLIENT_ID`, and the
    secrets `OPERATOR_PASSWORD`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` and `SMTP_URL`.
 7. Run the **Deploy** workflow. The first time it also makes the databases, which
    takes a while.

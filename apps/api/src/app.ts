@@ -9,7 +9,8 @@ import { hasZodFastifySchemaValidationErrors, jsonSchemaTransform, serializerCom
 import { z } from 'zod';
 import { alcoholAccess, BRAND, discoverAround, SentoError, toLocal, venuePage, viewerOf, type ErrorCode, type Notice, type SiteSettings, type VenuePage } from '@sento/core';
 import { live } from './live.ts';
-import { resetMail, type Mailer } from './mail.ts';
+import { takesMoney } from './config.ts';
+import { reachesGuests, resetMail, type Mailer } from './mail.ts';
 import { once } from './once.ts';
 import { PHOTO_BYTES } from './photos.ts';
 import * as S from './schemas.ts';
@@ -158,8 +159,9 @@ export async function makeApp(s: Services, mailer: Mailer): Promise<FastifyInsta
   });
   const settings: SiteSettings = {
     google: config.GOOGLE_CLIENT_ID ?? null, stripe: config.PAYMENTS === 'stripe' ? config.STRIPE_PUBLISHABLE_KEY ?? null : null,
-    realMoney: config.PAYMENTS === 'stripe' && !config.STRIPE_SECRET_KEY?.includes('_test_'), mail: Boolean(config.SMTP_URL),
+    realMoney: takesMoney(config), mail: reachesGuests(config),
     mapTiles: config.MAP_TILES === 'none' ? null : config.MAP_TILES, addresses: config.ADDRESS_SEARCH,
+    company: config.COMPANY ?? null, contact: config.CONTACT_EMAIL ?? null,
   };
   app.get('/v1/settings', { schema: { tags: ['guest'], description: 'What a page needs to know about this site.' } }, async (_request, reply) => reply.header('cache-control', 'no-cache').send(settings));
   app.get('/v1/openapi.json', { schema: { hide: true } }, async () => app.swagger());
@@ -199,8 +201,7 @@ export async function makeApp(s: Services, mailer: Mailer): Promise<FastifyInsta
       // Answer first, so that nobody can tell from the time it takes whether the address is known here.
       void users.forgot(email).then(async (made) => {
         if (!made) return;
-        const { subject, text } = resetMail(`${config.WEB_ORIGIN.split(',')[0]}/reset/${made.token}`, RESET_MINUTES);
-        await mailer.send(made.email, subject, text);
+        await mailer.send({ to: made.email, ...resetMail(`${config.WEB_ORIGIN.split(',')[0]}/reset/${made.token}`, RESET_MINUTES) });
       }).catch((error: unknown) => request.log.error(error));
       return reply.code(204).send();
     });

@@ -103,6 +103,8 @@ variables {
   domain                 = "sento.example"
   image_tag              = "abc123"
   alarm_email            = "oncall@sento.example"
+  company                = "Sento Example B.V., Markt 1, 6211 CK Maastricht, KVK 12345678"
+  contact_email          = "hello@sento.example"
   operator_email         = "team@sento.example"
   operator_password      = "only for this test"
   stripe_publishable_key = "pk_test"

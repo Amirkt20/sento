@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { alcoholAccess, BRAND, DIETS, DRINKS, MOODS, TASTES, toLocal, type GuestProfile } from '@sento/core';
 import { useAction, useApi, useSessionAction } from '../api/context.tsx';
+import { settings } from '../api/settings.ts';
 import { useText } from '../i18n/index.tsx';
 import { Button, Chip, Field, Sheet, useExplain, useRun, useSay } from '../ui/kit.tsx';
-import { useLinks } from '../ui/links.tsx';
+import { LegalLinks, useLinks } from '../ui/links.tsx';
 import { toggled } from './Onboarding.tsx';
 import { usePlan } from './plan.tsx';
-import { PrivacyLink } from './Privacy.tsx';
 import { MyTable, Tray } from './SetTable.tsx';
 
 export function Profile({ profile }: { profile: GuestProfile }) {
@@ -42,12 +42,12 @@ export function Profile({ profile }: { profile: GuestProfile }) {
       <h2>{t('start.diets')}</h2>
       <div className="chips">{DIETS.map((d) => <Chip key={d} on={profile.diets.includes(d)} onClick={() => patch({ diets: toggled(profile.diets, d) })}>{t(`diet.${d}`)}</Chip>)}</div>
       <h2>{t('profile.about')}</h2>
-      {api.mode === 'live' && profile.birthDate ? <Field label={t('start.birth_label')} hint={t('profile.birth_fixed')}>{(id) => <input id={id} type="date" readOnly value={profile.birthDate!} />}</Field> : <Field label={t('start.birth_label')} hint={t('profile.birth_hint')}>{(id) => <input id={id} type="date" max={toLocal(api.now(), market.timeZone).date} value={profile.birthDate ?? ''} onChange={(e) => patch({ birthDate: e.target.value || null })} />}</Field>}
+      {api.mode === 'live' && profile.birthDate ? <Field label={t('start.birth_label')} hint={[t('profile.birth_fixed'), settings.contact && t('profile.birth_wrong')].filter(Boolean).join(' ')}>{(id) => <input id={id} type="date" readOnly value={profile.birthDate!} />}</Field> : <Field label={t('start.birth_label')} hint={t('profile.birth_hint')}>{(id) => <input id={id} type="date" max={toLocal(api.now(), market.timeZone).date} value={profile.birthDate ?? ''} onChange={(e) => patch({ birthDate: e.target.value || null })} />}</Field>}
       <h2>{t('profile.account')}</h2>
       <p className="hint">{profile.email}</p>
       <div className="two-buttons"><Button kind="line" onClick={() => out.mutate()}>{t('profile.out')}</Button><Button kind="line" onClick={() => setEdit('leave')}>{t('profile.delete')}</Button></div>
       {api.real ? <Button kind="text" busy={busy} onClick={() => run(download)}>{t('profile.export')}</Button> : null}
-      <PrivacyLink />
+      <LegalLinks />
       {links.venue ? <><h2>{t('profile.venue')}</h2><p className="hint">{t('profile.venue_text')}</p><a className="button line wide" href={links.venue}><span>{t('profile.venue_open')}</span></a></> : null}
       {links.tour ? <><h2>{t('profile.tour')}</h2><p className="hint">{t('profile.tour_text')}</p><a className="button line wide" href={links.tour}><span>{t('welcome.tour')}</span></a></> : null}
 

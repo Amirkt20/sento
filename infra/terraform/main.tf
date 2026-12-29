@@ -159,6 +159,8 @@ locals {
     PLATFORM_FEE_BPS       = tostring(var.platform_fee_bps)
     GOOGLE_CLIENT_ID       = var.google_client_id
     MAIL_FROM              = "Sento <hello@${var.domain}>"
+    COMPANY                = var.company
+    CONTACT_EMAIL          = var.contact_email
     OPERATOR_EMAIL         = var.operator_email
   }
 }

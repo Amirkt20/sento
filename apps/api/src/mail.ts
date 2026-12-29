@@ -2,19 +2,64 @@ import { createTransport } from 'nodemailer';
 import { BRAND, calendarFile, formatMoney, toLocal, type GuestReservation, type Market, type Notice, type VenueToReview } from '@sento/core';
 import type { Config } from './config.ts';
 
-export interface Mailer {
-  /** `calendar` is an .ics file for the evening itself. */
-  send(to: string, subject: string, text: string, calendar?: string): Promise<void>;
+export interface Mail {
+  to: string;
+  subject: string;
+  text: string;
+  /** An .ics file for the evening itself. */
+  calendar?: string | undefined;
+  /** The same on every try, so that a mail whose answer got lost on the way does not arrive twice. */
+  key?: string;
 }
 
-export function makeMailer(config: Pick<Config, 'SMTP_URL' | 'MAIL_FROM'>, log: (line: string) => void): Mailer {
-  if (!config.SMTP_URL) return { send: async (_to, subject) => log(`mail (not sent, SMTP_URL is empty): ${subject}`) };
-  const transport = createTransport(config.SMTP_URL);
+export interface Mailer {
+  send(mail: Mail): Promise<void>;
+}
+
+/** Something is wrong with this one mail, such as an address that does not exist. Trying again would not help. */
+export class Undeliverable extends Error {}
+
+type MailSettings = Pick<Config, 'RESEND_API_KEY' | 'RESEND_URL' | 'SMTP_URL' | 'MAIL_FROM' | 'CONTACT_EMAIL'>;
+const FILE = `${BRAND.slug}.ics`;
+
+export function makeMailer(config: MailSettings, log: (line: string) => void): Mailer {
+  if (config.RESEND_API_KEY) return { send: (mail) => overHttps(config, mail) };
+  if (config.SMTP_URL) return overSmtp(config);
+  return { send: async ({ subject }) => log(`mail (not sent, there is no mail service): ${subject}`) };
+}
+
+/** Whether mail reaches everybody. Resend's own address is for trying it out: it only writes to the owner of the key. */
+export const reachesGuests = (c: MailSettings): boolean => Boolean(c.RESEND_API_KEY ? !c.MAIL_FROM.includes('@resend.dev') : c.SMTP_URL);
+
+function overSmtp({ SMTP_URL, MAIL_FROM: from, CONTACT_EMAIL: replyTo }: MailSettings): Mailer {
+  const transport = createTransport(SMTP_URL!);
   return {
-    send: async (to, subject, text, calendar) => void await transport.sendMail({
-      from: config.MAIL_FROM, to, subject, text, ...(calendar ? { icalEvent: { method: 'PUBLISH', filename: `${BRAND.slug}.ics`, content: calendar } } : {}),
-    }),
+    send: ({ to, subject, text, calendar }) => transport.sendMail({ from, ...(replyTo ? { replyTo } : {}), to, subject, text, ...(calendar ? { icalEvent: { method: 'PUBLISH', filename: FILE, content: calendar } } : {}) })
+      .then(() => {}, (error: Error & { command?: string; responseCode?: number }) => {
+        throw error.command === 'RCPT TO' && (error.responseCode ?? 0) >= 500 ? new Undeliverable(error.message) : error;
+      }),
   };
+}
+
+/** Resend takes mail as an ordinary web request. Many hosts close the ports that SMTP needs. */
+async function overHttps(config: MailSettings, { to, subject, text, calendar, key }: Mail): Promise<void> {
+  const response = await fetch(config.RESEND_URL, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${config.RESEND_API_KEY}`, 'content-type': 'application/json', ...(key ? { 'idempotency-key': key } : {}) },
+    body: JSON.stringify({
+      from: config.MAIL_FROM, ...(config.CONTACT_EMAIL ? { reply_to: config.CONTACT_EMAIL } : {}), to, subject, text,
+      ...(calendar ? { attachments: [{ filename: FILE, content: Buffer.from(calendar).toString('base64'), content_type: 'text/calendar; charset=utf-8; method=PUBLISH' }] } : {}),
+    }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (response.ok) return;
+  const { name = '', message = '' } = await response.json().catch(() => ({})) as { name?: string; message?: string };
+  // The booking has changed since the last try, and that one did arrive. The change has a mail of its own.
+  if (name === 'invalid_idempotent_request') return;
+  const reason = `Resend answered ${response.status} ${name}: ${message}`;
+  // A wrong key, a full quota or a service that is down says nothing about the mail itself.
+  const itself = response.status === 422 || (response.status === 400 && !/api key/i.test(message));
+  throw itself ? new Undeliverable(reason) : new Error(reason);
 }
 
 /** Every notice in the app also goes out by email, because the app may be closed when it matters. */

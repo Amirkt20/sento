@@ -9,7 +9,7 @@ import { TableArt } from '../floor/FloorPlan.tsx';
 import { useFormats, useText } from '../i18n/index.tsx';
 import { Icon } from '../ui/Icon.tsx';
 import { AppFrame, Button, Chip, Empty, Field, Loading, Stepper, useExplain, useRun, useSay } from '../ui/kit.tsx';
-import { useLinks } from '../ui/links.tsx';
+import { LegalLinks, useLinks } from '../ui/links.tsx';
 import { toLocalDay } from './plan.tsx';
 import { toggled } from './Onboarding.tsx';
 
@@ -156,6 +156,7 @@ function JoinTable({ token, i }: { token: string; i: Invitation }) {
       )}
       <ul className="people">{i.people.map((p) => <li key={p.id} data-no={!p.coming || undefined} data-host={p.id === HOST || undefined}><b>{p.name}</b>{p.coming ? null : <small>{t('invite.no')}</small>}</li>)}</ul>
       <a className="text-link" href={links.guest}>{t('join.own')}</a>
+      <LegalLinks only="privacy" />
     </div>
   );
 }

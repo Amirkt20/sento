@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { makeApp } from './app.ts';
 import { readConfig } from './config.ts';
-import { makeMailer } from './mail.ts';
+import { makeMailer, reachesGuests } from './mail.ts';
 import { complete, prepare } from './prepare.ts';
 import { hideSamples, SAMPLE_DAYS, seed } from './seed.ts';
 import { makeServices } from './services.ts';
@@ -25,7 +25,7 @@ const config = await complete(settings);
 const services = makeServices(config);
 await services.ready();
 const mailer = makeMailer(config, log.info);
-if (!config.SMTP_URL) line('warn', 'SMTP_URL is empty: nobody gets an email');
+if (!reachesGuests(config)) line('warn', config.RESEND_API_KEY ? 'MAIL_FROM is still the address Resend lends out: only the owner of that key gets emails' : 'RESEND_API_KEY and SMTP_URL are empty: nobody gets an email');
 if (!config.OPERATOR_PASSWORD) line('warn', 'OPERATOR_PASSWORD is empty: nobody can let new venues in');
 const operator = role !== 'worker' && config.OPERATOR_PASSWORD ? await services.users.makeOperator(config.OPERATOR_EMAIL, config.OPERATOR_PASSWORD) : null;
 

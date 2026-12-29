@@ -115,6 +115,23 @@ test('a guest signs up, books, and is still signed in after a reload', async ({ 
   expect(problems).toEqual([]);
 });
 
+test('anybody can read what we keep and what we agree on, without an account', async ({ browser }) => {
+  const { page, problems } = await newPage(browser);
+  await page.goto('/');
+  // Next to the app, so that nothing somebody has typed gets lost.
+  const [privacy] = await Promise.all([page.waitForEvent('popup'), page.getByRole('link', { name: 'What we keep about you' }).click()]);
+  await expect(privacy.getByRole('heading', { level: 1, name: 'What we keep about you' })).toBeVisible();
+  await expect(privacy.getByText('It keeps you signed in, for up to 60 days.')).toBeVisible();
+  // No Google button and no Stripe here, so the page does not name them.
+  await expect(privacy.getByText(/Google knows|Stripe/)).toHaveCount(0);
+  await expect(privacy).toHaveTitle('What we keep about you (Sento)');
+  await page.goto('/terms');
+  await expect(page.getByRole('heading', { name: 'The deposit' })).toBeVisible();
+  await page.getByRole('link', { name: 'Sento' }).click();
+  await expect(page.getByRole('button', { name: 'Sign up with email' })).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
 test('the far north and the deep south have their own places, and the map has them all', async ({ browser }) => {
   const { page, problems } = await guest(browser, 'Femke Frisia', '1988-08-08', 'Leeuwarden');
   await expect(page.locator('.card-line').first()).toContainText('Leeuwarden');

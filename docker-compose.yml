@@ -29,8 +29,11 @@ services:
       STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY:-}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
       SMTP_URL: ${SMTP_URL:-}
-      MAIL_FROM: ${MAIL_FROM:-Sento <hello@localhost>}
+      MAIL_FROM: ${MAIL_FROM:-}
+      COMPANY: ${COMPANY:-}
+      CONTACT_EMAIL: ${CONTACT_EMAIL:-}
       PLATFORM_FEE_BPS: ${PLATFORM_FEE_BPS:-0}
     depends_on:
       postgres: { condition: service_healthy }
