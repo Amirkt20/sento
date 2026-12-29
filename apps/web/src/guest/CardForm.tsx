@@ -57,10 +57,12 @@ export interface CardHandle {
   token: () => Promise<string | null>;
 }
 
-export function CardForm({ amount, currency, returnUrl, ref }: { amount: Minor; currency: string; returnUrl: string; ref: Ref<CardHandle> }) {
+export function CardForm({ amount, currency, guest, returnUrl, ref }: { amount: Minor; currency: string; guest: { name: string; email: string }; returnUrl: string; ref: Ref<CardHandle> }) {
   const t = useText();
   const box = useRef<HTMLDivElement>(null);
   const form = useRef<{ stripe: StripeJs; elements: StripeElements } | null>(null);
+  // Some banks want a name. We know it already, so nobody has to type it.
+  const known = useRef(guest);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -80,11 +82,11 @@ export function CardForm({ amount, currency, returnUrl, ref }: { amount: Minor; 
           colorDanger: ours('--bad'), borderRadius: '14px', fontSizeBase: '16px', fontFamily: 'Sento, system-ui, sans-serif',
         } },
       });
-      element = elements.create('payment', { layout: 'tabs', paymentMethodOrder: ORDER });
+      element = elements.create('payment', { layout: 'tabs', paymentMethodOrder: ORDER, defaultValues: { billingDetails: known.current } });
       element.on('loaderror', () => setFailed(true));
       element.mount(box.current!);
       form.current = { stripe, elements };
-    }, () => !gone && setFailed(true));
+    }).catch(() => !gone && setFailed(true));
     return () => {
       gone = true;
       form.current = null;

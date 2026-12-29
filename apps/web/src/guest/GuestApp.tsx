@@ -66,8 +66,8 @@ function Main({ profile, onLook, onNight }: GuestAppProps & { profile: GuestProf
           {route.name === 'explore' ? null : (
             <div className="scroller" key={`${route.name}${'id' in route ? route.id : ''}`}>
               {route.name === 'venue' ? <VenueScreen id={route.id} at={route.at} profile={profile} onLook={onLook} />
-                : route.name === 'checkout' ? <Checkout id={route.id} diets={profile.diets} />
-                  : route.name === 'booking' ? <BookingScreen id={route.id} />
+                : route.name === 'checkout' ? <Checkout id={route.id} profile={profile} />
+                  : route.name === 'booking' ? <BookingScreen id={route.id} profile={profile} />
                     : route.name === 'bookings' ? <Bookings /> : <Profile profile={profile} />}
             </div>
           )}

@@ -304,7 +304,7 @@ const FAKE_STRIPE = `
   window.stripeCalls = [];
   window.Stripe = (key) => ({
     elements: (o) => ({
-      create: () => ({ mount: (at) => { at.innerHTML = '<label>Card <input id="pretend-card"></label>'; window.stripeCalls.push(['elements', key, o.amount, o.currency, o.paymentMethodConfiguration]); }, destroy() {}, on() {} }),
+      create: (kind, how) => ({ mount: (at) => { at.innerHTML = '<label>Card <input id="pretend-card"></label>'; window.stripeCalls.push(['elements', key, o.amount, o.currency, o.paymentMethodConfiguration, how.paymentMethodOrder[0], how.defaultValues.billingDetails.name]); }, destroy() {}, on() {} }),
       submit: async () => (document.getElementById('pretend-card').value ? {} : { error: { type: 'validation_error' } }),
     }),
     createConfirmationToken: async (o) => (window.stripeCalls.push(['token', o.params.return_url]), { confirmationToken: { id: document.getElementById('pretend-card').value } }),
@@ -342,7 +342,7 @@ test('paying by card: an empty form, a refused card, then one the bank wants to 
   await pay.click();
   await expect(page.locator('.ticket-status')).toHaveText('Confirmed', { timeout: 10_000 });
   const calls = await page.evaluate(() => (window as unknown as { stripeCalls: unknown[][] }).stripeCalls);
-  expect(calls[0]).toEqual(['elements', 'pk_test_from_the_test', 3000, 'eur', 'pmc_from_the_test']);
+  expect(calls[0]).toEqual(['elements', 'pk_test_from_the_test', 3000, 'eur', 'pmc_from_the_test', 'ideal', 'Carla Card']);
   expect(calls.filter(([what]) => what === 'approve')).toEqual([['approve', 'fake_secret']]);
   expect(problems).toEqual([]);
   // And the policy is really there: something it does not allow is stopped.
