@@ -1,0 +1,32 @@
+# The whole site on Render: one web service and one Postgres. https://render.com/docs/blueprint-spec
+# Render makes the operator's password itself. Read it under Environment on the page of the service.
+services:
+  - type: web
+    name: sento
+    runtime: docker
+    region: frankfurt
+    plan: free
+    healthCheckPath: /readyz
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: sento-db
+          property: connectionString
+      - key: OPERATOR_EMAIL
+        value: operator@example.com
+      - key: OPERATOR_PASSWORD
+        generateValue: true
+      # Invented places and pretend payments, until there are real ones.
+      - key: SAMPLE_VENUES
+        value: "yes"
+      - key: ALLOW_FAKE_PAYMENTS
+        value: "yes"
+      - key: LOG_LEVEL
+        value: warn
+
+databases:
+  - name: sento-db
+    region: frankfurt
+    plan: free
+    # Nobody but the site itself can reach it.
+    ipAllowList: []

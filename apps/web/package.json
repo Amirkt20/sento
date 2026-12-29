@@ -1,0 +1,32 @@
+{
+  "name": "@sento/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The guest app and the venue app. One codebase, two front doors.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && node scripts/compress.mjs",
+    "build:demo": "vite build --mode demo",
+    "preview": "vite preview",
+    "e2e": "playwright test",
+    "e2e:live": "playwright test -c playwright.live.config.ts"
+  },
+  "dependencies": {
+    "@fontsource-variable/gabarito": "^6.0.0",
+    "@fontsource-variable/hanken-grotesk": "^6.0.0",
+    "@sento/core": "*",
+    "@sento/seed": "*",
+    "@tanstack/react-query": "^5.109.0",
+    "qrcode-generator": "^2.0.4",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "vite": "^8.4.0"
+  }
+}

@@ -1,0 +1,188 @@
+# How Sento works, and why it is built this way
+
+## The picture
+
+```mermaid
+flowchart LR
+  phone([Guest's phone]) & tablet([Venue's tablet]) --> door[Front door<br/>CloudFront, firewall]
+  door -- "eu_…" --> euapi
+  door -- "us_…" --> usapi
+  subgraph eu[Europe]
+    euapi[API servers] --> eudb[(Postgres)]
+    euapi <--> eured[(Redis)]
+    euworker[Worker] --> eudb
+    euworker --> eured
+  end
+  subgraph us[United States]
+    usapi[API servers] --> usdb[(Postgres)]
+    usapi <--> usred[(Redis)]
+    usworker[Worker] --> usdb
+    usworker --> usred
+  end
+  euapi & usapi --> dir[(Directory<br/>accounts)]
+  euworker & usworker --> stripe([Stripe, email])
+```
+
+This is the large version. Today there is one region, Europe, because the only market
+is the Netherlands; the second one shows where a next continent goes.
+
+One program in two roles. The **API** answers requests and keeps live connections
+open. It holds no state, so there can be two of them or two hundred. The
+**worker** does what may take time or need several tries: refunds, payouts,
+emails, letting go of holds that ran out, closing bookings nobody closed.
+
+**Small, it is the same program in one piece.** Started without a role it is the API,
+the worker and the web app at once, with one Postgres and nothing else. The directory and
+the region then share that database, and what Redis does happens in memory. That is
+enough for a first town full of restaurants. Growing out of it means adding settings, not
+rewriting: a `REDIS_URL`, two roles, a database per region.
+
+## Growing: more regions, not a bigger database
+
+A dinner in Amsterdam has nothing to do with a dinner in New York. So each region
+has its own database with its venues, floors, bookings and money. The only shared
+part is the **directory**: accounts, and which regions a person has bookings in.
+
+Every id starts with its region (`eu_r1mb16…`). Nobody has to look up where
+something lives; the front door reads it off the address. When Europe gets too
+big, split it: a new region name, a new database, and new venues go there.
+
+If one region's database is down, the other carries on. There is a test for that.
+
+## Two people, one table
+
+This is the promise everything else rests on, so it is not left to the code:
+
+```sql
+EXCLUDE USING gist (table_id WITH =, during WITH &&)
+WHERE (status IN ('held', 'confirmed', 'seated'))
+```
+
+Postgres refuses to store two live bookings for one table at overlapping times,
+whatever the servers do. Guests, walk-ins, phone bookings and blocked tables are
+all rows in the same table, so they can never disagree either. Requests for the
+same table wait for each other on a lock first, which turns a deadlock into a
+short queue.
+
+One test lets sixty guests ask for the same table at the same moment. Exactly one
+gets it.
+
+## Money
+
+- **A deposit is a part-payment.** Stripe takes it into the platform's account. It
+  moves to the venue only when the bill is closed or the guest did not come. Until
+  then a refund needs nobody else's balance.
+- **The books are double entry.** Every movement is a set of rows that adds up to
+  zero. The database checks that at commit and never lets a row change.
+- **Things happen once.** A lost answer means the phone asks again, and Stripe
+  sends webhooks more than once. Holds carry an idempotency key, payments are
+  unique by Stripe's id, refunds and payouts have a key of their own.
+- **A payment can arrive too late.** If the table is still free, the booking
+  stands. If not, the money goes straight back.
+- **Card numbers never come near us.** The form is Stripe's, in Stripe's frame.
+
+## Live updates
+
+A change and the event that describes it are written in one transaction (an
+*outbox*). The worker passes events to Redis, and every API server passes them on
+to the phones that are looking. An event only says *what* changed; the app then
+asks for the new state. So a missed or repeated event does no harm, and an event
+that anyone can hear never contains a name.
+
+The worker looks for new events ten times a second instead of using Postgres's
+own `NOTIFY`, because `NOTIFY` makes all commits in the database wait for one lock.
+
+## Finding a table quickly
+
+The list of places depends on who asks, but most of the work behind it does not.
+The country is divided into hexagons (H3) of about five square kilometres. For each,
+the servers keep the venues, and for a few seconds the free times. Everybody in
+the same part of town shares those. Only the last step is personal: scoring by
+taste, distance and rating, in memory, without the database.
+
+The list looks around in rings, 2.5 km first and the whole country last, and stops as
+soon as there is enough to choose from. In a city that is the next street; in Zeeland it is
+the next town. Distances are those of the road, not of a bird. When somebody asks for
+something rare in the whole country, Postgres picks the nearest four hundred
+that fit, and only those are looked at.
+
+So the load on Postgres follows the number of neighbourhoods people look at, not
+the number of people. What the list shows may be a few seconds old. Taking a
+table always asks Postgres.
+
+Floor plans are cached by version. Any change to a venue raises its version
+*before* people are told to look again, so nobody is sent to an old copy.
+
+Redis holds nothing that is not also in Postgres. Without it the app is slower and
+live updates pause; nothing is lost.
+
+## Sun, friends and the middle
+
+Three things that look like magic and are arithmetic, all in `packages/core`:
+
+- **Sun on the terrace.** An owner says once which way the plan points. From the date, the
+  time and the place follows where the sun stands, and from there which tables catch it
+  and until when. It cannot know about clouds or a tall neighbour, so the app says "if the sky is clear".
+- **Meeting in the middle.** With more than one starting point, the list looks around the
+  spot where everybody has about the same way to go, and every card says how far it is for each.
+- **Inviting the table.** The link holds a secret of its own, made when the host asks for it. A friend
+  needs no account; a second secret in their browser lets only them change their answer. What
+  they cannot eat goes to the venue and to nobody else at the table.
+
+## The map
+
+The outline of the country, its towns, postcodes and the streets of the larger cities come
+with the app as drawings (`apps/web/public/map`). So the map works without any map company, in
+the colours of the app, also when nothing else loads. The live site lays the street map
+of the Dutch land registry under it when somebody zooms in, and asks the registry for addresses.
+Both are free and need no key. If they do not answer, the drawings stay.
+
+## What was measured
+
+`npm run load`, on one machine with two cores that also ran Postgres, Redis, the
+worker and the program making the requests. 1,500 venues in one city, 37,900
+bookings on the evening everybody asked about, 50 connections at once:
+
+| | per second | half were answered within |
+| --- | --- | --- |
+| The list of places near me | 287 | 175 ms |
+| A floor plan | 4,700 | 10 ms |
+| Tables booked, from hold to paid | 176 | 108 ms for each step |
+
+No table was given twice, and the books added up to zero.
+
+In one piece, with a tenth of a processor and 512 MB, which is what a free host gives, the site
+is up after twenty seconds and takes 85 MB. Signing up takes three seconds there, because hashing
+a password is slow on purpose; a list takes a tenth of a second.
+
+More API servers raise the first two. Bookings depend on the region's database:
+make that bigger first, then open another region. These are numbers from a small
+test machine with pretend payments. Measure again on the real thing before a
+launch.
+
+## Privacy and safety
+
+- Bars that serve alcohol stay hidden until a guest's birth date says they are old
+  enough *in that country*, and never below 18. The server checks it again at
+  every booking. The birth date can be set once.
+- Passwords are hashed with scrypt. Access tokens live fifteen minutes; the refresh
+  token sits in a cookie scripts cannot read and changes at every use. If an old
+  one ever turns up, that sign-in ends: somebody has a copy.
+- A new venue is seen by nobody but its own people until the operator of the site has looked it up and
+  let it in. Until then it has little room for pictures, so that nobody can use the site as a free disk.
+- A picture is judged by its first bytes, not by its name, and is never sent as anything but a picture.
+- Google sign-in takes an address back from anybody who registered it with a
+  password before, because Google proves who owns it and a sign-up form does not.
+- Where somebody is standing never appears in an address, so it never lands in a log.
+- Guests can download everything stored about them, and delete their account.
+  Venues keep the amounts their books need, with nobody's name on them.
+
+## Not built yet
+
+- **Native apps.** The web app installs on the home screen and works like an app.
+  For the stores, wrap it with Capacitor or write native clients against the same
+  API (`/v1/openapi.json` describes it).
+- **Push notifications.** Notices appear in the app and go out by email. An installed
+  web app can get them through Web Push; native apps need Apple's and Google's services.
+- **Confirming an email address.** Forgotten passwords are handled; proving an address at sign-up is not.
+- **Moderating** names, menus, offers and pictures after a venue has been let in.

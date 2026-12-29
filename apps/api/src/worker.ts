@@ -1,0 +1,195 @@
+import type pg from 'pg';
+import { businessDate, MINUTE, SentoError, type Notice } from '@sento/core';
+import { mailFor, newVenueMail, verdictMail, type Mailer } from './mail.ts';
+import { relayOutbox } from './outbox.ts';
+import { keepSamplesFresh } from './seed.ts';
+import type { Services } from './services.ts';
+import { onWork, transaction, type JobKind } from './tx.ts';
+
+interface Job {
+  id: number;
+  kind: JobKind;
+  payload: Record<string, unknown>;
+  attempts: number;
+}
+
+export interface Log {
+  info: (message: string) => void;
+  error: (error: unknown, message: string) => void;
+}
+
+/** Not a failure: the job simply cannot be done yet. */
+class Later extends Error {}
+
+interface Round {
+  /** Do not wait any longer: there is something to do. */
+  wake: () => void;
+  /** Resolves when the current round has finished. */
+  stop: () => Promise<void>;
+}
+
+/** Runs `work` again and again, never twice at once. */
+function every(ms: number, work: () => Promise<boolean | void>, failed: (error: unknown) => void): Round {
+  let stopped = false;
+  let called = false;
+  let wake: () => void = () => {};
+  const loop = (async () => {
+    let failures = 0;
+    while (!stopped) {
+      let more: boolean | void = false;
+      called = false;
+      try {
+        more = await work();
+        failures = 0;
+      } catch (error) {
+        failures++;
+        failed(error);
+      }
+      // More waiting: go straight on. Otherwise rest, and longer while something is down.
+      if (!more && !stopped && !(called && !failures)) await new Promise<void>((done) => {
+        const timer = setTimeout(done, failures ? Math.max(ms, Math.min(5000, 100 * 2 ** failures)) : ms);
+        wake = () => {
+          clearTimeout(timer); // left alone, the hourly one would keep the process from ending
+          done();
+        };
+      });
+    }
+  })();
+  return {
+    wake: () => {
+      called = true;
+      wake();
+    },
+    stop: () => {
+      stopped = true;
+      wake();
+      return loop;
+    },
+  };
+}
+
+export class Worker {
+  private rounds: Round[] = [];
+
+  constructor(private readonly s: Services, private readonly mailer: Mailer, private readonly log: Log) {}
+
+  /**
+   * `alone` means that everything runs in this one process. Then nobody else
+   * writes to the database, so there is no need to look ten times a second.
+   */
+  start({ alone = false } = {}): void {
+    for (const [region, pool] of this.s.dbs.regions) {
+      const failed = (what: string) => (error: unknown) => this.log.error(error, `${what} failed in ${region}`);
+      const outbox = every(alone ? 2000 : 100, async () => (await relayOutbox(pool, this.s.channels, this.s.cache)) >= 500, failed('sending live updates'));
+      const jobs = every(alone ? 3000 : 500, async () => (await this.runJobs(pool)) >= 20, failed('running jobs'));
+      if (alone) onWork(pool, () => (outbox.wake(), jobs.wake()));
+      this.rounds.push(
+        outbox, jobs,
+        every(alone ? 2000 : 1000, async () => (await this.s.bookings.expireHolds(pool)) >= 200, failed('letting go of holds')),
+        every(MINUTE, async () => (await this.s.bookings.closeForgotten(pool)) >= 200, failed('closing old bookings')),
+        every(60 * MINUTE, async () => this.tidy(pool), failed('tidying up')),
+        ...(this.s.config.SAMPLE_VENUES ? [every(60 * MINUTE, async () => keepSamplesFresh(this.s), failed('adding sample bookings'))] : []),
+        every(alone ? 60_000 : 10_000, async () => {
+          const { rows } = await pool.query<{ n: number }>('SELECT count(*) AS n FROM outbox');
+          this.s.metrics.outbox.set({ region }, rows[0]!.n);
+        }, failed('counting the outbox')),
+      );
+    }
+    this.log.info(`worker started for ${[...this.s.dbs.regions.keys()].join(', ')}`);
+  }
+
+  async stop(): Promise<void> {
+    await Promise.all(this.rounds.map((r) => r.stop()));
+    this.rounds = [];
+  }
+
+  /** Takes a few jobs for two minutes. If this process dies, another one picks them up after that. */
+  async runJobs(pool: pg.Pool): Promise<number> {
+    const now = this.s.now();
+    const { rows } = await pool.query<Job>(
+      `UPDATE jobs SET run_at = $2, attempts = attempts + 1
+        WHERE id IN (SELECT id FROM jobs WHERE done_at IS NULL AND run_at <= $1 ORDER BY run_at, id LIMIT 20 FOR UPDATE SKIP LOCKED)
+        RETURNING id, kind, payload, attempts`,
+      [new Date(now), new Date(now + 2 * MINUTE)]);
+    await Promise.all(rows.map(async (job) => {
+      try {
+        await this.run(pool, job);
+        await pool.query('UPDATE jobs SET done_at = now(), last_error = NULL WHERE id = $1 AND done_at IS NULL', [job.id]);
+        this.s.metrics.jobs.inc({ kind: job.kind, result: 'done' });
+      } catch (error) {
+        const later = error instanceof Later;
+        // Money jobs are never given up. They come back ever more slowly, and the metric below rings a bell.
+        const wait = later ? 6 * 60 * MINUTE : Math.min(60 * MINUTE, 2 ** Math.min(job.attempts, 12) * 1000);
+        await pool.query('UPDATE jobs SET run_at = $2, last_error = $3, attempts = attempts - $4 WHERE id = $1',
+          [job.id, new Date(this.s.now() + wait), String((error as Error).message).slice(0, 500), later ? 1 : 0]);
+        this.s.metrics.jobs.inc({ kind: job.kind, result: later ? 'later' : 'failed' });
+        if (!later) this.log.error(error, `job ${job.id} (${job.kind}) failed, try ${job.attempts}`);
+      }
+    }));
+    return rows.length;
+  }
+
+  private async run(pool: pg.Pool, job: Job): Promise<void> {
+    switch (job.kind) {
+      case 'refund': {
+        const { ref, amount, key } = job.payload as { ref: string; amount: number; key: string };
+        return this.s.payments.refund(ref, amount, key);
+      }
+      case 'transfer': return this.transfer(pool, job);
+      case 'remind': return this.s.bookings.remind(job.payload.reservationId as string);
+      case 'notify': return this.mail(job.payload as { userId: string; notice: Notice });
+      case 'new_venue': {
+        const to = this.s.config.OPERATOR_EMAIL;
+        const venue = (await this.s.partners.waiting()).find((v) => v.id === job.payload.venueId);
+        if (!to || !venue) return;
+        const { subject, text } = newVenueMail(venue, this.web);
+        return this.mailer.send(to, subject, text);
+      }
+      case 'verdict': {
+        const { venueId, verdict, reason } = job.payload as { venueId: string; verdict: 'approve' | 'decline'; reason: string };
+        const { subject, text } = verdictMail((await this.s.venues.get(venueId)).name, verdict, reason, this.web);
+        for (const owner of await this.s.partners.ownersOf(venueId)) await this.mailer.send(owner.email, subject, text);
+      }
+    }
+  }
+
+  private get web(): string {
+    return this.s.config.WEB_ORIGIN.split(',')[0]!;
+  }
+
+  private async transfer(pool: pg.Pool, job: Job): Promise<void> {
+    const { venueId, amount, currency, reservationId, key } = job.payload as { venueId: string; amount: number; currency: string; reservationId: string; key: string };
+    const { rows } = await pool.query<{ payout_account: string | null }>('SELECT payout_account FROM venues WHERE id = $1', [venueId]);
+    if (!rows[0]?.payout_account) throw new Later('The venue has not entered bank details yet');
+    await this.s.payments.transfer({ account: rows[0].payout_account, amount, currency, reservationId }, key);
+    await transaction(pool, async (db) => {
+      // Both or neither: the job is done and the books say so.
+      const { rowCount } = await db.query('UPDATE jobs SET done_at = now(), last_error = NULL WHERE id = $1 AND done_at IS NULL', [job.id]);
+      if (rowCount) db.post({ id: reservationId, currency }, 'paid out', [[`venue:${venueId}`, amount], ['processor', -amount]]);
+    });
+  }
+
+  private async mail({ userId, notice }: { userId: string; notice: Notice }): Promise<void> {
+    if (!notice.reservationId) return;
+    const user = await this.s.users.byId(userId).catch((e: unknown) => {
+      if (e instanceof SentoError) return null; // the account has been deleted since
+      throw e;
+    });
+    if (!user) return;
+    const r = await this.s.bookings.byId(notice.reservationId);
+    const mail = mailFor(notice.kind, r, await this.s.market(r.venue.marketId), this.web);
+    if (mail) await this.mailer.send(user.email, mail.subject, mail.text);
+  }
+
+  private async tidy(pool: pg.Pool): Promise<void> {
+    await pool.query(`DELETE FROM idempotency WHERE created_at < now() - interval '1 day'`);
+    await pool.query(`DELETE FROM jobs WHERE done_at < now() - interval '30 days'`);
+    await pool.query(`DELETE FROM notices WHERE created_at < now() - interval '180 days'`);
+    await pool.query('DELETE FROM waitlist WHERE business_date < $1', [businessDate(this.s.now() - 2 * 86_400_000, 'UTC')]);
+    // Friends' names and diets were for one evening. A month later nobody needs them.
+    await pool.query(`UPDATE reservations SET guests = '[]', invite = NULL WHERE invite IS NOT NULL AND starts_at < now() - interval '30 days'`);
+    await this.s.photos.tidy(pool);
+    await this.s.dbs.directory.query('DELETE FROM refresh_tokens WHERE expires_at < now()');
+    await this.s.dbs.directory.query('DELETE FROM password_resets WHERE expires_at < now()');
+  }
+}

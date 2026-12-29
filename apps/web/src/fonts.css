@@ -1,0 +1,3 @@
+/* Only the letters English needs. Another language may need another file of the same families. */
+@font-face { font-family: 'Gabarito Variable'; font-style: normal; font-display: swap; font-weight: 400 900; src: url('@fontsource-variable/gabarito/files/gabarito-latin-wght-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Hanken Grotesk Variable'; font-style: normal; font-display: swap; font-weight: 100 900; src: url('@fontsource-variable/hanken-grotesk/files/hanken-grotesk-latin-wght-normal.woff2') format('woff2'); }

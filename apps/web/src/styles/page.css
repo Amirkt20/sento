@@ -1,0 +1,6 @@
+/* The app on its own page: it fills the window, and keeps clear of notches and home bars. */
+html, body, #root { height: 100%; margin: 0; }
+body { background: #fff; overscroll-behavior: none; }
+#root > .app { height: 100dvh; padding-top: env(safe-area-inset-top); }
+#root > .app[data-mode='night'], body:has(#root > .app[data-mode='night']) { background-color: #2a1030; }
+@media print { #root > .app { height: auto; } }

@@ -1,0 +1,33 @@
+{
+  "name": "sento",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Pick the table, not just the time. Reservations for restaurants and bars.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.9"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "stack": "npm run stack -w @sento/api",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --project core --project seed --project infra",
+    "test:api": "vitest run --project api",
+    "test:demo": "npm run e2e -w @sento/web",
+    "test:live": "npm run e2e:live -w @sento/web",
+    "build": "npm run build -w @sento/api && npm run build -w @sento/web",
+    "build:demo": "npm run build:demo -w @sento/web",
+    "db:migrate": "npm run migrate -w @sento/api",
+    "db:seed": "npm run seed -w @sento/api",
+    "load": "npm run load -w @sento/api --"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^7.1.0",
+    "vitest": "^5.1.0"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "name": "@sento/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Booking rules with no I/O. The API, the worker and the browser all run this same code.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "devDependencies": {
+    "@sento/seed": "*"
+  }
+}

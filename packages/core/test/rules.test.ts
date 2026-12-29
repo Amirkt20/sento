@@ -1,0 +1,382 @@
+import { describe, expect, it } from 'vitest';
+import {
+  ageOn, alcoholAccess, ambienceOf, arrivals, averageRating, bookingCode, canJoin, canMove, cancelOutcome, checkFloors,
+  collide, depositFor, distanceMetres, drinkingAge, entryAge, fits, formatMoney, graceEnds, houseSides, inSun, isRegistration, menuFor,
+  middleOf, nearestOpenings, openings, overlaps, placeBook, readWish, score, seatsOf, serviceWindow, settleBill, sortRanked, splitBill,
+  splitPlace, stay, steadyRating, suggestAverage, sunAt, sunSpell, tableState, toInstant, toLocal, travel, windowAt,
+  type Claim, type DepositPolicy, type Floor, type FloorTable, type ServiceHours,
+} from '../src/index.ts';
+
+const AMS = 'Europe/Amsterdam';
+const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
+const dinner: ServiceHours = {
+  key: 'dinner', enabled: true, opens: '18:00', closes: '23:00', lastSeating: '21:30', turnMinutes: 120, days: EVERY_DAY,
+};
+const late: ServiceHours = {
+  key: 'late', enabled: true, opens: '20:00', closes: '02:00', lastSeating: '00:30', turnMinutes: 120, days: [5, 6],
+};
+const table = (over: Partial<FloorTable> = {}): FloorTable => ({
+  id: 't1', label: '1', shape: 'round', x: 300, y: 300, w: 90, h: 90, rot: 0, seats: 4, minParty: 2,
+  bookable: true, features: [], ...over,
+});
+const floor = (over: Partial<Floor> = {}): Floor => ({
+  id: 'f1', name: 'Main', width: 800, height: 1000, tables: [table()], fixtures: [], ...over,
+});
+const policy: DepositPolicy = {
+  mode: 'per_guest', amount: 1000, byService: { lunch: 500 }, graceMinutes: 15, freeCancelHours: 24, refundIfRebooked: true,
+};
+
+describe('time', () => {
+  it('converts wall-clock time in winter and in summer', () => {
+    expect(new Date(toInstant('2026-12-29', '19:30', AMS)).toISOString()).toBe('2026-12-29T18:30:00.000Z');
+    expect(new Date(toInstant('2027-07-01', '19:30', AMS)).toISOString()).toBe('2027-07-01T17:30:00.000Z');
+    expect(new Date(toInstant('2026-12-29', '19:30', 'America/New_York')).toISOString()).toBe('2026-12-30T00:30:00.000Z');
+  });
+
+  it('round-trips every half hour across both clock changes', () => {
+    for (const day of ['2027-03-27', '2027-03-28', '2027-10-30', '2027-10-31', '2027-11-07']) {
+      for (const zone of [AMS, 'America/New_York', 'Asia/Tokyo', 'Asia/Tehran', 'Asia/Kathmandu']) {
+        for (let m = 0; m < 1440; m += 30) {
+          const at = Date.parse(`${day}T00:00:00Z`) + m * 60_000;
+          const local = toLocal(at, zone);
+          const back = toInstant(local.date, local.time, zone);
+          // The repeated hour in autumn has two instants for one reading; both read the same.
+          expect(toLocal(back, zone)).toEqual(local);
+        }
+      }
+    }
+  });
+
+  it('moves a time the clocks skip to just after the change', () => {
+    expect(toLocal(toInstant('2027-03-28', '02:30', AMS), AMS).time).toBe('03:30');
+  });
+
+  it('closes a late bar on the next day', () => {
+    const w = serviceWindow(late, '2027-01-01', AMS)!; // a Friday
+    expect(toLocal(w.closes, AMS)).toMatchObject({ date: '2027-01-02', time: '02:00' });
+    expect(arrivals(w)).toHaveLength(10);
+    expect(serviceWindow(late, '2027-01-03', AMS)).toBeNull();
+  });
+
+  it('knows that half past midnight belongs to last night', () => {
+    const at = toInstant('2027-01-02', '00:30', AMS);
+    expect(windowAt([dinner, late], at, AMS)?.date).toBe('2027-01-01');
+  });
+});
+
+describe('deposit', () => {
+  it('charges per guest, with a different price at lunch', () => {
+    expect(depositFor(policy, { party: 4, service: 'dinner' })).toBe(4000);
+    expect(depositFor(policy, { party: 4, service: 'lunch' })).toBe(2000);
+    expect(depositFor({ ...policy, mode: 'per_table' }, { party: 4, service: 'dinner' })).toBe(1000);
+    expect(depositFor({ ...policy, mode: 'none' }, { party: 4, service: 'dinner' })).toBe(0);
+    expect(depositFor(policy, { party: 2, service: 'dinner', table: { depositOverride: 9900 } })).toBe(9900);
+  });
+
+  it('comes off the bill, so showing up costs nothing extra', () => {
+    expect(settleBill(9200, 2000)).toEqual({ credited: 2000, due: 7200, returned: 0 });
+    const { due } = settleBill(9200, 2000);
+    expect(due + 2000).toBe(9200);
+  });
+
+  it('returns the difference when the bill is smaller than the deposit', () => {
+    expect(settleBill(1500, 2000)).toEqual({ credited: 1500, due: 0, returned: 500 });
+    expect(() => settleBill(-1, 0)).toThrow();
+  });
+
+  it('refunds up to the deadline and keeps it after', () => {
+    const at = toInstant('2027-01-10', '19:00', AMS);
+    const deadline = toInstant('2027-01-09', '19:00', AMS);
+    expect(cancelOutcome(policy, at, deadline)).toBe('refund');
+    expect(cancelOutcome(policy, at, deadline + 1)).toBe('keep');
+    expect(graceEnds(policy, at, 10) - at).toBe(25 * 60_000);
+  });
+});
+
+describe('reservation moves', () => {
+  it('never brings back a finished booking', () => {
+    expect(canMove('held', 'confirmed')).toBe(true);
+    expect(canMove('confirmed', 'seated')).toBe(true);
+    expect(canMove('no_show', 'seated')).toBe(false);
+    expect(canMove('completed', 'cancelled')).toBe(false);
+  });
+  it('makes codes that can be read aloud', () => {
+    for (let i = 0; i < 200; i++) expect(bookingCode()).toMatch(/^[234679ACDEFGHJKMNPQRTUVWXYZ]{5}$/);
+  });
+});
+
+describe('availability', () => {
+  const w = serviceWindow(dinner, '2027-01-10', AMS)!;
+  const at = (t: string) => toInstant('2027-01-10', t, AMS);
+  const claim = (from: string, to: string, state: Claim['state'] = 'booked'): Claim => ({ tableId: 't1', from: at(from), to: at(to), state });
+
+  it('lets one party leave and the next arrive at the same minute', () => {
+    expect(overlaps({ from: 0, to: 10 }, { from: 10, to: 20 })).toBe(false);
+    const claims = [claim('18:00', '20:00')];
+    expect(tableState(table(), claims, stay(w, at('20:00')), 2)).toBe('free');
+    expect(tableState(table(), claims, stay(w, at('19:30')), 2)).toBe('taken');
+    expect(tableState(table(), [claim('19:00', '21:00', 'held')], stay(w, at('20:00')), 2)).toBe('held');
+  });
+
+  it('keeps two people off a table for six, and six off a table for four', () => {
+    expect(fits({ seats: 6, minParty: 4 }, 2)).toBe(false);
+    expect(tableState(table(), [], stay(w, at('19:00')), 6)).toBe('too_small');
+    expect(tableState(table({ bookable: false }), [], stay(w, at('19:00')), 2)).toBe('closed');
+  });
+
+  it('gives the table for the whole service when the owner wants one seating', () => {
+    const whole = serviceWindow({ ...dinner, turnMinutes: 0 }, '2027-01-10', AMS)!;
+    expect(stay(whole, at('19:00'))).toEqual({ from: at('18:00'), to: at('23:00') });
+  });
+
+  it('offers the free times nearest to the one asked for', () => {
+    const all = openings({
+      services: [dinner], tables: floor().tables, claims: [claim('18:00', '20:00')], timeZone: AMS,
+      date: '2027-01-10', party: 2, now: at('12:00'),
+    });
+    expect(all).toHaveLength(8);
+    const near = nearestOpenings(all, at('19:00'), 3).map((o) => toLocal(o.at, AMS).time);
+    expect(near).toEqual(['20:00', '20:30', '21:00']);
+  });
+});
+
+describe('drinking age', () => {
+  const nl = { drinkingAge: 18 };
+  it('follows the market, and never drops below 18', () => {
+    expect(drinkingAge(nl)).toBe(18);
+    expect(drinkingAge({ drinkingAge: 21 })).toBe(21);
+    expect(drinkingAge({ drinkingAge: 16 })).toBe(18);
+    expect(drinkingAge({ drinkingAge: null })).toBeNull();
+  });
+  it('counts the birthday itself', () => {
+    expect(ageOn('2008-12-29', '2026-12-29')).toBe(18);
+    expect(ageOn('2008-12-30', '2026-12-29')).toBe(17);
+    expect(alcoholAccess('2008-12-30', nl, '2026-12-29')).toBe('under_age');
+    expect(alcoholAccess('2008-12-29', nl, '2026-12-29')).toBe('ok');
+    expect(alcoholAccess(null, nl, '2026-12-29')).toBe('unknown_age');
+    expect(alcoholAccess('1990-01-01', { drinkingAge: null }, '2026-12-29')).toBe('not_sold');
+  });
+  it('uses the stricter of the house rule and the law', () => {
+    expect(entryAge({ kind: 'bar', minAge: 21, servesAlcohol: true }, nl)).toBe(21);
+    expect(entryAge({ kind: 'bar', minAge: 0, servesAlcohol: true }, nl)).toBe(18);
+    expect(entryAge({ kind: 'bar', minAge: 0, servesAlcohol: false }, nl)).toBe(0);
+    expect(entryAge({ kind: 'restaurant', minAge: 0, servesAlcohol: true }, nl)).toBe(0);
+  });
+  it('takes alcohol off the menu for everyone who may not order it', () => {
+    const menu = [
+      { id: 'a', title: 'Wine', items: [{ id: '1', name: 'Red', price: 700, diets: [], abv: 13 }] },
+      { id: 'b', title: 'Mains', items: [{ id: '2', name: 'Steak', price: 2900, diets: [] }] },
+    ];
+    expect(menuFor(menu, 'under_age').map((s) => s.title)).toEqual(['Mains']);
+    expect(menuFor(menu, 'ok')).toHaveLength(2);
+  });
+});
+
+describe('floor plan', () => {
+  it('seats everyone the table says it seats', () => {
+    for (const shape of ['round', 'rect', 'booth', 'stool'] as const) {
+      for (let seats = 1; seats <= 10; seats++) expect(seatsOf({ shape, w: 200, h: 80, seats })).toHaveLength(seats);
+    }
+  });
+  it('notices overlapping tables, also when one is turned', () => {
+    expect(collide(table(), table({ x: 380 }))).toBe(true);
+    expect(collide(table(), table({ x: 395 }))).toBe(false);
+    const long = { x: 300, y: 300, w: 200, h: 60, rot: 0 };
+    expect(collide(long, { ...long, y: 390 })).toBe(false);
+    expect(collide(long, { ...long, y: 390, rot: 90 })).toBe(true);
+  });
+  it('refuses a plan that would confuse guests', () => {
+    const bad = floor({ tables: [table(), table({ id: 't2', x: 340 }), table({ id: 't3', label: '3', x: 10 })] });
+    expect(checkFloors([bad]).map((i) => i.kind).sort()).toEqual(['outside', 'overlap', 'same_label']);
+    expect(checkFloors([floor()])).toEqual([]);
+    expect(checkFloors([floor({ tables: [] })])).toEqual([{ kind: 'no_tables' }]);
+  });
+  it('works out which tables are loud from where they stand', () => {
+    const room = floor({ fixtures: [{ id: 's', kind: 'stage', x: 400, y: 80, w: 240, h: 140, rot: 0 }] });
+    const near = ambienceOf(room, table({ x: 400, y: 240 }));
+    const far = ambienceOf(room, table({ x: 400, y: 940 }));
+    expect(near.ambience).toBe('lively');
+    expect(far.ambience).toBe('quiet');
+    expect(near.sound).toBeGreaterThan(far.sound);
+  });
+});
+
+describe('ranking', () => {
+  const venue = (over: object = {}) => ({
+    name: 'A', kind: 'restaurant' as const, tastes: ['steak' as const], drinks: [], moods: [], diets: [],
+    ratingSum: 460, ratingCount: 100, averagePerGuest: 4000, ...over,
+  });
+  const guest = { tastes: ['steak' as const], drinks: [], moods: [], diets: [] };
+  const open = { hasTable: true, offerToday: false };
+
+  it('does not let one perfect review beat hundreds of good ones', () => {
+    expect(steadyRating(5, 1)).toBeLessThan(steadyRating(4.8 * 2000, 2000));
+    expect(averageRating({ ratingSum: 0, ratingCount: 0 })).toBeNull();
+  });
+  it('puts taste first, then distance, then stars', () => {
+    const match = score(venue(), guest, 1500, open).score;
+    const nearer = score(venue({ tastes: ['sushi'] }), guest, 100, open).score;
+    expect(match).toBeGreaterThan(nearer);
+    expect(score(venue(), guest, 300, open).score).toBeGreaterThan(match);
+    expect(score(venue({ ratingSum: 490 }), guest, 1500, open).score).toBeGreaterThan(match);
+  });
+  it('sinks places that cannot feed the guest or have no table', () => {
+    const base = score(venue(), guest, 500, open).score;
+    expect(score(venue(), { ...guest, diets: ['halal'] }, 500, open).score).toBeLessThan(base / 2);
+    expect(score(venue(), guest, 500, { hasTable: false, offerToday: false }).score).toBeLessThan(base);
+  });
+  it('sorts by every key the guest can pick', () => {
+    const list = [
+      score(venue({ name: 'cheap', averagePerGuest: 2000, ratingSum: 380 }), guest, 900, open),
+      score(venue({ name: 'dear', averagePerGuest: 9000, ratingSum: 490 }), guest, 1200, open),
+      score(venue({ name: 'near', averagePerGuest: 5000 }), guest, 100, open),
+    ];
+    const names = (k: Parameters<typeof sortRanked>[1]) => sortRanked(list, k).map((r) => r.venue.name);
+    expect(names('price_asc')).toEqual(['cheap', 'near', 'dear']);
+    expect(names('price_desc')).toEqual(['dear', 'near', 'cheap']);
+    expect(names('rating_desc')).toEqual(['dear', 'near', 'cheap']);
+    expect(names('rating_asc')).toEqual(['cheap', 'near', 'dear']);
+    expect(names('near')).toEqual(['near', 'cheap', 'dear']);
+  });
+});
+
+describe('reading a wish', () => {
+  it('turns a sentence into filters', () => {
+    expect(readWish('quiet steak dinner for 4 under €60 with a terrace at 8')).toMatchObject({
+      kind: 'restaurant', party: 4, maxPrice: 60, time: '20:00', quiet: true, tastes: ['steak'], features: ['terrace'],
+      service: 'dinner', rest: '',
+    });
+    expect(readWish('rooftop cocktails tomorrow 9:30 pm')).toMatchObject({
+      kind: 'bar', day: 1, time: '21:30', moods: ['cocktail_lounge', 'rooftop'],
+    });
+    expect(readWish('cheap vegan breakfast at 9')).toMatchObject({ sort: 'price_asc', diets: ['vegan'], time: '09:00' });
+  });
+  it('knows what people here ask for', () => {
+    expect(readWish('Indonesian by the water in the sun, lunch tomorrow')).toMatchObject({ tastes: ['rijsttafel'], features: ['waterside'], sunny: true, service: 'lunch', day: 1, rest: '' });
+    expect(readWish('brown café with jenever')).toMatchObject({ kind: 'bar', moods: ['pub'], drinks: ['jenever'], rest: '' });
+  });
+  it('leaves a town over, and takes it apart from a name', () => {
+    expect(readWish('sushi in Den Bosch for two').rest).toBe('den bosch');
+    const towns = ['den bosch', 'bosch en duin', 'utrecht'];
+    const find = (w: string) => (towns.includes(w) ? w : null);
+    expect(splitPlace('den bosch', find)).toEqual({ place: 'den bosch', name: '' });
+    expect(splitPlace('korsi utrecht', find)).toEqual({ place: 'utrecht', name: 'korsi' });
+    expect(splitPlace('korsi', find)).toEqual({ place: null, name: 'korsi' });
+  });
+  it('leaves a venue name alone', () => {
+    expect(readWish('Korsi').rest).toBe('korsi');
+  });
+});
+
+describe('small rules', () => {
+  it('turns counter-service places away', () => {
+    expect(canJoin({ tableService: true, counterService: false })).toBe(true);
+    expect(canJoin({ tableService: false, counterService: true })).toBe(false);
+    expect(canJoin({ tableService: true, counterService: true })).toBe(false);
+  });
+  it('suggests an average from the menu', () => {
+    const item = (price: number, abv?: number) => ({ id: String(price), name: 'x', price, diets: [], abv });
+    const menu = [{ id: 'm', title: 'm', items: [item(1000), item(1200), item(2400), item(2800), item(700, 12)] }];
+    expect(suggestAverage(menu)).toBe(3600);
+    expect(suggestAverage([])).toBe(0);
+  });
+  it('formats money the way people write it', () => {
+    expect(formatMoney(4500, 'EUR')).toBe('€45');
+    expect(formatMoney(4550, 'EUR')).toBe('€45.50');
+    expect(formatMoney(3000, 'JPY')).toBe('¥3,000');
+  });
+  it('knows a company number when it sees one', () => {
+    expect(isRegistration('12 34 56 78', 'NL')).toBe(true);
+    expect(isRegistration('1234567', 'NL')).toBe(false);
+    expect(isRegistration('HRB 86891', 'DE')).toBe(true);
+  });
+  it('splits a bill to the cent', () => {
+    expect(splitBill(10_000, 3)).toEqual([3334, 3333, 3333]);
+    for (const total of [0, 1, 9_999, 12_345]) for (const n of [1, 2, 3, 7]) expect(splitBill(total, n).reduce((a, b) => a + b, 0)).toBe(total);
+    expect(() => splitBill(100, 0)).toThrow();
+  });
+});
+
+describe('getting there', () => {
+  const amsterdam = { lat: 52.3731, lng: 4.8926 };
+  const maastricht = { lat: 50.8497, lng: 5.688 };
+  const groningen = { lat: 53.2194, lng: 6.5665 };
+  it('walks, cycles, and after half an hour of that counts kilometres', () => {
+    expect(travel(500)).toEqual({ by: 'foot', minutes: 8 });
+    expect(travel(3000)).toEqual({ by: 'bike', minutes: 15 });
+    expect(travel(20_000)).toEqual({ by: 'road', km: 26 });
+  });
+  it('meets in the middle: nobody could have a shorter longest way', () => {
+    const longest = (at: { lat: number; lng: number }, all: { lat: number; lng: number }[]) => Math.max(...all.map((p) => distanceMetres(at, p)));
+    const two = middleOf([amsterdam, maastricht]);
+    expect(Math.abs(distanceMetres(two, amsterdam) - distanceMetres(two, maastricht))).toBeLessThan(1500);
+    const all = [amsterdam, maastricht, groningen];
+    const three = middleOf(all);
+    for (const [a, b] of [[0.05, 0], [-0.05, 0], [0, 0.08], [0, -0.08]] as const) {
+      expect(longest({ lat: three.lat + a, lng: three.lng + b }, all)).toBeGreaterThan(longest(three, all));
+    }
+    expect(middleOf([amsterdam])).toEqual(amsterdam);
+    expect(() => middleOf([])).toThrow();
+  });
+  it('finds towns, their other names and postcodes', () => {
+    const book = placeBook({
+      provinces: { ZH: 'South Holland', LI: 'Limburg' }, also: { 'The Hague': 'Den Haag' },
+      towns: [['The Hague', 'ZH', 52.0786, 4.3125, 90], ['Maastricht', 'LI', 50.8497, 5.688, 40], ['Sint Geertruid', 'LI', 50.79, 5.76, 1]],
+      postcodes: [[2511, 0, 52.079, 4.319], [6211, 1, 50.849, 5.689], [6221, 1, 50.85, 5.703], [6265, 2, 50.79, 5.76]],
+    });
+    expect(book.find('den haag')?.name).toBe('The Hague');
+    expect(book.find('6221 BK')).toMatchObject({ name: '6221', town: 'Maastricht', at: { lng: 5.703 } });
+    expect(book.find('9999')).toBeNull();
+    expect(book.suggest('62').map((p) => p.name)).toEqual(['6211', '6221', '6265']);
+    expect(book.suggest('geer').map((p) => p.name)).toEqual(['Sint Geertruid']);
+    expect(book.townAt({ lat: 50.852, lng: 5.7 }).name).toBe('Maastricht');
+  });
+});
+
+describe('the sun', () => {
+  const amsterdam = { lat: 52.3731, lng: 4.8926 };
+  const at = (date: string, time: string) => toInstant(date, time, AMS);
+  // North up, the house along the top: a terrace that faces south.
+  const terrace: Floor = { ...floor(), outdoor: true, north: 0, width: 760, height: 560, fixtures: [{ id: 'd', kind: 'door', x: 380, y: 0, w: 140, h: 14, rot: 0 }] };
+  const near = { x: 380, y: 100 };
+  const far = { x: 380, y: 500 };
+
+  it('stands where the almanac says', () => {
+    // Highest on the longest day: 90 - latitude + 23.44 degrees, due south at 13:42 summer time.
+    const june = sunAt(at('2027-06-21', '13:42'), amsterdam);
+    expect(june.altitude).toBeCloseTo(61.07, 1);
+    expect(june.azimuth).toBeCloseTo(180, 0);
+    const december = sunAt(at('2026-12-21', '12:39'), amsterdam);
+    expect(december.altitude).toBeCloseTo(14.2, 1);
+    // Sunset is when the centre is 0.83 degrees down: 16:29 on that day, 22:06 in June.
+    expect(sunAt(at('2026-12-21', '16:29'), amsterdam).altitude).toBeCloseTo(-0.83, 0);
+    expect(sunAt(at('2027-06-21', '22:06'), amsterdam).altitude).toBeCloseTo(-0.83, 0);
+    expect(sunAt(at('2027-06-21', '19:30'), amsterdam).azimuth).toBeGreaterThan(270);
+  });
+  it('shines on a terrace that faces it, and not through the house', () => {
+    const noon = sunAt(at('2027-04-10', '13:40'), amsterdam);
+    expect(houseSides(terrace)).toEqual(['top']);
+    expect(inSun(terrace, near, noon)).toBe(true);
+    // Turned round, the house stands between the tables and the sun.
+    expect(inSun({ ...terrace, north: 180 }, near, noon)).toBe(false);
+    expect(inSun({ ...terrace, north: 180 }, far, noon)).toBe(false);
+    // In June the shadow of the house is short enough for the tables by the street.
+    expect(inSun({ ...terrace, north: 180 }, far, { azimuth: 180, altitude: 61 })).toBe(true);
+    expect(inSun({ ...terrace, north: undefined }, near, noon)).toBe(false);
+  });
+  it('comes in through a window as far as it can reach', () => {
+    const room = { ...floor(), north: 180, fixtures: [{ id: 'w', kind: 'window' as const, x: 300, y: 0, w: 200, h: 14, rot: 0 }] };
+    const low = { azimuth: 180, altitude: 20 };
+    expect(inSun(room, { x: 300, y: 150 }, low)).toBe(true);
+    expect(inSun(room, { x: 300, y: 700 }, low)).toBe(false);
+    expect(inSun(room, { x: 600, y: 150 }, low)).toBe(false);
+  });
+  it('tells until when', () => {
+    const evening = { from: at('2027-06-21', '19:00'), to: at('2027-06-21', '21:00') };
+    const west: Floor = { ...terrace, north: 90 };
+    expect(sunSpell(west, far, amsterdam, evening)).toEqual(evening);
+    const spell = sunSpell(west, far, amsterdam, { from: evening.from, to: at('2027-06-21', '23:00') })!;
+    expect(toLocal(spell.to, AMS).time >= '20:40' && toLocal(spell.to, AMS).time <= '21:20').toBe(true);
+    expect(sunSpell(west, far, amsterdam, { from: at('2027-01-08', '19:00'), to: at('2027-01-08', '21:00') })).toBeNull();
+  });
+});

@@ -1,0 +1,42 @@
+{
+  "name": "@sento/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "HTTP API, live updates and background worker. One program, or two.",
+  "scripts": {
+    "stack": "tsx scripts/stack.ts",
+    "migrate": "tsx --env-file-if-exists=../../.env scripts/migrate.ts",
+    "seed": "tsx --env-file-if-exists=../../.env scripts/seed.ts",
+    "load": "npm run -s build && tsx scripts/load.ts",
+    "build": "esbuild src/main.ts scripts/migrate.ts scripts/seed.ts --bundle --platform=node --target=node22 --format=esm --outdir=dist --out-extension:.js=.mjs --entry-names=[name] --packages=external --alias:@sento/core=../../packages/core/src/index.ts --alias:@sento/seed=../../packages/seed/src/index.ts --sourcemap"
+  },
+  "dependencies": {
+    "@fastify/cookie": "^11.1.0",
+    "@fastify/cors": "^11.4.0",
+    "@fastify/helmet": "^13.2.0",
+    "@fastify/rate-limit": "^11.3.0",
+    "@fastify/static": "^11.0.0",
+    "@fastify/swagger": "^9.10.0",
+    "@prometheus-io/client": "^0.16.1",
+    "@sento/core": "*",
+    "@sento/seed": "*",
+    "fastify": "^5.12.0",
+    "fastify-type-provider-zod": "^7.0.0",
+    "h3-js": "^4.5.0",
+    "ioredis": "^6.2.0",
+    "jose": "^6.3.0",
+    "nodemailer": "^11.4.1",
+    "pg": "^8.23.0",
+    "stripe": "^23.4.0",
+    "zod": "^4.6.0"
+  },
+  "devDependencies": {
+    "@types/autocannon": "^7.12.7",
+    "@types/nodemailer": "^8.0.2",
+    "@types/pg": "^8.0.0",
+    "autocannon": "^9.0.0",
+    "esbuild": "^0.28.0",
+    "tsx": "^4.23.0"
+  }
+}

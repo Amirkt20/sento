@@ -1,0 +1,351 @@
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  addDays, currencyDigits, depositFor, DIETS, isAlcoholic, PHOTO_LIMIT, SentoError, SERVICE_KEYS, suggestAverage, toLocal, VENUE_FEATURES,
+  type Market, type MenuItem, type MenuSection, type Offer, type Photo, type RealWorld, type ServiceHours, type ServiceKey, type Venue, type VenueRole, type VenueSettings,
+} from '@sento/core';
+import { useAction, useApi, useInsights } from '../api/context.tsx';
+import { FloorEditor } from '../floor/FloorEditor.tsx';
+import { FloorPlan } from '../floor/FloorPlan.tsx';
+import { Receipt } from '../guest/Booking.tsx';
+import { toggled } from '../guest/Onboarding.tsx';
+import { useFormats, useText } from '../i18n/index.tsx';
+import { Icon } from '../ui/Icon.tsx';
+import { Button, Chip, Empty, Field, IconButton, Loading, Segmented, Stepper, Switch, useRun, useSay } from '../ui/kit.tsx';
+import { shrink } from '../ui/picture.ts';
+import { parseAmount } from './Tonight.tsx';
+
+interface TabProps {
+  venue: Venue;
+  market: Market;
+}
+const TOUCH = ['admin', 'venue', 'discover', 'floor', 'day'];
+const id = () => Math.random().toString(36).slice(2, 10);
+
+/** Typed as people type money; stored in cents. */
+function MoneyInput({ id: inputId, value, currency, onChange, label }: { id?: string; value: number; currency: string; onChange: (minor: number) => void; label?: string }) {
+  const show = (v: number) => (v / 10 ** currencyDigits(currency)).toString();
+  const [text, setText] = useState(show(value));
+  useEffect(() => setText((now) => (parseAmount(now, currency) === value ? now : show(value))), [value, currency]);
+  return <span className="money-input"><i aria-hidden="true">{(0).toLocaleString('en', { style: 'currency', currency, currencyDisplay: 'narrowSymbol', maximumFractionDigits: 0 }).replace('0', '')}</i>
+    <input id={inputId} aria-label={label} inputMode="decimal" value={text} onChange={(e) => {
+      setText(e.target.value);
+      onChange(parseAmount(e.target.value, currency) ?? 0);
+    }} /></span>;
+}
+
+const settingsOf = ({ about, averagePerGuest, minAge, features, diets, deposit, services }: Venue): VenueSettings => ({ about, averagePerGuest, minAge, features, diets, deposit, services });
+
+/** Picks a picture from the phone, makes it smaller there, and sends that. Where it was taken stays on the phone. */
+function PickPicture({ venueId, label, onPhotos, many }: { venueId: string; label: string; onPhotos: (p: Photo[]) => void; many?: boolean }) {
+  const api = useApi();
+  const [busy, run] = useRun();
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <input ref={input} type="file" accept="image/*" multiple={many} hidden aria-label={label} onChange={(e) => {
+        const files = [...(e.target.files ?? [])];
+        e.target.value = '';
+        void run(async () => {
+          const photos: Photo[] = [];
+          for (const file of files) photos.push(await api.uploadPhoto(venueId, await shrink(file)));
+          if (photos.length) onPhotos(photos);
+        });
+      }} />
+      <Button kind="soft" icon="camera" busy={busy} onClick={() => input.current?.click()}>{label}</Button>
+    </>
+  );
+}
+
+function PhotosSection({ venue }: { venue: Venue }) {
+  const t = useText();
+  const api = useApi();
+  const say = useSay();
+  const [busy, run] = useRun();
+  const save = useAction((a, photos: Photo[]) => a.savePhotos(venue.id, photos), TOUCH);
+  const keep = (photos: Photo[]) => run(async () => {
+    await save.mutateAsync(photos);
+    say(t('photo.saved'), 'good');
+  });
+  return (
+    <section><h3>{t('photo.title')}</h3><p className="hint">{t('photo.text')}</p>
+      {venue.photos.length ? (
+        <ul className="photo-edit" aria-busy={busy}>{venue.photos.map((p, i) => (
+          <li key={p.id}><img src={api.photoUrl(p)} width={p.width} height={p.height} alt={t('photo.alt', { n: i + 1, name: venue.name })} />
+            {i > 0 ? <IconButton icon="star" label={t('photo.first', { n: i + 1 })} disabled={busy} onClick={() => keep([p, ...venue.photos.filter((x) => x.id !== p.id)])} /> : null}
+            <IconButton icon="trash" label={t('photo.remove', { n: i + 1 })} disabled={busy} onClick={() => keep(venue.photos.filter((x) => x.id !== p.id))} /></li>
+        ))}</ul>
+      ) : null}
+      {venue.photos.length < PHOTO_LIMIT ? <div><PickPicture many venueId={venue.id} label={t('photo.add')} onPhotos={(p) => void keep([...venue.photos, ...p].slice(0, PHOTO_LIMIT))} /></div> : null}
+    </section>
+  );
+}
+
+export function PlanTab({ venue, market }: TabProps) {
+  const t = useText();
+  const say = useSay();
+  const [busy, run] = useRun();
+  const save = useAction((api, floors: Venue['floors']) => api.saveFloors(venue.id, floors), TOUCH);
+  return (
+    <FloorEditor key={venue.id} floors={venue.floors} market={market} idPrefix={venue.id} saving={busy}
+      onSave={(floors) => run(async () => {
+        await save.mutateAsync(floors);
+        say(t('editor.published'), 'good');
+      })} />
+  );
+}
+
+export function MenuTab({ venue, market }: TabProps) {
+  const t = useText();
+  const f = useFormats();
+  const say = useSay();
+  const [menu, setMenu] = useState<MenuSection[]>(venue.menu);
+  const [average, setAverage] = useState(venue.averagePerGuest);
+  const [busy, run] = useRun();
+  const save = useAction(async (api, _: void) => {
+    await api.saveMenu(venue.id, menu.map((s) => ({ ...s, items: s.items.filter((i) => i.name.trim()) })).filter((s) => s.title.trim() && s.items.length));
+    return api.saveSettings(venue.id, { ...settingsOf(venue), averagePerGuest: average });
+  }, TOUCH);
+  const suggested = useMemo(() => suggestAverage(menu, 10 ** currencyDigits(market.currency)), [menu, market.currency]);
+  const dirty = menu !== venue.menu || average !== venue.averagePerGuest;
+  const setSection = (sid: string, patch: Partial<MenuSection>) => setMenu(menu.map((s) => (s.id === sid ? { ...s, ...patch } : s)));
+  const setItem = (s: MenuSection, iid: string, patch: Partial<MenuItem>) => setSection(s.id, { items: s.items.map((i) => (i.id === iid ? { ...i, ...patch } : i)) });
+  const blank = (): MenuItem => ({ id: `${venue.id}_m${id()}`, name: '', price: 0, diets: [] });
+  return (
+    <div className="edit-page">
+      <section className="average">
+        <Field label={t('menu.average')} hint={suggested && suggested !== average ? undefined : t('menu.average_hint')}>{(fid) => <MoneyInput id={fid} value={average} currency={market.currency} onChange={setAverage} />}</Field>
+        {suggested && suggested !== average ? <Button kind="soft" onClick={() => setAverage(suggested)}>{t('menu.suggest', { price: f.money(suggested, market.currency) })}</Button> : null}
+      </section>
+      {menu.map((s) => (
+        <section key={s.id} className="menu-edit">
+          <div className="menu-edit-head"><input className="title-input" value={s.title} maxLength={40} dir="auto" aria-label={t('menu.section')} placeholder={t('menu.section')} onChange={(e) => setSection(s.id, { title: e.target.value })} />
+            <IconButton icon="trash" label={t('menu.remove_section')} onClick={() => setMenu(menu.filter((x) => x.id !== s.id))} /></div>
+          {s.items.map((i) => (
+            <details key={i.id} className="dish-edit">
+              <summary><input value={i.name} maxLength={80} dir="auto" aria-label={t('menu.dish')} placeholder={t('menu.dish')} onClick={(e) => e.preventDefault()} onKeyUp={(e) => e.key === ' ' && e.preventDefault()} onChange={(e) => setItem(s, i.id, { name: e.target.value })} />
+                <MoneyInput value={i.price} currency={market.currency} label={t('menu.price')} onChange={(price) => setItem(s, i.id, { price })} /><Icon name="down" size={17} /></summary>
+              <div className="chips">{DIETS.map((d) => <Chip key={d} on={i.diets.includes(d)} onClick={() => setItem(s, i.id, { diets: toggled(i.diets, d) })}>{t(`diet.${d}`)}</Chip>)}</div>
+              <div className="pair"><span>{t('menu.alcohol')}</span><Stepper label={t('menu.alcohol')} step={0.5} min={0} max={70} value={i.abv ?? 0} show={(n) => t('menu.abv', { n: f.number(n) })} onChange={(abv) => setItem(s, i.id, { abv })} /></div>
+              {isAlcoholic(i) ? <p className="hint">{t('menu.alcohol_hint')}</p> : null}
+              <Button kind="danger" icon="trash" onClick={() => setSection(s.id, { items: s.items.filter((x) => x.id !== i.id) })}>{t('menu.remove_dish')}</Button>
+            </details>
+          ))}
+          <Button kind="text" icon="plus" onClick={() => setSection(s.id, { items: [...s.items, blank()] })}>{t('menu.add_dish')}</Button>
+        </section>
+      ))}
+      <Button kind="soft" icon="plus" onClick={() => setMenu([...menu, { id: `${venue.id}_s${id()}`, title: '', items: [blank()] }])}>{t('menu.add_section')}</Button>
+      <div className="save-bar" data-on={dirty || undefined}><Button busy={busy} disabled={!dirty} onClick={() => run(async () => {
+        await save.mutateAsync();
+        say(t('menu.saved'), 'good');
+      })}>{t('menu.save')}</Button></div>
+    </div>
+  );
+}
+
+export function OffersTab({ venue, market }: TabProps) {
+  const t = useText();
+  const f = useFormats();
+  const api = useApi();
+  const say = useSay();
+  const today = toLocal(api.now(), market.timeZone).date;
+  const services = venue.services.filter((s) => s.enabled).map((s) => s.key);
+  const empty = (): Offer => ({ id: `${venue.id}_o${id()}`, kind: 'offer', title: '', body: '', from: today, to: today, services, photo: null });
+  const [draft, setDraft] = useState<Offer | null>(null);
+  const [busy, run] = useRun();
+  const save = useAction((a, o: Offer) => a.saveOffer(venue.id, o), TOUCH);
+  const remove = useAction((a, oid: string) => a.removeOffer(venue.id, oid), TOUCH);
+  const live = venue.offers.filter((o) => o.to >= today);
+  return (
+    <div className="edit-page">
+      {draft ? (
+        <form className="offer-form" onSubmit={(e) => {
+          e.preventDefault();
+          void run(async () => {
+            await save.mutateAsync(draft);
+            setDraft(null);
+            say(t('offer.live'), 'good');
+          });
+        }}>
+          <Segmented label={t('offer.kind')} value={draft.kind} onChange={(kind) => setDraft({ ...draft, kind })} options={[{ value: 'offer', label: t('offer.offer'), icon: 'gift' }, { value: 'event', label: t('offer.event'), icon: 'ticket' }]} />
+          <Field label={t('offer.title')}>{(fid) => <input id={fid} required maxLength={40} dir="auto" value={draft.title} placeholder={t('offer.title_hint')} onChange={(e) => setDraft({ ...draft, title: e.target.value })} />}</Field>
+          <Field label={t('offer.body')}>{(fid) => <textarea id={fid} required maxLength={160} rows={3} dir="auto" value={draft.body} placeholder={t('offer.body_hint')} onChange={(e) => setDraft({ ...draft, body: e.target.value })} />}</Field>
+          <div className="two-fields">
+            <Field label={t('offer.from')}>{(fid) => <input id={fid} type="date" required min={today} value={draft.from} onChange={(e) => setDraft({ ...draft, from: e.target.value, to: e.target.value > draft.to ? e.target.value : draft.to })} />}</Field>
+            <Field label={t('offer.to')}>{(fid) => <input id={fid} type="date" required min={draft.from} value={draft.to} onChange={(e) => setDraft({ ...draft, to: e.target.value })} />}</Field>
+          </div>
+          <div className="chips">{services.map((s) => <Chip key={s} on={draft.services.includes(s)} onClick={() => setDraft({ ...draft, services: toggled(draft.services, s) })}>{t(`service.${s}`)}</Chip>)}</div>
+          <div className="offer-photo">{draft.photo ? <><img src={api.photoUrl(draft.photo)} width={draft.photo.width} height={draft.photo.height} alt={t('offer.photo')} /><Button kind="text" icon="trash" onClick={() => setDraft({ ...draft, photo: null })}>{t('offer.photo_remove')}</Button></>
+            : <PickPicture venueId={venue.id} label={t('offer.photo_add')} onPhotos={([photo]) => setDraft((d) => d && { ...d, photo: photo ?? null })} />}</div>
+          <div className="two-buttons"><Button kind="line" onClick={() => setDraft(null)}>{t('kit.cancel')}</Button><Button type="submit" busy={busy} disabled={!draft.title.trim() || !draft.body.trim() || !draft.services.length}>{t('offer.publish')}</Button></div>
+        </form>
+      ) : <Button icon="plus" onClick={() => setDraft(empty())}>{t('offer.new')}</Button>}
+      {live.length === 0 && !draft ? <Empty title={t('offer.none')}>{t('offer.none_text')}</Empty> : null}
+      <ul className="offer-list">{live.map((o) => (
+        <li key={o.id} className="offer wide" data-kind={o.kind}>
+          <small><Icon name={o.kind === 'event' ? 'ticket' : 'gift'} size={15} />{f.parts(o.from === o.to ? f.day(o.from, today) : t('offer.range', { from: f.day(o.from, today), to: f.day(o.to, today) }), f.list(o.services.map((s) => t(`service.${s}`))))}</small>
+          {o.photo ? <img src={api.photoUrl(o.photo)} width={o.photo.width} height={o.photo.height} alt="" /> : null}<b dir="auto">{o.title}</b><span dir="auto">{o.body}</span>
+          <div className="offer-tools"><IconButton icon="edit" label={t('offer.edit')} onClick={() => setDraft(o)} /><IconButton icon="trash" label={t('offer.remove')} onClick={() => remove.mutate(o.id)} /></div>
+        </li>
+      ))}</ul>
+    </div>
+  );
+}
+
+const ROLES: VenueRole[] = ['host', 'manager', 'owner'];
+
+/** Money and people, for owners on a real server. */
+function OwnerSections({ venue, real }: { venue: Venue; real: RealWorld }) {
+  const t = useText();
+  const f = useFormats();
+  const say = useSay();
+  const [busy, run] = useRun();
+  const [email, setEmail] = useState('');
+  const [role, setRole] = useState<VenueRole>('host');
+  const client = useQueryClient();
+  const members = useQuery({ queryKey: ['members', venue.id], queryFn: () => real.members(venue.id) });
+  const balance = useQuery({ queryKey: ['balance', venue.id], queryFn: () => real.balance(venue.id) });
+  const add = (e: FormEvent) => {
+    e.preventDefault();
+    void run(async () => {
+      try {
+        client.setQueryData(['members', venue.id], await real.addMember(venue.id, email.trim(), role));
+      } catch (error) {
+        if (!(error instanceof SentoError && error.code === 'not_found')) throw error;
+        return say(t('team.unknown'), 'bad');
+      }
+      setEmail('');
+      say(t('team.added'), 'good');
+    });
+  };
+  const b = balance.data;
+  return (
+    <>
+      <section><h3>{t('pay.title')}</h3><p className="hint">{t('pay.text')}</p>
+        {b ? <dl className="figures"><div><dt>{t('pay.earned')}</dt><dd>{f.money(b.earned, b.currency)}</dd></div><div><dt>{t('pay.out')}</dt><dd>{f.money(b.paidOut, b.currency)}</dd></div><div><dt>{t('pay.waiting')}</dt><dd>{f.money(b.earned - b.paidOut, b.currency)}</dd></div></dl> : null}
+        <Button kind="line" icon="wallet" busy={busy} onClick={() => run(async () => location.assign((await real.payoutLink(venue.id)).url))}>{t('pay.link')}</Button>
+      </section>
+      <section><h3>{t('team.title')}</h3><p className="hint">{t('team.text')}</p>
+        <ul className="team">{members.data?.map((m) => (
+          <li key={m.userId}><span><b>{m.name}</b><small>{m.email}</small></span><em>{t(`team.${m.role}`)}</em>
+            <IconButton icon="trash" label={t('team.remove', { name: m.name })} onClick={() => run(async () => client.setQueryData(['members', venue.id], await real.removeMember(venue.id, m.userId)))} /></li>
+        ))}</ul>
+        <form className="team-add" onSubmit={add}>
+          <Field label={t('team.email')}>{(fid) => <input id={fid} type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />}</Field>
+          <Field label={t('team.role')}>{(fid) => <select id={fid} value={role} onChange={(e) => setRole(e.target.value as VenueRole)}>{ROLES.map((r) => <option key={r} value={r}>{t(`team.${r}`)}</option>)}</select>}</Field>
+          <Button kind="soft" type="submit" busy={busy}>{t('team.add')}</Button>
+        </form>
+      </section>
+    </>
+  );
+}
+
+export function SettingsTab({ venue, market }: TabProps) {
+  const { real } = useApi();
+  const t = useText();
+  const f = useFormats();
+  const say = useSay();
+  const start: VenueSettings = useMemo(() => settingsOf(venue), [venue]);
+  const [s, setS] = useState(start);
+  const [busy, run] = useRun();
+  const save = useAction((a, v: VenueSettings) => a.saveSettings(venue.id, v), TOUCH);
+  useEffect(() => setS(start), [start]);
+  const set = (patch: Partial<VenueSettings>) => setS({ ...s, ...patch });
+  const setDeposit = (patch: Partial<VenueSettings['deposit']>) => set({ deposit: { ...s.deposit, ...patch } });
+  const setService = (key: ServiceKey, patch: Partial<ServiceHours>) => set({ services: s.services.map((x) => (x.key === key ? { ...x, ...patch } : x)) });
+  const main = s.services.find((x) => x.enabled && x.key === 'dinner')?.key ?? s.services.find((x) => x.enabled)?.key ?? 'dinner';
+  const sample = depositFor(s.deposit, { party: 2, service: main });
+  const missing = SERVICE_KEYS.filter((k) => !s.services.some((x) => x.key === k));
+  return (
+    <div className="edit-page settings">
+      <section><h3>{t('set.deposit')}</h3><p className="hint">{t('set.deposit_text')}</p>
+        <Segmented label={t('set.mode')} value={s.deposit.mode} onChange={(mode) => setDeposit({ mode })} options={[{ value: 'per_guest', label: t('set.per_guest') }, { value: 'per_table', label: t('set.per_table') }, { value: 'none', label: t('set.none') }]} />
+        {s.deposit.mode === 'none' ? null : (
+          <>
+            <div className="two-fields">
+              <Field label={t('set.amount')}>{(fid) => <MoneyInput id={fid} value={s.deposit.amount} currency={market.currency} onChange={(amount) => setDeposit({ amount })} />}</Field>
+              {s.services.some((x) => x.key === 'lunch' && x.enabled) ? <Field label={t('set.amount_lunch')}>{(fid) => <MoneyInput id={fid} value={s.deposit.byService?.lunch ?? s.deposit.amount} currency={market.currency} onChange={(lunch) => setDeposit({ byService: { ...s.deposit.byService, lunch } })} />}</Field> : null}
+            </div>
+            <p className="strong">{t('set.preview')}</p>
+            <Receipt bill={Math.max(sample, s.averagePerGuest * 2)} deposit={sample} currency={market.currency} example />
+          </>
+        )}
+      </section>
+      <section><h3>{t('set.rules')}</h3>
+        <div className="pair"><span>{t('set.grace')}</span><Stepper label={t('set.grace')} step={5} min={5} max={60} value={s.deposit.graceMinutes} show={(n) => t('minutes', { n })} onChange={(graceMinutes) => setDeposit({ graceMinutes })} /></div>
+        <div className="pair"><span>{t('set.cancel')}</span><Stepper label={t('set.cancel')} step={s.deposit.freeCancelHours >= 24 ? 12 : 2} min={0} max={96} value={s.deposit.freeCancelHours} show={(n) => t('set.hours_before', { n })} onChange={(freeCancelHours) => setDeposit({ freeCancelHours })} /></div>
+        <Switch on={s.deposit.refundIfRebooked} onChange={(refundIfRebooked) => setDeposit({ refundIfRebooked })} label={t('set.rebook')} hint={t('set.rebook_hint')} />
+        <div className="pair"><span>{t('set.age')}</span><Stepper label={t('set.age')} min={0} max={30} value={s.minAge} show={(n) => (n === 0 ? t('set.any_age') : t('set.from_age', { n }))} onChange={(minAge) => set({ minAge })} /></div>
+      </section>
+      <section><h3>{t('set.hours')}</h3>
+        {s.services.map((x) => (
+          <div key={x.key} className="service-edit">
+            <Switch on={x.enabled} onChange={(enabled) => setService(x.key, { enabled })} label={t(`service.${x.key}`)} />
+            {x.enabled ? (
+              <>
+                <div className="three-fields">
+                  <Field label={t('set.opens')}>{(fid) => <input id={fid} type="time" step={1800} value={x.opens} onChange={(e) => e.target.value && setService(x.key, { opens: e.target.value })} />}</Field>
+                  <Field label={t('set.last')}>{(fid) => <input id={fid} type="time" step={1800} value={x.lastSeating} onChange={(e) => e.target.value && setService(x.key, { lastSeating: e.target.value })} />}</Field>
+                  <Field label={t('set.closes')}>{(fid) => <input id={fid} type="time" step={1800} value={x.closes} onChange={(e) => e.target.value && setService(x.key, { closes: e.target.value })} />}</Field>
+                </div>
+                <Segmented label={t('set.turn')} value={String(x.turnMinutes)} onChange={(v) => setService(x.key, { turnMinutes: Number(v) })} options={[...new Set([60, 90, 120, 150, x.turnMinutes, 0])].filter((n) => n > 0).sort((a, b) => a - b).concat(0).map((n) => ({ value: String(n), label: n === 0 ? t('set.whole') : t('minutes', { n }) }))} />
+              </>
+            ) : null}
+          </div>
+        ))}
+        {missing.length ? <div className="chips">{missing.map((k) => <Chip key={k} icon="plus" onClick={() => set({ services: [...s.services, { key: k, enabled: true, opens: k === 'late' ? '21:00' : k === 'breakfast' ? '08:00' : k === 'lunch' ? '12:00' : '17:30', closes: k === 'late' ? '01:00' : k === 'breakfast' ? '11:30' : k === 'lunch' ? '15:30' : '23:00', lastSeating: k === 'late' ? '23:30' : k === 'breakfast' ? '10:30' : k === 'lunch' ? '14:00' : '21:30', turnMinutes: 90, days: [0, 1, 2, 3, 4, 5, 6] }] })}>{t(`service.${k}`)}</Chip>)}</div> : null}
+      </section>
+      <section><Field label={t('set.about')}>{(fid) => <textarea id={fid} rows={3} maxLength={300} dir="auto" value={s.about} onChange={(e) => set({ about: e.target.value })} />}</Field>
+        <h3>{t('set.features')}</h3><div className="chips">{VENUE_FEATURES.map((x) => <Chip key={x} on={s.features.includes(x)} onClick={() => set({ features: toggled(s.features, x) })}>{t(`feature.${x}`)}</Chip>)}</div>
+        <h3>{t('set.diets')}</h3><div className="chips">{DIETS.map((x) => <Chip key={x} on={s.diets.includes(x)} onClick={() => set({ diets: toggled(s.diets, x) })}>{t(`diet.${x}`)}</Chip>)}</div></section>
+      <PhotosSection venue={venue} />
+      {real ? <OwnerSections venue={venue} real={real} /> : null}
+      <div className="save-bar" data-on={s !== start || undefined}><Button busy={busy} disabled={s === start} onClick={() => run(async () => {
+        await save.mutateAsync(s);
+        say(t('set.saved', { price: f.money(sample, market.currency) }), 'good');
+      })}>{t('set.save')}</Button></div>
+    </div>
+  );
+}
+
+export function InsightsTab({ venue, market }: TabProps) {
+  const t = useText();
+  const f = useFormats();
+  const { mode } = useApi();
+  const q = useInsights(venue.id);
+  if (q.isPending) return <Loading />;
+  const d = q.data;
+  if (!d || d.kept + d.missed === 0) return <Empty title={t('insights.none')}>{t('insights.none_text')}</Empty>;
+  const most = Math.max(1, ...Object.values(d.byTable));
+  const top = Math.max(1, ...d.covers.map((c) => c.guests));
+  const best = d.covers.reduce((a, b) => (b.guests > a.guests ? b : a));
+  const label = (tid: string) => venue.floors.flatMap((x) => x.tables).find((x) => x.id === tid)?.label;
+  // A table that has left the plan since still has its history, but no number to call it by.
+  const favourite = Object.entries(d.byTable).filter(([tid]) => label(tid)).sort((a, b) => b[1] - a[1])[0];
+  const floor = venue.floors[0]!;
+  const width = 560;
+  const height = 150;
+  const step = width / d.covers.length;
+  return (
+    <div className="edit-page insights">
+      <p className="fine">{t(mode === 'demo' ? 'insights.range_sample' : 'insights.range')}</p>
+      <dl className="figures">
+        <div><dd>{f.number(Math.round((d.kept / (d.kept + d.missed)) * 100))}%</dd><dt>{t('insights.kept')}</dt></div>
+        <div><dd>{f.money(d.depositsCredited, market.currency)}</dd><dt>{t('insights.credited')}</dt></div>
+        <div><dd>{f.money(d.depositsKept, market.currency)}</dd><dt>{t('insights.lost')}</dt></div>
+      </dl>
+      <section><h3>{t('insights.covers')}</h3><p className="hint">{t('insights.best', { day: f.day(best.date, addDays(best.date, 5)), n: best.guests })}</p>
+        <svg className="bars" viewBox={`0 0 ${width} ${height + 24}`} role="img" aria-label={t('insights.covers_label', { n: d.covers.reduce((a, c) => a + c.guests, 0) })}>
+          <path d={`M0 ${height}H${width}`} className="axis" />
+          {d.covers.map((c, i) => {
+            const h = (c.guests / top) * (height - 22);
+            return <g key={c.date}><title>{`${f.day(c.date, addDays(c.date, 5))}: ${f.number(c.guests)}`}</title><rect x={i * step} y={0} width={step} height={height} fill="transparent" /><rect x={i * step + 1.5} y={height - h} width={step - 3} height={h} rx="3" className={c.date === best.date ? 'bar best' : 'bar'} />
+              {i % 7 === 0 ? <text x={i * step + 1.5} y={height + 17}>{f.day(c.date, addDays(c.date, 5))}</text> : null}</g>;
+          })}
+          <text x={d.covers.indexOf(best) * step + step / 2} y={height - (best.guests / top) * (height - 22) - 6} textAnchor="middle" className="peak">{f.number(best.guests)}</text>
+        </svg></section>
+      <section><h3>{t('insights.tables')}</h3>{favourite ? <p className="hint">{t('insights.favourite', { table: label(favourite[0]) ?? '', n: favourite[1] })}</p> : null}
+        <div className="plan-box"><FloorPlan floor={floor} title={t('insights.tables')} look={() => 'plain'} heat={(x) => (d.byTable[x.id] ?? 0) / most} badge={(x) => (d.byTable[x.id] ? f.number(d.byTable[x.id]!) : null)} describe={(x) => t('insights.table_label', { label: x.label, n: d.byTable[x.id] ?? 0 })} /></div></section>
+    </div>
+  );
+}

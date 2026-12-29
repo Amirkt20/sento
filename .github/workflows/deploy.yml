@@ -1,0 +1,74 @@
+name: Deploy
+# Started by hand, on a commit that CI has passed. See "The first deploy" in docs/OPERATIONS.md.
+on:
+  workflow_dispatch:
+
+concurrency: production
+
+permissions:
+  contents: read
+  id-token: write # to become the AWS role below, without any stored AWS keys
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    environment: production
+    env:
+      AWS_REGION: eu-central-1
+      TF_VAR_image_tag: ${{ github.sha }}
+      TF_VAR_domain: ${{ vars.DOMAIN }}
+      TF_VAR_alarm_email: ${{ vars.ALARM_EMAIL }}
+      TF_VAR_second_region: ${{ vars.SECOND_REGION || 'false' }}
+      TF_VAR_operator_email: ${{ vars.OPERATOR_EMAIL }}
+      TF_VAR_operator_password: ${{ secrets.OPERATOR_PASSWORD }}
+      TF_VAR_google_client_id: ${{ vars.GOOGLE_CLIENT_ID }}
+      TF_VAR_stripe_publishable_key: ${{ vars.STRIPE_PUBLISHABLE_KEY }}
+      TF_VAR_stripe_secret_key: ${{ secrets.STRIPE_SECRET_KEY }}
+      TF_VAR_stripe_webhook_secret: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
+      TF_VAR_smtp_url: ${{ secrets.SMTP_URL }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - uses: opentofu/setup-opentofu@v2
+        with: { tofu_wrapper: false }
+      - uses: aws-actions/configure-aws-credentials@v6
+        with: { role-to-assume: "${{ vars.AWS_ROLE }}", aws-region: eu-central-1 }
+
+      - name: Build and push the server
+        run: |
+          curl --fail --silent --show-error -o infra/certs/rds.pem https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem
+          repository="$(aws ecr describe-repositories --repository-names sento-server --query 'repositories[0].repositoryUri' --output text)"
+          aws ecr get-login-password | docker login --username AWS --password-stdin "${repository%%/*}"
+          if ! aws ecr describe-images --repository-name sento-server --image-ids "imageTag=$GITHUB_SHA" > /dev/null 2>&1; then
+            docker build -t "$repository:$GITHUB_SHA" .
+            docker push "$repository:$GITHUB_SHA"
+          fi
+          if [ "$TF_VAR_second_region" != true ]; then exit 0; fi
+          # AWS copies the image to the other region by itself. Servers there must not start looking for it too early.
+          for attempt in $(seq 60); do
+            if aws ecr describe-images --region us-east-1 --repository-name sento-server --image-ids "imageTag=$GITHUB_SHA" > /dev/null 2>&1; then exit 0; fi
+            sleep 10
+          done
+          echo "The image did not arrive in us-east-1 within ten minutes. See the replication rule of the repository." >&2
+          exit 1
+
+      # Each new server first runs the migrations, then takes requests. A build that does not come up is taken back.
+      - name: Roll out
+        working-directory: infra/terraform
+        run: |
+          tofu init -input=false
+          tofu apply -input=false -auto-approve
+
+      - name: Build and upload the web app
+        run: |
+          npm ci
+          npm run build -w @sento/web
+          bucket="$(tofu -chdir=infra/terraform output -raw web_bucket)"
+          # CloudFront makes small copies itself.
+          find apps/web/dist \( -name '*.br' -o -name '*.gz' \) -delete
+          # New files first, the page that names them last. Old files stay for people who still have the old page open.
+          aws s3 sync apps/web/dist/assets "s3://$bucket/assets" --cache-control "public, max-age=31536000, immutable"
+          aws s3 sync apps/web/dist/map "s3://$bucket/map" --cache-control "public, max-age=86400"
+          aws s3 sync apps/web/dist "s3://$bucket" --exclude "assets/*" --exclude "map/*" --cache-control "no-cache"
+          aws cloudfront create-invalidation --distribution-id "$(tofu -chdir=infra/terraform output -raw distribution_id)" --paths /index.html "/map/*"

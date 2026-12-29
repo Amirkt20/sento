@@ -1,0 +1,363 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { GuestReservation, Notice, Reservation, VenueDay } from '@sento/core';
+import { evening, FRIDAY, makeOwner, makeWorld, tableFor, type Person, type World } from './world.ts';
+
+let w: World;
+beforeAll(async () => {
+  w = await makeWorld();
+});
+afterAll(() => w.close());
+
+const wipe = async () => {
+  for (const pool of w.s.dbs.regions.values()) {
+    await pool.query('TRUNCATE reservations, payments, ledger, waitlist, notices, outbox, jobs, idempotency, reviews');
+  }
+  w.payments.refunds.length = 0;
+  w.payments.transfers.length = 0;
+  w.mails.length = 0;
+  w.errors.length = 0;
+  w.clock.to(evening('14:00'));
+};
+beforeEach(wipe);
+
+const notices = async (p: Person) => (await p.call<Notice[]>('GET', '/notices')).body.map((n) => n.kind);
+
+describe('two guests, one table', () => {
+  it('gives a table to exactly one of sixty people who ask at the same moment', async () => {
+    const people = await Promise.all(Array.from({ length: 60 }, () => w.join()));
+    const answers = await Promise.all(people.map((p) => w.hold(p)));
+    expect(answers.filter((a) => a.status === 200)).toHaveLength(1);
+    const losers = answers.filter((a) => a.status !== 200);
+    expect(new Set(losers.map((a) => `${a.status} ${a.body.error.code}`))).toEqual(new Set(['409 table_taken']));
+    const { rows } = await w.s.dbs.region('eu').query(`SELECT count(*) AS n FROM reservations WHERE status = 'held'`);
+    expect(rows[0].n).toBe(1);
+  });
+
+  it('never leaves two overlapping bookings when forty people scramble over one room', async () => {
+    const venue = w.venue('eu_rookrund');
+    const people = await Promise.all(Array.from({ length: 40 }, () => w.join()));
+    const times = ['17:30', '18:00', '18:30', '19:00', '19:30', '20:00', '20:30', '21:00', '21:30'];
+    await Promise.all(people.map(async (p, i) => {
+      for (let round = 0; round < 6; round++) {
+        const held = await w.hold(p, { tableId: tableFor(venue, 2, (i + round) % 3), startsAt: evening(times[(i * 7 + round * 3) % times.length]!) });
+        if (held.status === 200 && round % 2) await p.call('POST', `/reservations/${held.body.id}/pay`, {});
+        else if (held.status === 200) await p.call('POST', `/reservations/${held.body.id}/cancel`);
+      }
+    }));
+    const { rows } = await w.s.dbs.region('eu').query(
+      `SELECT count(*) AS n FROM reservations a JOIN reservations b ON a.table_id = b.table_id AND a.id < b.id AND a.during && b.during
+        WHERE a.status IN ('held', 'confirmed', 'seated') AND b.status IN ('held', 'confirmed', 'seated')`);
+    expect(rows[0].n).toBe(0);
+    const confirmed = await w.s.dbs.region('eu').query(`SELECT count(*) AS n FROM reservations WHERE status = 'confirmed'`);
+    expect(confirmed.rows[0].n).toBeGreaterThan(3);
+  });
+
+  it('is refused by the database itself, whatever the code does', async () => {
+    const r = await w.book(await w.join());
+    await expect(w.s.dbs.region('eu').query(
+      `INSERT INTO reservations (id, code, venue_id, table_id, table_label, party, service, business_date, starts_at, during, source, status, currency)
+       SELECT id || 'x', 'ZZZZZ', venue_id, table_id, table_label, party, service, business_date, starts_at, during, source, status, currency FROM reservations WHERE id = $1`, [r.id],
+    )).rejects.toMatchObject({ constraint: 'one_party_per_table' });
+  });
+
+  it('lets the next party in the moment the first one is due to leave', async () => {
+    await w.book(await w.join(), { startsAt: evening('17:30') });
+    expect((await w.hold(await w.join(), { startsAt: evening('19:00') })).status).toBe(409);
+    expect((await w.hold(await w.join(), { startsAt: evening('19:30') })).status).toBe(200);
+  });
+});
+
+describe('a hold', () => {
+  it('ends after seven minutes, and the table is free without waiting for the worker', async () => {
+    const [first, second] = [await w.join(), await w.join()];
+    const held = await w.hold(first);
+    expect(held.body.status).toBe('held');
+    w.clock.now += 6.9 * 60_000;
+    expect((await w.hold(second)).status).toBe(409);
+    w.clock.now += 0.2 * 60_000;
+    expect((await w.hold(second)).status).toBe(200);
+    const pay = await first.call('POST', `/reservations/${held.body.id}/pay`, {});
+    expect([pay.status, pay.body.error.code]).toEqual([410, 'hold_expired']);
+  });
+
+  it('is one at a time per guest: choosing another table lets the first one go', async () => {
+    const [guest, other] = [await w.join(), await w.join()];
+    const venue = w.venue('eu_rookrund');
+    await w.hold(guest, { tableId: tableFor(venue, 2, 0) });
+    await w.hold(guest, { tableId: tableFor(venue, 2, 1) });
+    expect((await w.hold(other, { tableId: tableFor(venue, 2, 0) })).status).toBe(200);
+  });
+
+  it('cannot be stretched for ever by pressing Pay', async () => {
+    const guest = await w.join();
+    const held = await w.hold(guest);
+    for (let i = 0; i < 20; i++) {
+      w.clock.now += 60_000;
+      await guest.call('POST', `/reservations/${held.body.id}/pay`, { paymentMethod: 'declined' });
+    }
+    expect((await w.hold(await w.join())).status).toBe(200);
+  });
+
+  it('answers a repeated request with the first answer', async () => {
+    const guest = await w.join();
+    const body = { venueId: 'eu_rookrund', tableId: tableFor(w.venue('eu_rookrund'), 2), startsAt: evening('19:00'), party: 2 };
+    const send = () => guest.call<GuestReservation>('POST', '/reservations', body, { 'idempotency-key': 'k-1' });
+    const [a, b, c] = await Promise.all([send(), send(), send()]);
+    expect([a.status, b.status, c.status]).toEqual([200, 200, 200]);
+    expect(new Set([a, b, c].map((x) => x.body.id)).size).toBe(1);
+    expect((await send()).body.id).toBe(a.body.id);
+  });
+
+  it('refuses times, tables and parties that make no sense', async () => {
+    const guest = await w.join();
+    const code = async (input: Parameters<World['hold']>[1]) => (await w.hold(guest, input)).body.error.code;
+    expect(await code({ startsAt: evening('19:10') })).toBe('invalid');
+    expect(await code({ startsAt: evening('16:00') })).toBe('invalid');
+    expect(await code({ startsAt: evening('19:00', '2027-01-07') })).toBe('not_allowed_now');
+    expect(await code({ tableId: 'eu_rookrund_nope' })).toBe('not_found');
+    expect(await code({ tableId: tableFor(w.venue('eu_rookrund'), 2), party: 9 })).toBe('invalid');
+    expect(await code({ venueId: 'eu_nothere' })).toBe('not_found');
+    expect((await w.hold(guest, { party: 0 })).status).toBe(400);
+  });
+});
+
+describe('age', () => {
+  it('keeps people under the limit out of bars, wherever they try', async () => {
+    const at = { venueId: 'eu_avondrood', startsAt: evening('20:00') };
+    const [adult, teen, unknown] = [await w.join('Ada', '1999-01-01'), await w.join('Tim', '2010-01-01'), await w.join('Una', null)];
+    expect((await w.hold(teen, at)).body.error.code).toBe('age_restricted');
+    expect((await w.hold(unknown, at)).body.error.code).toBe('age_restricted');
+    expect((await teen.call('POST', '/waitlist', { venueId: 'eu_avondrood', date: FRIDAY, service: 'late', party: 2 })).body.error.code).toBe('age_restricted');
+    expect((await w.hold(adult, at)).status).toBe(200);
+  });
+
+  it('uses the law of the country: twenty is old enough in Amsterdam and too young in New York', async () => {
+    const twenty = await w.join('Tess', '2006-06-06');
+    expect((await w.hold(twenty, { venueId: 'eu_avondrood', startsAt: evening('20:00') })).status).toBe(200);
+    expect((await w.hold(twenty, { venueId: 'us_copperrye', startsAt: '2027-01-09T01:00:00Z' })).body.error).toMatchObject({ code: 'age_restricted', data: { age: 21 } });
+  });
+});
+
+describe('the deposit', () => {
+  it('is paid, comes off the bill, and reaches the venue', async () => {
+    const [guest, owner] = [await w.join('Noor'), await makeOwner(w)];
+    const r = await w.book(guest);
+    expect(r).toMatchObject({ status: 'confirmed', depositAmount: 3000, depositStatus: 'paid' });
+    expect(await w.accounts()).toEqual({ processor: 3000, deposits: -3000 });
+
+    w.clock.to(evening('19:05'));
+    const seated = await owner.call<Reservation>('POST', '/partner/venues/eu_rookrund/check-in', { code: r.code.toLowerCase() });
+    expect(seated.body).toMatchObject({ id: r.id, status: 'seated' });
+    w.clock.to(evening('20:20'));
+    const closed = await owner.call<Reservation>('POST', `/partner/venues/eu_rookrund/reservations/${r.id}/bill`, { total: 8450 });
+    expect(closed.body).toMatchObject({ status: 'completed', billTotal: 8450, depositStatus: 'credited', endsAt: evening('20:20') });
+    expect(await w.accounts()).toEqual({ processor: 3000, deposits: 0, 'venue:eu_rookrund': -3000 });
+    // The table is free again at once, forty minutes early.
+    expect((await w.hold(await w.join(), { startsAt: evening('20:30') })).status).toBe(200);
+  });
+
+  it('gives back what is left when the bill was smaller', async () => {
+    const [guest, owner] = [await w.join(), await makeOwner(w)];
+    const r = await w.book(guest);
+    w.clock.to(evening('19:00'));
+    await owner.call('POST', '/partner/venues/eu_rookrund/check-in', { code: r.id });
+    await owner.call('POST', `/partner/venues/eu_rookrund/reservations/${r.id}/bill`, { total: 1800 });
+    await w.tick();
+    expect(w.payments.refunds).toMatchObject([{ amount: 1200 }]);
+    expect(await w.accounts()).toEqual({ processor: 1800, deposits: 0, 'venue:eu_rookrund': -1800 });
+  });
+
+  it('comes back in full when the guest cancels in time', async () => {
+    w.clock.to(evening('14:00', '2027-01-06'));
+    const guest = await w.join();
+    const r = await w.book(guest);
+    const done = await guest.call<GuestReservation>('POST', `/reservations/${r.id}/cancel`);
+    expect(done.body).toMatchObject({ status: 'cancelled', depositStatus: 'refunded' });
+    await w.tick();
+    expect(w.payments.refunds).toHaveLength(1);
+    expect(await w.accounts()).toEqual({ processor: 0, deposits: 0 });
+    expect((await w.hold(await w.join())).status).toBe(200);
+  });
+
+  it('waits after a late cancellation, and comes back if somebody else takes the table', async () => {
+    const [guest, next] = [await w.join(), await w.join()];
+    const r = await w.book(guest);
+    const passed = await guest.call<GuestReservation>('POST', `/reservations/${r.id}/cancel`);
+    expect(passed.body).toMatchObject({ status: 'passed_on', depositStatus: 'paid' });
+    await w.tick();
+    expect(w.payments.refunds).toHaveLength(0);
+
+    await w.book(next, { startsAt: evening('19:30') });
+    await w.tick();
+    expect((await w.read(r.id)).deposit_status).toBe('refunded');
+    expect(w.payments.refunds).toMatchObject([{ ref: `fake_${r.id}`, amount: 3000 }]);
+    expect(await notices(guest)).toContain('deposit_returned');
+    expect(await w.accounts()).toEqual({ processor: 3000, deposits: -3000 });
+  });
+
+  it('stays with the venue when nobody takes the table that was passed on', async () => {
+    const guest = await w.join();
+    const r = await w.book(guest);
+    await guest.call('POST', `/reservations/${r.id}/cancel`);
+    w.clock.to(evening('19:01'));
+    await w.tick();
+    await w.tick();
+    expect((await w.read(r.id)).deposit_status).toBe('kept');
+    expect(await w.accounts()).toEqual({ processor: 3000, deposits: 0, 'venue:eu_rookrund': -3000 });
+    expect(await notices(guest)).toEqual(['deposit_kept', 'confirmed']);
+  });
+
+  it('is kept after a no-show, but not one minute before the grace period is over', async () => {
+    const [guest, owner] = [await w.join(), await makeOwner(w)];
+    const r = await w.book(guest);
+    const miss = () => owner.call<Reservation & { error: { code: string } }>('POST', `/partner/venues/eu_rookrund/reservations/${r.id}/no-show`);
+    w.clock.to(evening('19:14'));
+    expect((await miss()).body.error.code).toBe('not_allowed_now');
+    // The guest says they are running late, which buys them one more quarter of an hour.
+    expect((await guest.call<GuestReservation>('POST', `/reservations/${r.id}/late`)).body.lateMinutes).toBe(15);
+    w.clock.to(evening('19:20'));
+    expect((await miss()).body.error.code).toBe('not_allowed_now');
+    w.clock.to(evening('19:31'));
+    expect((await miss()).body).toMatchObject({ status: 'no_show', depositStatus: 'kept' });
+    expect(await w.accounts()).toEqual({ processor: 3000, deposits: 0, 'venue:eu_rookrund': -3000 });
+  });
+
+  it('cannot be kept from a guest who said they are at the door', async () => {
+    const [guest, owner] = [await w.join(), await makeOwner(w)];
+    const r = await w.book(guest);
+    w.clock.to(evening('19:10'));
+    await guest.call('POST', `/reservations/${r.id}/arrived`);
+    w.clock.to(evening('19:40'));
+    const answer = await owner.call('POST', `/partner/venues/eu_rookrund/reservations/${r.id}/no-show`);
+    expect(answer.body.error.code).toBe('not_allowed_now');
+    // Nobody closed the bill either. Hours later the booking closes itself, as a visit.
+    w.clock.to(evening('23:59'));
+    await w.tick();
+    expect(await w.read(r.id)).toMatchObject({ status: 'completed', deposit_status: 'credited' });
+  });
+});
+
+describe('the waiting list', () => {
+  it('holds a freed table for the first guest it fits, and tells them', async () => {
+    const [guest, tooMany, first, second] = [await w.join(), await w.join(), await w.join('First'), await w.join('Second')];
+    const r = await w.book(guest);
+    const wait = (p: Person, party: number) => p.call('POST', '/waitlist', { venueId: 'eu_rookrund', date: FRIDAY, service: 'dinner', party });
+    expect((await wait(tooMany, 12)).status).toBe(204);
+    await wait(first, 2);
+    await wait(second, 2);
+    await guest.call('POST', `/reservations/${r.id}/cancel`);
+
+    const [offered] = (await first.call<GuestReservation[]>('GET', '/reservations')).body;
+    expect(offered).toMatchObject({ status: 'held', tableId: r.tableId, startsAt: r.startsAt });
+    expect(await notices(first)).toEqual(['table_opened']);
+    expect(await notices(second)).toEqual([]);
+    expect((await w.hold(await w.join())).status).toBe(409);
+
+    // They let it lapse, so it goes to the next in line.
+    w.clock.now += 11 * 60_000;
+    await w.tick();
+    expect(await notices(second)).toEqual(['table_opened']);
+    const [mine] = (await second.call<GuestReservation[]>('GET', '/reservations')).body;
+    await second.call('POST', `/reservations/${mine!.id}/pay`, {});
+    await w.tick();
+    expect(w.payments.refunds).toMatchObject([{ ref: `fake_${r.id}` }]);
+  });
+
+  it('does not snatch a table from a guest who only changes their mind about the time', async () => {
+    const [guest, waiting] = [await w.join(), await w.join()];
+    await w.hold(guest, { startsAt: evening('19:00') });
+    await waiting.call('POST', '/waitlist', { venueId: 'eu_rookrund', date: FRIDAY, service: 'dinner', party: 2 });
+    expect((await w.hold(guest, { startsAt: evening('19:30') })).body.status).toBe('held');
+    expect(await notices(waiting)).toEqual([]);
+    // Two hours later the same table is a different matter: now their first choice really is free.
+    expect((await w.hold(guest, { startsAt: evening('21:30') })).body.status).toBe('held');
+    expect(await notices(waiting)).toEqual(['table_opened']);
+  });
+});
+
+describe('the evening, from the other side of the bar', () => {
+  it('takes a table out of the app and puts it back', async () => {
+    const owner = await makeOwner(w);
+    const tableId = tableFor(w.venue('eu_rookrund'), 2);
+    const taken = await owner.call<Reservation>('POST', `/partner/venues/eu_rookrund/tables/${tableId}/take`, { date: FRIDAY, service: 'dinner', source: 'phone' });
+    expect(taken.body).toMatchObject({ status: 'confirmed', source: 'phone', guestId: null });
+    expect((await w.hold(await w.join())).body.error.code).toBe('table_taken');
+    expect((await owner.call('DELETE', `/partner/venues/eu_rookrund/reservations/${taken.body.id}`)).status).toBe(204);
+    expect((await w.hold(await w.join())).status).toBe(200);
+  });
+
+  it('cannot take or free a table that a guest has paid for', async () => {
+    const owner = await makeOwner(w);
+    const r = await w.book(await w.join());
+    const take = await owner.call('POST', `/partner/venues/eu_rookrund/tables/${r.tableId}/take`, { date: FRIDAY, service: 'dinner', source: 'block' });
+    expect(take.body.error.code).toBe('table_taken');
+    expect((await owner.call('DELETE', `/partner/venues/eu_rookrund/reservations/${r.id}`)).body.error.code).toBe('forbidden');
+  });
+
+  it('seats a walk-in for one turn, so the late tables stay open', async () => {
+    const owner = await makeOwner(w);
+    w.clock.to(evening('18:00'));
+    const tableId = tableFor(w.venue('eu_rookrund'), 2);
+    const walkIn = await owner.call<Reservation>('POST', `/partner/venues/eu_rookrund/tables/${tableId}/take`, { date: FRIDAY, service: 'dinner', source: 'walk_in' });
+    expect(walkIn.body).toMatchObject({ status: 'seated', endsAt: evening('20:00') });
+    expect((await w.hold(await w.join(), { startsAt: evening('19:30') })).status).toBe(409);
+    expect((await w.hold(await w.join(), { startsAt: evening('20:00') })).status).toBe(200);
+  });
+
+  it('shows names to the venue and never to other guests', async () => {
+    const [guest, owner] = [await w.join('Noor Secret'), await makeOwner(w)];
+    await w.book(guest);
+    const day = await owner.call<VenueDay>('GET', `/partner/venues/eu_rookrund/day?date=${FRIDAY}`);
+    expect(day.body.reservations.map((r) => r.guestName)).toEqual(['Noor Secret']);
+    const floor = await (await w.join()).call<{ claims: unknown[] }>('GET', `/venues/eu_rookrund/floor?date=${FRIDAY}`);
+    expect(floor.body.claims).toHaveLength(1);
+    expect(JSON.stringify(floor.body)).not.toContain('Noor');
+  });
+
+  it('only checks in bookings for today, with the right code', async () => {
+    const [guest, owner] = [await w.join(), await makeOwner(w)];
+    const tomorrow = await w.book(guest, { startsAt: evening('19:00', '2027-01-09') });
+    const check = (code: string) => owner.call('POST', '/partner/venues/eu_rookrund/check-in', { code });
+    expect((await check(tomorrow.code)).body.error.code).toBe('wrong_code');
+    expect((await check('AAAAA')).body.error.code).toBe('wrong_code');
+  });
+});
+
+describe('a guest', () => {
+  it('sees and changes only their own bookings', async () => {
+    const [guest, stranger] = [await w.join(), await w.join()];
+    const r = await w.book(guest);
+    for (const action of ['cancel', 'late', 'arrived']) {
+      expect((await stranger.call('POST', `/reservations/${r.id}/${action}`)).body.error.code).toBe('not_found');
+    }
+    expect((await stranger.call('POST', `/reservations/${r.id}/pay`, {})).body.error.code).toBe('not_found');
+    expect((await stranger.call<unknown[]>('GET', '/reservations')).body).toEqual([]);
+    expect((await guest.call<unknown[]>('GET', '/reservations')).body).toHaveLength(1);
+  });
+
+  it('can rate a visit once, and the venue’s average moves', async () => {
+    const [guest, owner] = [await w.join(), await makeOwner(w)];
+    const r = await w.book(guest);
+    expect((await guest.call('POST', `/reservations/${r.id}/review`, { stars: 5 })).body.error.code).toBe('not_allowed_now');
+    w.clock.to(evening('19:00'));
+    await owner.call('POST', '/partner/venues/eu_rookrund/check-in', { code: r.code });
+    await owner.call('POST', `/partner/venues/eu_rookrund/reservations/${r.id}/bill`, { total: 9000 });
+    const before = (await guest.call<{ ratingCount: number }>('GET', '/venues/eu_rookrund')).body.ratingCount;
+    expect((await guest.call<GuestReservation>('POST', `/reservations/${r.id}/review`, { stars: 1 })).body.reviewed).toBe(true);
+    expect((await guest.call('POST', `/reservations/${r.id}/review`, { stars: 5 })).body.error.code).toBe('not_allowed_now');
+    expect((await guest.call<{ ratingCount: number }>('GET', '/venues/eu_rookrund')).body.ratingCount).toBe(before + 1);
+  });
+
+  it('gets an email for everything that matters, once', async () => {
+    const guest = await w.join();
+    const r = await w.book(guest);
+    await w.tick();
+    expect(w.mails.map((m) => m.subject)).toEqual([`Your table at Rook & Rund, ${FRIDAY} at 19:00`]);
+    expect(w.mails[0]!.text).toContain(r.code);
+    w.clock.to(evening('16:01'));
+    await w.tick();
+    await w.tick();
+    expect(w.mails.map((m) => m.subject)).toEqual([expect.any(String), 'Today at 19:00: Rook & Rund']);
+    expect(w.errors).toEqual([]);
+  });
+});

@@ -1,0 +1,17 @@
+{
+  "name": "Sento",
+  "short_name": "Sento",
+  "description": "Choose your table at restaurants and bars before you leave the house.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#ffb04f",
+  "theme_color": "#ffb04f",
+  "icons": [
+    { "src": "/icon.svg", "type": "image/svg+xml", "sizes": "any" },
+    { "src": "/icon-192.png", "type": "image/png", "sizes": "192x192" },
+    { "src": "/icon-512.png", "type": "image/png", "sizes": "512x512", "purpose": "any" },
+    { "src": "/icon-maskable.png", "type": "image/png", "sizes": "512x512", "purpose": "maskable" }
+  ],
+  "shortcuts": [{ "name": "My bookings", "url": "/bookings" }]
+}

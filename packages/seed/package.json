@@ -1,0 +1,9 @@
+{
+  "name": "@sento/seed",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Invented venues, floor plans and menus for local development and the browser demo.",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": { "@sento/core": "*" }
+}

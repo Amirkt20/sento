@@ -1,0 +1,3 @@
+Certificates the server should trust when it talks to its databases. Empty for
+running on one machine. The deploy (.github/workflows/deploy.yml) puts Amazon's
+list here as rds.pem before it builds the image.

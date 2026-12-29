@@ -1,0 +1,350 @@
+import type { AlcoholAccess } from './age.ts';
+import type { Claim, Opening } from './availability.ts';
+import type { Reason, SortKey } from './ranking.ts';
+import type { Answer } from './invitation.ts';
+import type {
+  DepositPolicy, Diet, Drink, Floor, FloorTable, GuestProfile, LatLng, Market, MenuSection, Minor, Mood, Occasion, Offer, Photo,
+  Reservation, ServiceHours, ServiceKey, TableGuest, Taste, Venue, VenueFeature, VenueKind, VenueLook, VenueState,
+} from './types.ts';
+
+// The shape of every request and answer. The browser demo, the HTTP client and
+// the server all implement or serve `SentoApi`, so they cannot drift apart.
+
+export interface DiscoverQuery {
+  marketId: string;
+  /** The middle of the search. */
+  near: LatLng;
+  /** Where everybody sets off from. Every card says how far it is for each of them. Left out, that is `near`. */
+  from?: LatLng[];
+  /** In metres along the road. Left out, the list looks as far as it must to find enough places. Null looks everywhere. */
+  within?: number | null;
+  /** How many places are enough to stop looking further. Somebody who names a town wants that town, even if it has only three. */
+  enough?: number;
+  kind: VenueKind;
+  date: string;
+  time: string;
+  party: number;
+  sort: SortKey;
+  tastes?: Taste[];
+  drinks?: Drink[];
+  moods?: Mood[];
+  diets?: Diet[];
+  features?: VenueFeature[];
+  maxPrice?: Minor;
+  offersOnly?: boolean;
+  /** Only places with the sun on their terrace at that time. */
+  sunny?: boolean;
+  /** Only places with a table at the chosen time. */
+  openOnly?: boolean;
+  name?: string;
+}
+
+export interface VenueCard {
+  id: string;
+  kind: VenueKind;
+  name: string;
+  area: string;
+  town: string;
+  location: LatLng;
+  tastes: Taste[];
+  drinks: Drink[];
+  moods: Mood[];
+  features: VenueFeature[];
+  tier: Venue['tier'];
+  averagePerGuest: Minor;
+  currency: string;
+  rating: number | null;
+  ratingCount: number;
+  look: VenueLook;
+  /** How far it is for each person in `from`, in metres as the crow flies. */
+  ways: number[];
+  /** Whether the sun reaches a table outside at the chosen time. */
+  sunny: boolean;
+  deposit: Minor;
+  openings: Opening[];
+  reasons: Reason[];
+  offer: Offer | null;
+  entryAge: number;
+  sample?: boolean;
+}
+
+export interface DiscoverResult {
+  /** Whether this guest may see bars and drinks in this market. */
+  access: AlcoholAccess;
+  /** How far the list looked, in metres along the road. Null is the whole country. */
+  within: number | null;
+  /** How many places fit. `cards` holds the first of them. */
+  total: number;
+  cards: VenueCard[];
+}
+
+/** For the map when the whole country is in view: how many places each town has. */
+export interface TownCount {
+  town: string;
+  at: LatLng;
+  places: number;
+}
+
+export interface VenuePage extends Omit<Venue, 'floors' | 'ratingSum'> {
+  market: Market;
+  rating: number | null;
+  access: AlcoholAccess;
+  entryAge: number;
+}
+
+/** One day at a venue: the plan, and who has which table when. No names in this one. */
+export interface FloorDay {
+  venueId: string;
+  date: string;
+  floors: Floor[];
+  claims: Claim[];
+}
+
+export interface HoldInput {
+  venueId: string;
+  tableId: string;
+  startsAt: string;
+  party: number;
+}
+
+/** What the guest adds while paying. */
+export interface PayInput {
+  /** From the payment form, in live mode. */
+  paymentMethod?: string;
+  occasion?: Occasion | null;
+  note?: string;
+  /** Let the kitchen see the guest's diets for this one booking. */
+  shareDiets?: boolean;
+}
+
+export interface WaitInput {
+  venueId: string;
+  date: string;
+  service: ServiceKey;
+  party: number;
+}
+
+export interface GuestReservation extends Reservation {
+  venue: Pick<Venue, 'name' | 'area' | 'town' | 'kind' | 'look' | 'location' | 'marketId' | 'deposit' | 'averagePerGuest'>;
+  /** The end of the link that friends open. Null until the guest first shares it. */
+  invite: string | null;
+}
+
+/** What somebody with the link sees: where, when, and who else is coming. Never what others cannot eat, and nothing about money. */
+export interface Invitation {
+  host: string;
+  startsAt: string;
+  endsAt: string;
+  party: number;
+  /** Whether it still takes answers. */
+  open: boolean;
+  venue: Pick<Venue, 'id' | 'name' | 'area' | 'town' | 'kind' | 'look' | 'location' | 'marketId'> & { entryAge: number };
+  room: string;
+  table: FloorTable;
+  people: Pick<TableGuest, 'id' | 'name' | 'coming' | 'seat'>[];
+  /** The answer this phone gave before. */
+  mine: TableGuest | null;
+}
+
+export interface Notice {
+  id: string;
+  kind: 'confirmed' | 'table_opened' | 'deposit_returned' | 'deposit_kept' | 'offer' | 'reminder';
+  at: string;
+  venueId: string;
+  venueName: string;
+  reservationId: string | null;
+}
+
+export interface Session {
+  userId: string;
+  profile: GuestProfile;
+  /** Venues this person runs. Only they can see one that is not open yet. */
+  venues: { id: string; name: string; role: VenueRole; state: VenueState }[];
+  /** Looks at new venues before they open. */
+  operator: boolean;
+}
+
+/** The same day as the venue sees it: with names. */
+export interface VenueDay {
+  date: string;
+  floors: Floor[];
+  reservations: Reservation[];
+  waiting: { id: string; guestName: string; party: number; service: ServiceKey }[];
+}
+
+export interface VenueInsights {
+  /** Seated parties per table over the last four weeks. */
+  byTable: Record<string, number>;
+  covers: { date: string; guests: number }[];
+  kept: number;
+  missed: number;
+  depositsCredited: Minor;
+  depositsKept: Minor;
+}
+
+export interface NewVenue {
+  name: string;
+  kind: VenueKind;
+  marketId: string;
+  area: string;
+  town: string;
+  location: LatLng;
+  tastes: Taste[];
+  drinks: Drink[];
+  moods: Mood[];
+  tableService: boolean;
+  counterService: boolean;
+  /** Its number at the Chamber of Commerce, so somebody can check that the place exists. */
+  registration: string;
+  floors: Floor[];
+}
+
+export interface VenueSettings {
+  about: string;
+  averagePerGuest: Minor;
+  minAge: number;
+  features: VenueFeature[];
+  diets: Diet[];
+  deposit: DepositPolicy;
+  services: ServiceHours[];
+}
+
+export type LiveEvent =
+  | { type: 'floor'; venueId: string }
+  | { type: 'venue'; venueId: string }
+  | { type: 'bookings' }
+  /** Only sent to people who run the venue: it carries a name. */
+  | { type: 'booked'; venueId: string; guestName: string; party: number; startsAt: string; tableLabel: string }
+  | { type: 'notice'; notice: Notice }
+  | { type: 'session' };
+
+export type ErrorCode =
+  | 'invalid' | 'unauthorized' | 'forbidden' | 'not_found' | 'rate_limited' | 'offline'
+  | 'email_taken' | 'wrong_password' | 'age_restricted' | 'table_taken' | 'hold_expired' | 'payment_failed'
+  | 'not_allowed_now' | 'wrong_code' | 'table_has_bookings' | 'floor_invalid' | 'not_table_service'
+  | 'table_full' | 'seat_taken' | 'link_expired' | 'photo_refused' | 'no_room' | 'one_at_a_time' | 'server';
+
+export class SentoError extends Error {
+  constructor(readonly code: ErrorCode, message: string = code, readonly data: Record<string, unknown> = {}) {
+    super(message);
+    this.name = 'SentoError';
+  }
+}
+
+export type VenueRole = 'owner' | 'manager' | 'host';
+
+export interface Member {
+  userId: string;
+  name: string;
+  email: string;
+  role: VenueRole;
+}
+
+/** What only makes sense with real people and real money behind it. The browser demo leaves it out. */
+export interface RealWorld {
+  members(venueId: string): Promise<Member[]>;
+  addMember(venueId: string, email: string, role: VenueRole): Promise<Member[]>;
+  removeMember(venueId: string, userId: string): Promise<Member[]>;
+  /** What the venue has earned from deposits, and how much of it has been paid out. */
+  balance(venueId: string): Promise<{ currency: string; earned: Minor; paidOut: Minor }>;
+  /** Where the owner enters bank details, at the payment processor. */
+  payoutLink(venueId: string): Promise<{ url: string }>;
+  /** Everything stored about the person asking, as a file. */
+  exportData(): Promise<Blob>;
+  /** Sends a link to choose a new password, if there is an account with this address. Never says whether there is. */
+  forgotPassword(email: string): Promise<void>;
+  resetPassword(token: string, password: string): Promise<Session>;
+  /** New venues waiting for somebody at the company to look at them. Only for operators. */
+  newVenues(): Promise<VenueToReview[]>;
+  review(venueId: string, verdict: 'approve' | 'decline', reason?: string): Promise<VenueToReview[]>;
+}
+
+export interface VenueToReview {
+  id: string;
+  name: string;
+  kind: VenueKind;
+  area: string;
+  town: string;
+  location: LatLng;
+  registration: string;
+  owner: { name: string; email: string };
+  createdAt: string;
+}
+
+/** What a page has to know about the site it runs on. The server says it, so one build runs anywhere. */
+export interface SiteSettings {
+  /** Client id for the Google button. Null leaves the button out. */
+  google: string | null;
+  /** Publishable key for the payment form. */
+  stripe: string | null;
+  /** False while payments are pretended, or go to Stripe's test mode. */
+  realMoney: boolean;
+  /** Whether the site can send mail, and with that a new password. */
+  mail: boolean;
+  /** Address pattern of the map pictures, with {z}, {x} and {y}. Null leaves the drawn map. */
+  mapTiles: string | null;
+  /** Whether to look up street addresses. */
+  addresses: boolean;
+}
+
+export interface SentoApi {
+  readonly mode: 'demo' | 'live';
+  readonly real?: RealWorld;
+  /** The server's clock. Countdown and grace period must not trust the phone's. */
+  now(): number;
+  markets(): Promise<Market[]>;
+  /** Where to find an uploaded picture. */
+  photoUrl(photo: Photo): string;
+
+  session(): Promise<Session | null>;
+  signInWithGoogle(idToken?: string): Promise<Session>;
+  signUp(input: { name: string; email: string; password: string }): Promise<Session>;
+  signIn(input: { email: string; password: string }): Promise<Session>;
+  signOut(): Promise<void>;
+  saveProfile(patch: Partial<GuestProfile>): Promise<Session>;
+  deleteAccount(): Promise<void>;
+
+  discover(query: DiscoverQuery): Promise<DiscoverResult>;
+  overview(marketId: string, kind: VenueKind): Promise<TownCount[]>;
+  venue(id: string): Promise<VenuePage>;
+  floorDay(venueId: string, date: string): Promise<FloorDay>;
+
+  hold(input: HoldInput): Promise<GuestReservation>;
+  pay(reservationId: string, input?: PayInput): Promise<GuestReservation>;
+  cancel(reservationId: string): Promise<GuestReservation>;
+  runningLate(reservationId: string): Promise<GuestReservation>;
+  arrived(reservationId: string): Promise<GuestReservation>;
+  review(reservationId: string, stars: number): Promise<GuestReservation>;
+  reservations(): Promise<GuestReservation[]>;
+  joinWaitlist(input: WaitInput): Promise<void>;
+  notices(): Promise<Notice[]>;
+
+  /** Makes the link for friends, or gives the one there is. */
+  invite(reservationId: string): Promise<GuestReservation>;
+  invitation(token: string): Promise<Invitation>;
+  /** No account needed. The phone remembers which answer is its own. */
+  answer(token: string, answer: Answer): Promise<Invitation>;
+
+  createVenue(input: NewVenue): Promise<Venue>;
+  venueAdmin(venueId: string): Promise<Venue>;
+  venueDay(venueId: string, date: string): Promise<VenueDay>;
+  checkIn(venueId: string, codeOrId: string): Promise<Reservation>;
+  closeBill(venueId: string, reservationId: string, total: Minor): Promise<Reservation>;
+  markNoShow(venueId: string, reservationId: string): Promise<Reservation>;
+  /** Take a table out of the app for one service: a walk-in, a phone booking, a broken chair. */
+  takeTable(venueId: string, tableId: string, date: string, service: ServiceKey, source: 'walk_in' | 'phone' | 'block'): Promise<Reservation>;
+  /** Put it back. Guests see it as free at once. */
+  freeTable(venueId: string, reservationId: string): Promise<void>;
+  saveFloors(venueId: string, floors: Floor[]): Promise<Venue>;
+  saveMenu(venueId: string, menu: MenuSection[]): Promise<Venue>;
+  saveOffer(venueId: string, offer: Offer): Promise<Venue>;
+  removeOffer(venueId: string, offerId: string): Promise<Venue>;
+  saveSettings(venueId: string, settings: VenueSettings): Promise<Venue>;
+  /** Stores a picture. It shows up once it is in the venue's photos or in an offer. */
+  uploadPhoto(venueId: string, picture: Blob): Promise<Photo>;
+  savePhotos(venueId: string, photos: Photo[]): Promise<Venue>;
+  insights(venueId: string): Promise<VenueInsights>;
+
+  /** Live changes for these venues and for the signed-in guest. Returns the unsubscribe function. */
+  subscribe(venueIds: string[], listener: (event: LiveEvent) => void): () => void;
+}

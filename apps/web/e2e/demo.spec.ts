@@ -1,0 +1,438 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+
+// The preview: the whole product on one page, without a server. Each test starts
+// signed in as the same guest, on a fixed evening, so the sample bookings never change.
+
+const EVENING = new Date('2027-01-08T15:10:00+01:00'); // a Friday
+const GUEST = {
+  name: 'Sam Rivers', email: 'sam@example.com', birthDate: '1998-04-12', tastes: ['steak', 'kebab'], drinks: ['negroni'], moods: ['live_music'],
+  diets: [] as string[], drinksAlcohol: true, marketId: 'nl', home: { lat: 52.3683, lng: 4.8903 }, homeLabel: 'Jordaan, Amsterdam', onboarded: true,
+};
+
+/** Only what the page itself says went wrong. A photo or a font from elsewhere is not in here. */
+function watch(page: Page): string[] {
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(String(e)));
+  page.on('console', (m) => m.type() === 'error' && problems.push(m.text()));
+  return problems;
+}
+
+/** The guest app, full size. */
+async function open(page: Page, profile: Partial<typeof GUEST> = {}): Promise<{ guest: Locator; problems: string[] }> {
+  const problems = watch(page);
+  await page.clock.install({ time: EVENING });
+  await page.addInitScript((p) => {
+    if (!localStorage.getItem('sento.preview.v2')) localStorage.setItem('sento.preview.v2', JSON.stringify({ signedIn: true, profile: p }));
+  }, { ...GUEST, ...profile });
+  await page.goto('/');
+  const guest = page.locator('.app.guest');
+  await expect(guest.locator('.card').first()).toBeVisible();
+  return { guest, problems };
+}
+
+/** A guest's phone and a venue's tablet side by side, sharing one world. */
+async function tour(page: Page, profile?: Partial<typeof GUEST>): Promise<{ guest: Locator; venue: Locator; problems: string[] }> {
+  const { guest, problems } = await open(page, profile);
+  await guest.getByRole('button', { name: 'You', exact: true }).click();
+  await guest.getByRole('link', { name: 'See how an evening works' }).click();
+  await expect(page.locator('.stage')).toBeVisible();
+  return { guest: page.locator('.phone'), venue: page.locator('.tablet'), problems };
+}
+
+const visit = async (guest: Locator, name: string) => {
+  await guest.locator('.card', { hasText: name }).locator('.card-main').click();
+  await expect(guest.getByRole('heading', { level: 1, name })).toBeVisible();
+  // The venue side follows to the same place and the same meal.
+  await expect(guest.page().locator('.tablet .segmented [aria-pressed="true"]').first()).toHaveText('Dinner');
+};
+const table = (side: Locator, label: string) => side.locator(`.table[data-table="${label}"]`);
+
+/** A table nobody has all evening: free for the guest now, and empty in the venue's view. */
+async function emptyTable(guest: Locator): Promise<string> {
+  const venue = guest.page().locator('.tablet');
+  for (const t of await guest.locator('.table[data-look="free"]').all()) {
+    const label = (await t.getAttribute('data-table'))!;
+    if ((await table(venue, label).getAttribute('data-look')) === 'free') return label;
+  }
+  throw new Error('Every table has somebody');
+}
+
+/** Books a table that suits, and returns its number. */
+async function book(guest: Locator, name: string): Promise<string> {
+  await visit(guest, name);
+  const label = await emptyTable(guest);
+  await table(guest, label).click();
+  await guest.getByRole('button', { name: /^Hold it for|^Book it/ }).click();
+  await guest.getByRole('button', { name: /^Pay|^Confirm/ }).click();
+  await expect(guest.locator('.ticket-status')).toHaveText('Confirmed', { timeout: 10_000 });
+  return label;
+}
+const ask = async (guest: Locator, wish: string) => {
+  await guest.getByLabel('Describe what you want').fill(wish);
+  await guest.getByLabel('Describe what you want').press('Enter');
+};
+/** Every place in the list, in order, with its town. */
+const towns = async (guest: Locator) => (await guest.locator('.card-line').allTextContents()).map((x) => x.replace(/Sample$/, '').split(', ').at(-1)!.trim());
+
+test.describe('a guest', () => {
+  test('comes for the first time: where from, how old, what they like, and then places that match', async ({ page }) => {
+    const problems = watch(page);
+    await page.clock.install({ time: EVENING });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Continue with Google' }).click();
+    const next = page.getByRole('button', { name: 'Continue' });
+    await expect(next).toBeDisabled();
+    // A postcode is as good as a town.
+    const box = page.getByRole('combobox');
+    await box.fill('6211');
+    await expect(page.getByRole('option').first()).toContainText('Maastricht');
+    await box.fill('groni');
+    await page.getByRole('option').first().click();
+    await expect(page.getByText('Groningen is your starting point.')).toBeVisible();
+    await next.click();
+    await page.getByLabel('Date of birth').fill('2015-01-01');
+    await expect(page.getByRole('alert')).toContainText('You need to be 16');
+    await expect(next).toBeDisabled();
+    await page.getByLabel('Date of birth').fill('1998-04-12');
+    await next.click();
+    await page.getByRole('button', { name: 'Seafood' }).click();
+    await next.click();
+    await expect(page.getByRole('heading', { name: 'And in your glass?' })).toBeVisible();
+    await next.click();
+    await page.getByRole('button', { name: 'Show me tables' }).click();
+    await expect(page.locator('.place-button')).toHaveText('Groningen');
+    await expect(page.locator('.card').first()).toBeVisible();
+    expect((await towns(page.locator('.app')))[0]).toBe('Groningen');
+    expect(problems).toEqual([]);
+  });
+
+  test('finds something in every corner of the country', async ({ page }) => {
+    const { guest } = await open(page);
+    for (const [town, more] of [['Leeuwarden', 'Leeuwarden'], ['Middelburg', 'Middelburg'], ['Maastricht', 'Maastricht'], ['Den Helder', '']] as const) {
+      await ask(guest, `dinner in ${town}`);
+      await expect(guest.locator('.tags')).toContainText(town);
+      await expect(guest.locator('.card').first()).toBeVisible();
+      if (more) expect((await towns(guest))[0]).toBe(more);
+    }
+  });
+
+  test('says it in a sentence', async ({ page }) => {
+    const { guest } = await open(page);
+    await ask(guest, 'seafood for 4 tomorrow at 8 with a terrace');
+    await expect(guest.locator('.when-button')).toContainText('Tomorrow, 20:00');
+    await expect(guest.locator('.when-button')).toContainText('4 people');
+    await expect(guest.locator('.tags')).toContainText('terrace');
+    const fewer = await guest.locator('.card').count();
+    await guest.getByRole('button', { name: 'Remove filter: terrace' }).click();
+    await expect.poll(() => guest.locator('.card').count()).toBeGreaterThan(fewer);
+    await ask(guest, 'sushi in Utrecht under 40');
+    await expect(guest.locator('.tags')).toContainText('Utrecht');
+    await expect(guest.locator('.tags')).toContainText('Under €40');
+    await ask(guest, 'Rook & Rund');
+    await expect(guest.locator('.card-head strong').first()).toHaveText('Rook & Rund');
+  });
+
+  test('sorts by price and by rating, both ways', async ({ page }) => {
+    const { guest } = await open(page);
+    const read = async (of: string, what: RegExp) => (await guest.locator(of).allTextContents()).map((x) => Number(what.exec(x)![1]));
+    const prices = () => read('.card-facts', /€(\d+)/);
+    const stars = () => read('.card .rating b', /([\d.]+)/);
+    for (const [option, values, up] of [['price_asc', prices, 1], ['price_desc', prices, -1], ['rating_asc', stars, 1], ['rating_desc', stars, -1]] as const) {
+      await guest.getByLabel('Sort by').selectOption(option);
+      await expect.poll(async () => {
+        const v = await values();
+        return v.length > 11 && v.every((x, i) => i === 0 || (x - v[i - 1]!) * up >= 0);
+      }).toBe(true);
+    }
+    await guest.getByLabel('Sort by').selectOption('near');
+    await expect.poll(async () => (await towns(guest))[0]).toBe('Amsterdam');
+  });
+
+  test('meets somebody in the middle', async ({ page }) => {
+    const { guest } = await open(page);
+    await guest.locator('.place-button').click();
+    await guest.getByLabel('Where a friend sets off from').fill('Rotterdam');
+    await guest.locator('[role=listbox]').getByRole('option').first().click();
+    await guest.getByRole('button', { name: 'Start from here' }).click();
+    await expect(guest.locator('.place-button')).toHaveText('Between you and Rotterdam');
+    // Every card says how far it is for both of them.
+    await expect(guest.locator('.card .ways').first()).toContainText('Rotterdam');
+    await expect.poll(async () => (await towns(guest)).slice(0, 6).every((t) => !['Groningen', 'Maastricht', 'Enschede'].includes(t))).toBe(true);
+  });
+
+  test('sees the whole country on the map, and nothing beyond it', async ({ page }) => {
+    const { guest } = await open(page);
+    await guest.getByRole('button', { name: 'Show on the map' }).click();
+    await expect(guest.locator('.map-pin').first()).toBeVisible();
+    for (let i = 0; i < 12; i++) await guest.getByRole('button', { name: 'Zoom out' }).click({ force: true });
+    // Far out, the pins of a town become one number.
+    await expect(guest.locator('.map-pin')).toHaveCount(0);
+    const counts = async () => (await guest.locator('.map-town').evaluateAll((all) => all.map((e) => e.getAttribute('aria-label')!))).map((x) => /^(.*), (\d+) places?$/.exec(x)!);
+    await expect.poll(async () => (await counts()).map(([, town]) => town)).toEqual(expect.arrayContaining(['Amsterdam', 'Groningen', 'Maastricht', 'Middelburg', 'Enschede']));
+    expect((await counts()).reduce((n, [, , places]) => n + Number(places), 0)).toBeGreaterThan(65);
+    // Dragging as far as it goes never leaves the country behind.
+    const box = (await guest.getByRole('application', { name: 'Map of the Netherlands' }).boundingBox())!;
+    for (let i = 0; i < 4; i++) {
+      await page.mouse.move(box.x + 40, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width - 60, box.y + box.height / 2, { steps: 5 });
+      await page.mouse.up();
+    }
+    await expect(guest.locator('.map-town').first()).toBeVisible();
+    // A number flies to its town. One that stands for several towns comes apart first.
+    const groningen = guest.getByRole('button', { name: /^Groningen, / });
+    await expect(async () => {
+      if (await groningen.isVisible()) await groningen.click();
+      await expect(guest.locator('.map-pin').first()).toBeVisible({ timeout: 1500 });
+    }).toPass({ timeout: 10_000 });
+    await expect(guest.locator('.place-button')).toHaveText('Around Groningen');
+    await guest.getByRole('button', { name: 'Show as a list' }).click();
+    expect(await towns(guest)).toContain('Groningen');
+  });
+
+  test('sees bars only when old enough, and always the ones without alcohol', async ({ page }) => {
+    const { guest } = await open(page, { birthDate: '2010-06-01' }); // sixteen
+    await guest.getByRole('button', { name: 'Bars' }).click();
+    await expect(guest.locator('.gate')).toContainText('below the drinking age in the Netherlands');
+    await expect(guest.locator('.card', { hasText: 'Avondrood' })).toHaveCount(0);
+    // The same evening for a grown-up.
+    await page.addInitScript((p) => localStorage.setItem('sento.preview.v2', JSON.stringify({ signedIn: true, profile: p })), GUEST);
+    await page.reload();
+    await guest.getByRole('button', { name: 'Bars' }).click();
+    await expect(guest.locator('.card', { hasText: 'Avondrood' })).toBeVisible();
+    await expect(guest.locator('.gate')).toHaveCount(0);
+  });
+
+  test('books, invites the table, and a friend picks a chair', async ({ page }) => {
+    const { guest, problems } = await open(page);
+    await guest.getByRole('button', { name: 'Surprise me' }).click();
+    await expect(guest.locator('.floor-plan')).toBeVisible();
+    await guest.locator('.table[data-look="free"]').first().click();
+    await guest.getByRole('button', { name: /^Hold it for|^Book it/ }).click();
+    await guest.getByRole('button', { name: /^Pay|^Confirm/ }).click();
+    await expect(guest.locator('.ticket-status')).toHaveText('Confirmed', { timeout: 10_000 });
+    await guest.getByRole('button', { name: 'Make the link' }).click();
+    await expect(guest.getByText('1 of 2 are coming')).toBeVisible();
+    await guest.getByRole('link', { name: 'See what they see' }).click();
+    await expect(page.getByRole('heading', { name: 'Sam saved you a chair' })).toBeVisible();
+    await page.getByLabel('Your name').fill('Noor');
+    const free = page.locator('.seat[data-state="free"]').first();
+    await free.click();
+    await page.getByRole('button', { name: /^vegan$/i }).click();
+    await page.getByRole('button', { name: 'I am coming' }).click();
+    await expect(page.getByText('See you there, Noor.')).toBeVisible();
+    await expect(page.getByText('2 of 2 are coming')).toBeVisible();
+    await page.getByRole('link', { name: 'Book a table of your own' }).click();
+    await page.getByRole('button', { name: 'Bookings' }).click();
+    await page.locator('.booking-row').first().click();
+    await expect(page.locator('.people')).toContainText('Noor');
+    // What Noor does not eat is between her and the kitchen.
+    await expect(page.locator('.invite')).not.toContainText(/vegan/i);
+    expect(problems).toEqual([]);
+  });
+
+  test('comes back later and finds everything where it was', async ({ page }) => {
+    const { guest } = await tour(page);
+    await book(guest, 'Rook & Rund');
+    await page.reload();
+    await page.getByRole('button', { name: 'Bookings' }).click();
+    await expect(page.locator('.booking-row')).toContainText('Rook & Rund');
+    await expect(page.locator('.booking-row em')).toHaveText('Confirmed');
+  });
+});
+
+test.describe('both sides', () => {
+  test('a whole evening: book, arrive, sit, and the deposit comes off the bill', async ({ page }) => {
+    const { guest, venue, problems } = await tour(page);
+    const label = await book(guest, 'Rook & Rund');
+    await expect(table(venue, label)).toHaveAttribute('data-look', 'taken');
+    await page.getByRole('button', { name: /^Skip to arrival/ }).click();
+    await guest.getByRole('button', { name: 'I am here' }).click();
+    await expect(table(venue, label)).toHaveAttribute('data-look', 'due');
+    const code = (await guest.locator('.ticket-code b').textContent())!;
+    await venue.getByLabel('Guest’s code').fill(code.toLowerCase());
+    await venue.getByRole('button', { name: 'Check in' }).click();
+    await expect(guest.locator('.ticket-status')).toHaveText('Enjoy');
+    await venue.getByLabel('Total bill').fill('100');
+    await expect(venue.locator('.bill-split')).toContainText('€70');
+    await venue.getByRole('button', { name: 'Close the bill' }).click();
+    await expect(guest.locator('.receipt')).toContainText('€100');
+    await expect(guest.locator('.receipt .sum')).toContainText('€70');
+    await expect(table(venue, label)).toHaveAttribute('data-look', 'free');
+    // What is left is easy to split.
+    await expect(guest.locator('.dutch-sum')).toHaveText('€35 each');
+    await guest.locator('.dutch').getByRole('button', { name: 'More' }).click();
+    await expect(guest.locator('.dutch-sum')).toContainText('€23.33');
+    await guest.getByRole('button', { name: '5 stars' }).click();
+    await expect(guest.getByText('Your stars count')).toBeVisible();
+    expect(problems).toEqual([]);
+  });
+
+  test('the venue takes a table out of the app and puts it back', async ({ page }) => {
+    const { guest, venue } = await tour(page);
+    await visit(guest, 'Rook & Rund');
+    const label = await emptyTable(guest);
+    await table(venue, label).click();
+    await venue.getByRole('button', { name: 'Take it out of the app' }).click();
+    await expect(table(guest, label)).toHaveAttribute('data-look', 'taken');
+    await venue.getByRole('button', { name: 'Put it back in the app' }).click();
+    await expect(table(guest, label)).toHaveAttribute('data-look', 'free');
+  });
+
+  test('cancelling late passes the table on, and a walk-in earns the deposit back', async ({ page }) => {
+    const { guest, venue } = await tour(page);
+    const label = await book(guest, 'Rook & Rund');
+    await guest.getByRole('button', { name: 'I cannot make it' }).click();
+    await expect(guest.getByRole('dialog')).toContainText('too late to cancel for free');
+    await guest.getByRole('button', { name: 'Pass it on' }).click();
+    await expect(guest.locator('.ticket-status')).toHaveText('Passed on');
+    await expect(table(venue, label)).toHaveAttribute('data-look', 'free');
+    await table(venue, label).click();
+    await venue.getByRole('button', { name: 'Booked by phone' }).click();
+    await expect(guest.locator('.ticket-deposit')).toContainText('on its way back');
+  });
+
+  test('cancelling in time gives everything back', async ({ page }) => {
+    const { guest } = await tour(page);
+    await visit(guest, 'Rook & Rund');
+    await guest.locator('.day-strip button').nth(4).click();
+    await guest.locator('.table[data-look="free"]').first().click();
+    await guest.getByRole('button', { name: /^Hold it for/ }).click();
+    await guest.getByRole('button', { name: /^Pay/ }).click();
+    await guest.getByRole('button', { name: 'I cannot make it' }).click();
+    await expect(guest.getByRole('dialog')).toContainText('You get the full');
+    await guest.getByRole('button', { name: 'Cancel booking' }).click();
+    await expect(guest.locator('.ticket-status')).toHaveText('Cancelled');
+  });
+
+  test('a hold that runs out frees the table', async ({ page }) => {
+    const { guest, venue } = await tour(page);
+    await visit(guest, 'Rook & Rund');
+    const label = await emptyTable(guest);
+    await table(guest, label).click();
+    await guest.getByRole('button', { name: /^Hold it for/ }).click();
+    await expect(table(venue, label)).toHaveAttribute('data-look', 'held');
+    await page.clock.runFor('07:05');
+    await expect(guest.getByRole('heading', { name: 'The hold ran out' })).toBeVisible();
+    await expect(table(venue, label)).toHaveAttribute('data-look', 'free');
+  });
+
+  test('the venue publishes an offer and raises the deposit; guests see both at once', async ({ page }) => {
+    const { guest, venue } = await tour(page);
+    await visit(guest, 'Rook & Rund');
+    await venue.getByRole('button', { name: 'Offers' }).click();
+    await venue.getByRole('button', { name: 'New offer or event' }).click();
+    await venue.getByLabel('Title').fill('Late table, free dessert');
+    await venue.getByLabel('What guests should know').fill('Sit down after nine and dessert is on us.');
+    await venue.getByRole('button', { name: 'Publish' }).click();
+    await expect(guest.locator('.venue-screen').getByText('Late table, free dessert')).toBeVisible();
+    await venue.getByRole('button', { name: 'Deposit' }).click();
+    await venue.getByLabel('Amount').fill('25');
+    await venue.getByRole('button', { name: 'Save changes' }).click();
+    await guest.locator('.table[data-look="free"]').first().click();
+    await expect(guest.getByRole('button', { name: 'Hold it for €50' })).toBeVisible();
+  });
+
+  test('drawing the room: move, undo, refuse an overlap, publish', async ({ page }) => {
+    const { guest, venue } = await tour(page);
+    await visit(guest, 'Rook & Rund');
+    await venue.getByRole('button', { name: 'Plan' }).click();
+    const four = venue.locator('.movable.table').nth(3);
+    const at = (l: Locator) => l.evaluate((e) => e.getAttribute('transform'));
+    const before = await at(four);
+    const box = (await four.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 30, box.y + box.height / 2 + 40, { steps: 6 });
+    await page.mouse.up();
+    const after = await at(four);
+    expect(after).not.toBe(before);
+    await venue.getByRole('button', { name: 'Undo' }).click();
+    expect(await at(four)).toBe(before);
+    await venue.getByRole('button', { name: 'Redo' }).click();
+    expect(await at(four)).toBe(after);
+    // Push it into its neighbour with the keyboard.
+    await four.focus();
+    for (let i = 0; i < 9; i++) await page.keyboard.press('Shift+ArrowRight');
+    await expect(venue.locator('.issues')).toContainText('touches');
+    await expect(venue.getByRole('button', { name: 'Publish plan' })).toBeDisabled();
+    for (let i = 0; i < 9; i++) await page.keyboard.press('Control+z');
+    await venue.getByRole('button', { name: 'Publish plan' }).click();
+    await expect(guest.locator('.table[data-table="4"]')).toHaveAttribute('transform', after!);
+  });
+
+  test('a table with bookings cannot be deleted', async ({ page }) => {
+    const { guest, venue } = await tour(page);
+    const label = await book(guest, 'Rook & Rund');
+    await venue.getByRole('button', { name: 'Plan' }).click();
+    await venue.locator('.movable.table', { has: page.locator(`text="${label}"`) }).first().focus();
+    await venue.getByRole('button', { name: 'Remove' }).click();
+    await venue.getByRole('button', { name: 'Publish plan' }).click();
+    await expect(venue.locator('.messages')).toContainText(`already booked at ${label}`);
+  });
+
+  test('listing a new bar puts it in the guest app; counter service is turned away', async ({ page }) => {
+    const { guest, venue } = await tour(page);
+    await venue.getByRole('button', { name: 'New place' }).click();
+    await venue.getByRole('button', { name: 'Bar', exact: true }).click();
+    await venue.getByLabel('Name').fill('Testbar Noord');
+    const next = venue.getByRole('button', { name: 'Continue' });
+    await venue.getByRole('combobox', { name: 'Where is your door?' }).fill('1012');
+    await venue.locator('[role=listbox]').getByRole('option').first().click();
+    await expect(venue.getByText(/^Your door is in .*Amsterdam/)).toBeVisible();
+    await venue.getByLabel('Chamber of Commerce number').fill('1234567');
+    await expect(next).toBeDisabled();
+    await venue.getByLabel('Chamber of Commerce number').fill('12345678');
+    await venue.getByRole('button', { name: 'bitter cocktails' }).click();
+    await venue.getByRole('switch', { name: 'Guests order at a counter' }).click();
+    await expect(venue.getByRole('alert')).toContainText('only list places with table service');
+    await expect(next).toBeDisabled();
+    await venue.getByRole('switch', { name: 'Guests order at a counter' }).click();
+    await next.click();
+    await venue.getByRole('button', { name: 'Open for bookings' }).click();
+    await expect(venue.locator('.host-venue select')).toContainText('Testbar Noord');
+    await guest.getByRole('button', { name: 'Bars' }).click();
+    await expect(guest.locator('.card', { hasText: 'Testbar Noord' })).toBeVisible();
+  });
+
+  test('no table for eight: join the list, and get the one that opens', async ({ page }) => {
+    const { guest, venue } = await tour(page);
+    await guest.locator('.card', { hasText: 'Het Stille Uur' }).locator('.card-main').click();
+    // One table here seats eight. Find an evening when it is still empty.
+    const days = guest.locator('.day-strip button');
+    for (let i = 1; i < 14; i++) {
+      await days.nth(i).click();
+      await page.waitForTimeout(150);
+      if ((await guest.locator('.table').count()) && (await table(venue, '8').getAttribute('data-look')) === 'free') break;
+    }
+    await table(venue, '8').click();
+    await venue.getByRole('button', { name: 'Booked by phone' }).click();
+    await guest.locator('.picker-party').getByRole('button', { name: 'More' }).click({ clickCount: 6 });
+    await expect(guest.locator('.picker-party output')).toHaveText('8');
+    await guest.getByRole('button', { name: 'Tell me if one opens' }).click();
+    await expect(venue.getByText('1 guest is waiting for a table.')).toBeVisible();
+    await venue.getByRole('button', { name: 'Put it back in the app' }).click();
+    await expect(guest.locator('.messages')).toContainText('A table opened at Het Stille Uur');
+    await guest.getByRole('button', { name: 'Bookings' }).click();
+    await expect(guest.locator('.booking-row em')).toHaveText('Waiting for payment');
+  });
+});
+
+for (const width of [360, 720, 1440]) {
+  test(`nothing is wider than a ${width}px screen`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 780 });
+    const tooWide = () => page.evaluate(() => [...document.querySelectorAll('.scroller, .app, .stage')].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.className));
+    const { guest } = await open(page);
+    expect(await tooWide()).toEqual([]);
+    await guest.locator('.card-main').first().click();
+    await expect(guest.locator('.floor-plan')).toBeVisible();
+    expect(await tooWide()).toEqual([]);
+    await page.goto('/');
+    await guest.getByRole('button', { name: 'You', exact: true }).click();
+    expect(await tooWide()).toEqual([]);
+    await guest.getByRole('link', { name: 'See how an evening works' }).click();
+    await page.waitForTimeout(300);
+    expect(await tooWide()).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  });
+}

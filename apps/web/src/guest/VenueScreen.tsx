@@ -1,0 +1,284 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ambienceOf, BRAND, businessDate, depositFor, distanceMetres, freeCancelUntil, inSun, isAlcoholic, minutesOf, nearestOpenings, openings, stay, sunAt, sunSpell, tablesOf,
+  tableState, toInstant, toLocal, windowAt,
+  type Diet, type Floor, type FloorTable, type GuestProfile, type MenuSection, type Opening, type ServiceKey, type Sun, type VenuePage,
+} from '@sento/core';
+import { useAction, useApi, useFloorDay, useNow, useVenue } from '../api/context.tsx';
+import { VenueTable } from '../art/Tabletop.tsx';
+import { FloorPlan, type Look } from '../floor/FloorPlan.tsx';
+import { useFormats, useText } from '../i18n/index.tsx';
+import { Icon } from '../ui/Icon.tsx';
+import { Button, Chip, Empty, IconButton, Loading, Segmented, Stepper, useRun, useSay } from '../ui/kit.tsx';
+import { DayStrip, kindLine, Rating, Way } from './Explore.tsx';
+import { useNav } from './nav.ts';
+import { usePlan } from './plan.tsx';
+
+const spread = (id: string) => [...id].reduce((h, c) => (h * 33 + c.charCodeAt(0)) % 997, 5);
+
+/** Keep the chosen table clear of the bar at the bottom. Scrolls the app's own list only, never the page around it. */
+function reveal(table: Element | null | undefined): void {
+  const list = table?.closest('.scroller');
+  if (!table || !list) return;
+  const [a, b] = [table.getBoundingClientRect(), list.getBoundingClientRect()];
+  const spare = 120;
+  const by = a.bottom > b.bottom - spare ? a.bottom - b.bottom + spare : a.top < b.top + 20 ? a.top - b.top - 20 : 0;
+  if (by !== 0) list.scrollBy({ top: by, behavior: 'smooth' });
+}
+
+/** The free table that suits this party best: not oversized, near a window, quiet, and in the sun when there is any. */
+function bestTable(floors: readonly Floor[], isFree: (t: FloorTable) => boolean, party: number, sun: Sun | null): FloorTable | null {
+  let best: { table: FloorTable; score: number } | null = null;
+  for (const floor of floors) {
+    for (const table of floor.tables) {
+      if (!isFree(table)) continue;
+      const a = ambienceOf(floor, table);
+      const score = -Math.max(0, table.seats - party) * 0.7 + (a.byWindow ? 0.8 : 0) + (1 - a.sound) + (table.features.includes('view') ? 0.6 : 0) + (floor.outdoor && sun && inSun(floor, table, sun) ? 0.9 : 0) - (table.shape === 'stool' ? 0.4 : 0);
+      if (!best || score > best.score) best = { table, score };
+    }
+  }
+  return best?.table ?? null;
+}
+
+export function useTableWords(): (floor: Floor, table: FloorTable) => string[] {
+  const t = useText();
+  return (floor, table) => {
+    const a = ambienceOf(floor, table);
+    const words: string[] = [];
+    if (table.features.includes('private')) words.push(t('table.private'));
+    if (table.shape === 'stool') words.push(t('table.counter'));
+    if (table.shape === 'booth') words.push(t('table.booth'));
+    if (floor.outdoor) words.push(t('table.outdoor'));
+    if (table.features.includes('view')) words.push(t('table.view'));
+    else if (a.byWindow) words.push(t('table.window'));
+    words.push(t(`sound.${a.ambience}`));
+    if (table.features.includes('step_free')) words.push(t('table.step_free'));
+    return words;
+  };
+}
+
+function Menu({ menu, diets, currency }: { menu: MenuSection[]; diets: readonly Diet[]; currency: string }) {
+  const t = useText();
+  const f = useFormats();
+  const [only, setOnly] = useState(false);
+  if (menu.length === 0) return <p className="hint">{t('menu.empty')}</p>;
+  const ok = (d: Diet[]) => diets.every((x) => d.includes(x));
+  return (
+    <div className="menu">
+      {diets.length ? <Chip icon="leaf" on={only} onClick={() => setOnly(!only)}>{t('menu.only_mine')}</Chip> : null}
+      {menu.map((s) => {
+        const items = only ? s.items.filter((i) => ok(i.diets) || isAlcoholic(i)) : s.items;
+        return items.length === 0 ? null : (
+          <section key={s.id}>
+            <h3 dir="auto">{s.title}</h3>
+            <ul>{items.map((i) => (
+              <li key={i.id}>
+                <span dir="auto">{i.name}{i.diets.filter((d) => d === 'vegan' || (d === 'vegetarian' && !i.diets.includes('vegan'))).map((d) => <small key={d} className="diet">{t(`diet.${d}`)}</small>)}{isAlcoholic(i) ? <small className="abv">{t('menu.abv', { n: f.number(i.abv!) })}</small> : null}</span>
+                <b>{f.money(i.price, currency)}</b>
+              </li>
+            ))}</ul>
+          </section>
+        );
+      })}
+      <p className="fine">{t('menu.allergy')}</p>
+    </div>
+  );
+}
+
+/** What the guest has in front of them, so the venue side of the demo can show the same evening. */
+export interface Viewing {
+  venueId: string;
+  date?: string;
+  service?: ServiceKey;
+}
+
+function TablePicker({ venue, at: startAt, onLook }: { venue: VenuePage; at?: number; onLook?: (look: Viewing) => void }) {
+  const t = useText();
+  const f = useFormats();
+  const nav = useNav();
+  const plan = usePlan();
+  const say = useSay();
+  const words = useTableWords();
+  const { market } = venue;
+  const [date, setDate] = useState(() => (startAt ? businessDate(startAt, market.timeZone) : plan.date));
+  const [party, setParty] = useState(plan.party);
+  const [wanted, setWanted] = useState<number | null>(startAt ?? null);
+  const [floorIndex, setFloorIndex] = useState(0);
+  const [tableId, setTableId] = useState<string | null>(null);
+  const [showSound, setShowSound] = useState(false);
+  const [busy, run] = useRun();
+  const day = useFloorDay(venue.id, date);
+  const hold = useAction((api, input: Parameters<typeof api.hold>[0]) => api.hold(input), ['floor', 'discover', 'reservations']);
+  const wait = useAction((api, input: Parameters<typeof api.joinWaitlist>[0]) => api.joinWaitlist(input));
+  const strip = useRef<HTMLDivElement>(null);
+  const planBox = useRef<HTMLDivElement>(null);
+
+  // Until the new day has loaded this still shows the last one. Dim it, and do not let anyone choose from it.
+  const stale = day.isPlaceholderData;
+  const floors = day.data?.floors ?? [];
+  const claims = day.data?.claims ?? [];
+  const now = useNow(60_000);
+  const all = useMemo(
+    () => (day.data ? openings({ services: venue.services, tables: tablesOf(day.data.floors), claims: day.data.claims, timeZone: market.timeZone, date, party, now }) : []),
+    [day.data, venue.services, date, party, market.timeZone, now],
+  );
+  const target = wanted ?? toInstant(date, plan.time, market.timeZone);
+  const chosen: Opening | null = all.find((o) => o.at === wanted) ?? nearestOpenings(all, target, 1)[0] ?? [...all].sort((a, b) => Math.abs(a.at - target) - Math.abs(b.at - target))[0] ?? null;
+  const services = [...new Set(all.map((o) => o.service))];
+  const service = chosen?.service ?? services[0];
+  const times = all.filter((o) => o.service === service);
+  const window = chosen ? windowAt(venue.services, chosen.at, market.timeZone) : null;
+  const range = window && chosen ? stay(window, chosen.at) : null;
+  const stateOf = (table: FloorTable) => (range ? tableState(table, claims, range, party) : 'closed');
+  const tables = floors.flatMap((fl) => fl.tables);
+  const table = tables.find((x) => x.id === tableId) ?? null;
+  const tableFloor = floors.find((fl) => fl.tables.some((x) => x.id === tableId));
+  const state = table ? stateOf(table) : null;
+  const sun = chosen ? sunAt(chosen.at, venue.location) : null;
+  const suggestion = range ? bestTable(floors, (x) => stateOf(x) === 'free', party, sun) : null;
+  const floor = floors[floorIndex] ?? floors[0];
+  // A terrace that knows which way it faces can say when the sun is on it.
+  const spell = table && tableFloor && range && chosen ? sunSpell(tableFloor, table, venue.location, { from: chosen.at, to: range.to }) : null;
+  const deposit = table && service ? depositFor(venue.deposit, { party, service, table }) : 0;
+  const deadline = chosen ? freeCancelUntil(venue.deposit, chosen.at) : 0;
+
+  useEffect(() => {
+    if (service) onLook?.({ venueId: venue.id, date, service });
+  }, [venue.id, date, service, onLook]);
+
+  useEffect(() => {
+    const el = strip.current?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (el && strip.current) strip.current.scrollTo({ left: el.offsetLeft - strip.current.clientWidth / 2 + el.clientWidth / 2, behavior: 'smooth' });
+  }, [chosen?.at]);
+
+  const nextFree = table && (state === 'taken' || state === 'held')
+    ? all.find((o) => {
+      const w = windowAt(venue.services, o.at, market.timeZone);
+      return w && chosen && o.at > chosen.at && tableState(table, claims, stay(w, o.at), party) === 'free';
+    }) ?? null
+    : null;
+
+  const book = () => run(async () => {
+    const r = await hold.mutateAsync({ venueId: venue.id, tableId: table!.id, startsAt: new Date(chosen!.at).toISOString(), party });
+    plan.set({ party, date });
+    nav.go({ name: 'checkout', id: r.id });
+  });
+
+  const describe = (x: FloorTable) => t('table.describe', { label: x.label, n: x.seats, state: t(`state.${x.id === tableId && stateOf(x) === 'free' ? 'yours' : stateOf(x)}`) });
+  const look = (x: FloorTable): Look => {
+    const s = stateOf(x);
+    return x.id === tableId && s === 'free' ? 'yours' : s;
+  };
+
+  return (
+    <section className="picker" aria-label={t('picker.title')}>
+      <h2>{t('picker.title')}</h2>
+      <div className="picker-party"><span>{t('picker.party')}</span><Stepper label={t('picker.party')} value={party} max={12} onChange={(n) => (setParty(n), setTableId(null))} /></div>
+      <DayStrip value={date} today={plan.today} onChange={(d) => (setDate(d), setWanted(null), setTableId(null))} />
+      {services.length > 1 ? (
+        <Segmented<ServiceKey> label={t('picker.service')} value={service!} options={services.map((s) => ({ value: s, label: t(`service.${s}`) }))}
+          onChange={(s) => {
+            const first = nearestOpenings(all.filter((o) => o.service === s), target, 1)[0] ?? all.find((o) => o.service === s);
+            setWanted(first?.at ?? null);
+          }} />
+      ) : null}
+      {day.isPending ? <Loading /> : all.length === 0 ? <Empty title={t('picker.closed')}>{t('picker.closed_text')}</Empty> : (
+        <>
+          <div className="time-strip" ref={strip} role="group" aria-label={t('when.time')} inert={stale}>
+            {times.map((o) => (
+              <button key={o.at} type="button" aria-pressed={o.at === chosen?.at} data-none={o.free === 0 || undefined} onClick={() => setWanted(o.at)}>
+                <b>{f.time(o.at, market)}</b><small>{o.free ? t('card.free', { n: o.free }) : t('picker.none')}</small>
+              </button>
+            ))}
+          </div>
+          <div className="plan-tools">
+            {floors.length > 1 ? <div className="chips">{floors.map((fl, i) => <Chip key={fl.id} on={i === floorIndex} onClick={() => setFloorIndex(i)}>{fl.name}</Chip>)}</div> : <span />}
+            <Chip icon="sound" on={showSound} onClick={() => setShowSound(!showSound)}>{t('picker.sound')}</Chip>
+          </div>
+          {floor ? (
+            <div className="plan-box" ref={planBox} inert={stale}>
+              <FloorPlan floor={floor} title={t('picker.plan', { floor: floor.name })} selected={tableId} look={look} describe={describe}
+                onPick={(x) => {
+                  setTableId(x.id === tableId ? null : x.id);
+                  reveal(planBox.current?.querySelector(`[data-table="${CSS.escape(x.label)}"]`));
+                }}
+                party={(x) => (stateOf(x) === 'taken' ? Math.min(x.seats, Math.max(1, x.seats - (spread(x.id) % 2))) : 0)}
+                sun={showSound ? null : sun}
+                heat={showSound ? (x) => ambienceOf(floor, x).sound : undefined}
+                badge={(x) => (!tableId && suggestion?.id === x.id ? t('picker.good_fit') : null)}
+                fixtureName={(k) => (k === 'bar' || k === 'kitchen' || k === 'wc' ? t(`fixture.${k}`) : undefined)} />
+            </div>
+          ) : null}
+          {floor?.outdoor && floor.north !== undefined && sun && chosen && !showSound ? (
+            <p className="sun-line" data-up={sun.altitude > 2 || undefined}><Icon name="sun" size={18} />{t(sun.altitude <= 0 ? 'sun.down' : floor.tables.some((x) => inSun(floor, x, sun)) ? 'sun.hint' : 'sun.behind', { time: f.time(chosen.at, market) })}</p>
+          ) : null}
+          {!table && suggestion ? <p className="pick-hint"><Icon name="table" size={20} />{t('picker.tap')}</p> : null}
+          {showSound ? <p className="hint">{t('picker.sound_hint')}</p> : (
+            <ul className="legend">
+              <li data-look="free">{t('state.free')}</li><li data-look="held">{t('state.held')}</li><li data-look="taken">{t('state.taken')}</li><li data-look="too_small">{t('state.wrong_size')}</li>
+            </ul>
+          )}
+          {suggestion === null && service ? (
+            <div className="notice-box"><p>{t('picker.full', { n: party })}</p>
+              <Button kind="soft" icon="bell" busy={wait.isPending} onClick={() => wait.mutate({ venueId: venue.id, date, service, party }, { onSuccess: () => say(t('picker.waiting', { n: BRAND.waitlistHoldMinutes }), 'good') })}>{t('picker.wait')}</Button>
+            </div>
+          ) : null}
+        </>
+      )}
+
+      {table && tableFloor && chosen ? (
+        <div className="pick-bar" aria-live="polite">
+          <div>
+            <b>{t('table.name', { label: table.label })}</b><span>{t('table.seats', { n: table.seats })}</span>
+            {state === 'free' ? <p>{f.list(words(tableFloor, table))}{spell ? <span className="spell"><Icon name="sun" size={15} />{t(spell.from > chosen.at ? 'sun.from' : 'sun.until', { from: f.time(spell.from, market), to: f.time(spell.to, market) })}</span> : null}</p>
+              : state === 'too_small' ? <p>{t('table.too_small', { n: table.seats })}</p>
+                : state === 'too_big' ? <p>{t('table.too_big', { n: table.minParty })}</p>
+                  : <p>{t(state === 'held' ? 'table.held' : 'table.taken')} {nextFree ? t('table.free_at', { time: f.time(nextFree.at, market) }) : ''}</p>}
+          </div>
+          {state === 'free' ? <Button busy={busy} onClick={book}>{deposit ? t('table.hold', { price: f.money(deposit, market.currency) }) : t('table.book')}</Button>
+            : nextFree ? <Button kind="soft" onClick={() => setWanted(nextFree.at)}>{t('table.go_to', { time: f.time(nextFree.at, market) })}</Button> : null}
+        </div>
+      ) : null}
+      {chosen && venue.deposit.mode !== 'none' ? (
+        <p className="deposit-line"><Icon name="wallet" size={18} />{t('deposit.promise')} {deadline > now ? t('deposit.cancel_until', { when: f.parts(f.day(toLocal(deadline, market.timeZone).date, plan.today), f.time(deadline, market)) }) : t('deposit.no_free_cancel')}</p>
+      ) : null}
+    </section>
+  );
+}
+
+export function VenueScreen({ id, at, profile, onLook }: { id: string; at?: number; profile: GuestProfile; onLook?: (look: Viewing) => void }) {
+  const t = useText();
+  const f = useFormats();
+  const nav = useNav();
+  const api = useApi();
+  const venue = useVenue(id);
+  if (venue.isPending) return <Loading />;
+  if (venue.isError) return <Empty title={t('error.load')} action={<Button onClick={nav.back}>{t('kit.back')}</Button>} />;
+  const v = venue.data;
+  const hours = v.services.filter((s) => s.enabled);
+  const clock = (time: string) => f.time(Date.UTC(2026, 0, 1, 0, minutesOf(time)), { timeZone: 'UTC' });
+  return (
+    <div className="screen venue-screen">
+      <div className="venue-art"><VenueTable look={v.look} variant={v.name.length} /><IconButton icon="back" label={t('kit.back')} onClick={nav.back} /></div>
+      <div className="venue-intro"><div className="venue-head">
+        <h1>{v.name}</h1>
+        <p className="venue-line">{t('card.where', { what: kindLine(v, t, f), area: f.parts(v.area, v.town) })}</p>
+        {v.sample ? <p className="sample-note"><Icon name="bell" size={17} />{t('venue.sample')}</p> : null}
+        <div className="card-facts"><Rating value={v.rating} count={v.ratingCount} /><Way metres={distanceMetres(profile.home, v.location)} /><span><Icon name="wallet" size={17} />{t('card.each', { price: f.money(v.averagePerGuest, v.market.currency) })}</span>
+          {v.entryAge > 0 ? <span><Icon name="lock" size={16} />{t('card.from_age', { age: v.entryAge })}</span> : null}</div>
+        {v.about ? <p className="about" dir="auto">{v.about}</p> : null}
+      </div>
+      {v.offers.map((o) => <div key={o.id} className="offer wide" data-kind={o.kind}><small><Icon name={o.kind === 'event' ? 'ticket' : 'gift'} size={15} />{f.parts(t(o.kind === 'event' ? 'offer.event' : 'offer.offer'), f.list(o.services.map((s) => t(`service.${s}`))))}</small>{o.photo ? <img src={api.photoUrl(o.photo)} width={o.photo.width} height={o.photo.height} alt="" /> : null}<b dir="auto">{o.title}</b><span dir="auto">{o.body}</span></div>)}</div>
+      {v.photos.length ? <ul className="photos" aria-label={t('venue.photos')}>{v.photos.map((p, i) => <li key={p.id}><img src={api.photoUrl(p)} width={p.width} height={p.height} alt={t('photo.alt', { n: i + 1, name: v.name })} loading="lazy" /></li>)}</ul> : null}
+      <TablePicker venue={v} at={at} onLook={onLook} />
+      <div className="venue-rest"><section className="venue-block"><h2>{t('menu.title')}</h2>
+        {v.access !== 'ok' && v.servesAlcohol && v.access !== 'not_sold' ? <p className="hint">{t('menu.no_alcohol_shown')}</p> : null}
+        <Menu menu={v.menu} diets={profile.diets} currency={v.market.currency} /></section>
+      <section className="venue-block"><h2>{t('venue.good')}</h2>
+        <ul className="ticks">{v.features.map((x) => <li key={x}><Icon name="check" size={17} />{t(`feature.${x}`)}</li>)}{v.diets.map((x) => <li key={x}><Icon name="check" size={17} />{t(`diet.${x}`)}</li>)}</ul></section>
+      <section className="venue-block"><h2>{t('venue.hours')}</h2>
+        <dl className="hours">{hours.map((s) => <div key={s.key}><dt>{t(`service.${s.key}`)}</dt><dd>{clock(s.opens)}–{clock(s.closes)}<small>{t('venue.last', { time: clock(s.lastSeating) })}</small></dd></div>)}</dl></section>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,326 @@
+import { expect, test, type Browser, type Page } from '@playwright/test';
+
+// The real app against the real API, worker, Postgres and Redis. Every person has a browser of their own.
+
+// Close them, or their phones keep listening in the next test.
+test.afterEach(async ({ browser }) => {
+  for (const context of browser.contexts()) await context.close();
+});
+
+const unique = () => Math.random().toString(36).slice(2, 9);
+const PASSWORD = 'a long enough password';
+const OPERATOR = { email: 'operator@example.com', password: 'only-for-this-machine' };
+
+/** `problems` is what went wrong on the page, and everything it wanted but may not have. */
+async function newPage(browser: Browser, size = { width: 420, height: 860 }): Promise<{ page: Page; problems: string[] }> {
+  const context = await browser.newContext({ viewport: size, locale: 'en-GB', timezoneId: 'Europe/Amsterdam' });
+  const page = await context.newPage();
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(String(e)));
+  await context.exposeFunction('refused', (what: string) => void problems.push(what));
+  await context.addInitScript(() => document.addEventListener('securitypolicyviolation', (e) => (window as unknown as { refused: (x: string) => void }).refused(`${e.violatedDirective} ${e.blockedURI}`)));
+  // The land registry is not part of the test. Without an answer the app draws its own map.
+  await context.route(/pdok\.nl/, (route) => route.abort());
+  return { page, problems };
+}
+
+async function signUp(page: Page, name: string, path = '/'): Promise<string> {
+  const email = `${name.toLowerCase().replaceAll(' ', '.')}.${unique()}@example.com`;
+  await page.goto(path);
+  await page.getByRole('button', { name: 'Sign up with email' }).click();
+  await page.getByLabel('Your name').fill(name);
+  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Password').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Create account' }).click();
+  return email;
+}
+
+async function signIn(page: Page, who: { email: string; password: string }, path = '/'): Promise<void> {
+  await page.goto(path);
+  await page.getByRole('button', { name: 'I already have an account' }).click();
+  await page.getByLabel('Email').fill(who.email);
+  await page.getByLabel('Password').fill(who.password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+}
+
+const suggestion = (page: Page) => page.locator('[role=listbox]').getByRole('option').first();
+
+/** A new guest, all the way to their first list. */
+async function guest(browser: Browser, name = 'Noor Test', birth = '1994-03-02', town = 'Amsterdam', prepare: (page: Page) => Promise<void> = async () => {}) {
+  const { page, problems } = await newPage(browser);
+  await prepare(page);
+  const email = await signUp(page, name);
+  const next = page.getByRole('button', { name: 'Continue' });
+  await page.getByRole('combobox').fill(town);
+  await suggestion(page).click();
+  await next.click();
+  await page.locator('input[type=date]').fill(birth);
+  await next.click();
+  await page.getByRole('button', { name: 'Steak' }).click();
+  await next.click();
+  if (new Date().getFullYear() - Number(birth.slice(0, 4)) > 21) await next.click();
+  await page.getByRole('button', { name: 'Show me tables' }).click();
+  await expect(page.locator('.card').first()).toBeVisible();
+  return { page, problems, email };
+}
+
+/** Opens a venue for two, on the first day from `day` on that still has a table at the usual time. */
+async function visit(page: Page, name: string, day: number): Promise<void> {
+  await page.locator('.card', { hasText: name }).locator('.card-main').click();
+  await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+  for (let i = day; i < day + 5; i++) {
+    await page.locator('.day-strip button').nth(i).click();
+    await expect(page.locator('.plan-box:not([inert]) .floor-plan')).toBeVisible();
+    if (await page.locator('.table[data-look="free"]').count()) return;
+  }
+  throw new Error(`${name} is full all week`);
+}
+const table = (page: Page, label: string) => page.locator(`.table[data-table="${label}"]`);
+
+/** Takes the first free table and pays for it. */
+async function book(page: Page): Promise<string> {
+  const free = page.locator('.table[data-look="free"]').first();
+  const label = (await free.getAttribute('data-table'))!;
+  await free.click();
+  await page.getByRole('button', { name: /^Hold it for|^Book it/ }).click();
+  await page.getByRole('button', { name: /^Pay|^Confirm/ }).click();
+  await expect(page.locator('.ticket-status')).toHaveText('Confirmed');
+  return label;
+}
+
+test('a guest signs up, books, and is still signed in after a reload', async ({ browser }) => {
+  const { page, problems } = await guest(browser);
+  await visit(page, 'Rook & Rund', 6);
+  const free = page.locator('.table[data-look="free"]').first();
+  const label = (await free.getAttribute('data-table'))!;
+  await free.click();
+  await page.getByRole('button', { name: /^Hold it for/ }).click();
+  await expect(page.getByText(`Table ${label} is held for you`)).toBeVisible();
+  // Nobody should think that this is a real payment.
+  await expect(page.getByText('Test version: no real money moves.')).toBeVisible();
+  await page.getByRole('button', { name: /^Pay/ }).click();
+  await expect(page.locator('.ticket-status')).toHaveText('Confirmed');
+  const code = await page.locator('.ticket-code b').textContent();
+  await page.reload();
+  await expect(page.locator('.ticket-code b')).toHaveText(code!);
+  await page.getByRole('button', { name: 'You', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('button', { name: 'Sign up with email' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Sign up with email' })).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test('the far north and the deep south have their own places, and the map has them all', async ({ browser }) => {
+  const { page, problems } = await guest(browser, 'Femke Frisia', '1988-08-08', 'Leeuwarden');
+  await expect(page.locator('.card-line').first()).toContainText('Leeuwarden');
+  await page.getByLabel('Describe what you want').fill('steak in Maastricht');
+  await page.getByLabel('Describe what you want').press('Enter');
+  await expect(page.locator('.card-line').first()).toContainText('Maastricht');
+  await page.getByRole('button', { name: 'Show on the map' }).click();
+  for (let i = 0; i < 12; i++) await page.getByRole('button', { name: 'Zoom out' }).click({ force: true });
+  await page.getByRole('button', { name: /^Remove filter: steak/ }).click();
+  await expect.poll(async () => (await page.locator('.map-town').allTextContents()).reduce((n, x) => n + Number(x), 0)).toBeGreaterThan(65);
+  expect(problems).toEqual([]);
+});
+
+test('a table taken by one guest changes colour on another guest’s phone, and on the venue’s tablet', async ({ browser }) => {
+  const [a, b] = await Promise.all([guest(browser, 'Ada First'), guest(browser, 'Ben Second')]);
+  const host = await newPage(browser, { width: 1000, height: 800 });
+  await signIn(host.page, OPERATOR, '/venue-app');
+  await host.page.locator('.host-venue select').selectOption({ label: 'Rook & Rund' });
+  await expect(host.page.locator('.floor-plan')).toBeVisible();
+
+  await Promise.all([visit(a.page, 'Rook & Rund', 4), visit(b.page, 'Rook & Rund', 4)]);
+  const label = (await a.page.locator('.table[data-look="free"]').first().getAttribute('data-table'))!;
+  await expect(table(b.page, label)).toHaveAttribute('data-look', 'free');
+  await table(a.page, label).click();
+  await a.page.getByRole('button', { name: /^Hold it for/ }).click();
+  await expect(a.page.getByText(`Table ${label} is held for you`)).toBeVisible();
+  // Ben has not touched anything.
+  await expect(table(b.page, label)).toHaveAttribute('data-look', 'held', { timeout: 5000 });
+  await a.page.getByRole('button', { name: /^Pay/ }).click();
+  await expect(table(b.page, label)).toHaveAttribute('data-look', 'taken', { timeout: 5000 });
+  await expect(host.page.locator('.messages')).toContainText('Ada First');
+  expect([...a.problems, ...b.problems, ...host.problems]).toEqual([]);
+});
+
+test('friends answer without an account, and the host’s phone shows it at once', async ({ browser }) => {
+  const host = await guest(browser, 'Hanna Host');
+  await visit(host.page, 'Rook & Rund', 5);
+  await book(host.page);
+  await host.page.getByRole('button', { name: 'Make the link' }).click();
+  await expect(host.page.getByText('1 of 2 are coming')).toBeVisible();
+  const link = (await host.page.getByRole('link', { name: 'See what they see' }).getAttribute('href'))!;
+  const friend = await newPage(browser);
+  await friend.page.goto(link);
+  await expect(friend.page.getByRole('heading', { name: 'Hanna saved you a chair' })).toBeVisible();
+  await friend.page.getByLabel('Your name').fill('Fien');
+  await friend.page.locator('.seat[data-state="free"]').first().click();
+  await friend.page.getByRole('button', { name: /^vegan$/i }).click();
+  await friend.page.getByRole('button', { name: 'I am coming' }).click();
+  await expect(friend.page.getByText('See you there, Fien.')).toBeVisible();
+  await expect(host.page.getByText('2 of 2 are coming')).toBeVisible({ timeout: 5000 });
+  await expect(host.page.locator('.invite')).not.toContainText(/vegan/i);
+  // Coming back on the same phone changes the answer instead of adding a second one.
+  await friend.page.reload();
+  await friend.page.getByRole('button', { name: 'Change my answer' }).click();
+  await friend.page.getByRole('button', { name: 'I cannot make it' }).click();
+  await expect(host.page.getByText('1 of 2 are coming')).toBeVisible({ timeout: 5000 });
+  expect([...host.problems, ...friend.problems]).toEqual([]);
+});
+
+test('somebody under eighteen never sees a bar', async ({ browser }) => {
+  const year = new Date().getFullYear() - 17;
+  const { page } = await guest(browser, 'Tim Teen', `${year}-01-02`);
+  await page.getByRole('button', { name: 'Bars' }).click();
+  await expect(page.locator('.gate')).toBeVisible();
+  await expect(page.locator('.card', { hasText: 'Avondrood' })).toHaveCount(0);
+  // Nor by typing the address.
+  await page.goto('/venue/eu_avondrood');
+  await expect(page.getByRole('button', { name: /^Hold it for|^Book it/ })).toHaveCount(0);
+});
+
+test('an owner opens a new bar, the operator lets it in, a colleague joins, and a guest books it', async ({ browser }) => {
+  const name = `Bar ${unique()}`;
+  const colleague = await newPage(browser, { width: 1000, height: 800 });
+  const colleagueEmail = await signUp(colleague.page, 'Cas Colleague', '/venue-app');
+  await expect(colleague.page.getByText('List your first place')).toBeVisible();
+
+  const owner = await newPage(browser, { width: 1100, height: 860 });
+  await signUp(owner.page, 'Olivia Owner', '/venue-app');
+  await owner.page.locator('.scroller').getByRole('button', { name: 'New place' }).click();
+  await owner.page.getByRole('button', { name: 'Bar', exact: true }).click();
+  await owner.page.getByLabel('Name').fill(name);
+  await owner.page.getByRole('combobox', { name: 'Where is your door?' }).fill('1015');
+  await suggestion(owner.page).click();
+  await owner.page.getByLabel('Chamber of Commerce number').fill('12345678');
+  await owner.page.locator('.new-venue .chip').first().click();
+  await owner.page.getByRole('button', { name: 'Continue' }).click();
+  await owner.page.getByRole('button', { name: 'Open for bookings' }).click();
+  await expect(owner.page.locator('.host-venue select')).toContainText(name);
+  await expect(owner.page.getByText('We are checking this place.')).toBeVisible();
+
+  // A picture, through the real upload.
+  await owner.page.getByRole('button', { name: 'Deposit' }).click();
+  const png = await owner.page.evaluate(async () => {
+    const c = Object.assign(document.createElement('canvas'), { width: 2400, height: 1600 });
+    const g = c.getContext('2d')!;
+    g.fillStyle = '#a43'; g.fillRect(0, 0, 2400, 1600); g.fillStyle = '#fdf2d8'; g.fillRect(600, 300, 1200, 1000);
+    return c.toDataURL('image/png').split(',')[1]!;
+  });
+  await owner.page.getByLabel('Add photos').setInputFiles({ name: 'room.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+  await expect(owner.page.locator('.photo-edit img')).toHaveCount(1);
+
+  await owner.page.getByLabel('Email of their account').fill(colleagueEmail);
+  await owner.page.getByRole('button', { name: 'Add to the team' }).click();
+  await expect(owner.page.locator('.team')).toContainText('Cas Colleague');
+  // The colleague's tablet notices by itself, and shows a host only the evening.
+  await expect(colleague.page.locator('.host-venue select')).toContainText(name, { timeout: 10_000 });
+  await expect(colleague.page.locator('.host-tabs button')).toHaveCount(1);
+
+  const { page } = await guest(browser);
+  await page.getByRole('button', { name: 'Bars' }).click();
+  await expect(page.locator('.card').first()).toBeVisible();
+  await expect(page.locator('.card', { hasText: name })).toHaveCount(0);
+
+  const boss = await newPage(browser, { width: 1000, height: 800 });
+  await signIn(boss.page, OPERATOR, '/venue-app');
+  await boss.page.getByRole('button', { name: 'To check' }).click();
+  await boss.page.locator('.to-check', { hasText: name }).getByRole('button', { name: 'Approve' }).click();
+  await expect(boss.page.locator('.to-check', { hasText: name })).toHaveCount(0);
+  // The owner's tablet hears about it.
+  await expect(owner.page.getByText('We are checking this place.')).toHaveCount(0, { timeout: 5000 });
+
+  await page.reload();
+  await page.getByRole('button', { name: 'Bars' }).click();
+  await visit(page, name, 1);
+  await expect.poll(() => page.locator('.photos img, .venue-photos img, .venue-screen img').first().evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(100);
+  await book(page);
+  await expect(owner.page.locator('.messages')).toContainText('Noor Test');
+  expect([...owner.problems, ...colleague.problems, ...boss.problems]).toEqual([]);
+});
+
+test('losing the connection for a while loses nothing', async ({ browser }) => {
+  const { page } = await guest(browser);
+  await visit(page, 'Osteria Zevenbrug', 4);
+  const label = (await page.locator('.table[data-look="free"]').first().getAttribute('data-table'))!;
+  await table(page, label).click();
+  await page.context().setOffline(true);
+  await page.getByRole('button', { name: /^Hold it for/ }).click();
+  await expect(page.locator('.messages')).toContainText('No connection', { timeout: 15_000 });
+  await page.context().setOffline(false);
+  await page.getByRole('button', { name: /^Hold it for/ }).click();
+  await expect(page.getByText(`Table ${label} is held for you`)).toBeVisible();
+});
+
+test('streets and addresses come from the land registry, when it answers', async ({ browser }) => {
+  const tiles: string[] = [];
+  const { page, problems } = await guest(browser, 'Sterre Street', '1990-01-01', 'Utrecht', async (p) => {
+    await p.context().unroute(/pdok\.nl/);
+    await p.context().route('https://service.pdok.nl/**', (route) => {
+      tiles.push(route.request().url());
+      return route.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64') });
+    });
+    // Exactly what the service says for this question.
+    await p.context().route('https://api.pdok.nl/**', (route) => route.fulfill({
+      contentType: 'application/json', headers: { 'access-control-allow-origin': '*' },
+      body: JSON.stringify({ response: { numFound: 1, docs: [{ weergavenaam: 'Damrak 1, 1012LG Amsterdam', id: 'adr-8f4d573be765b4c80dd635ba73747903', centroide_ll: 'POINT(4.89803846 52.37714446)' }] } }),
+    }));
+  });
+  await page.locator('.place-button').click();
+  await expect.poll(() => tiles.length).toBeGreaterThan(3);
+  expect(tiles[0]).toMatch(/^https:\/\/service\.pdok\.nl\/brt\/achtergrondkaart\/wmts\/v2_0\/grijs\/EPSG:3857\/\d+\/\d+\/\d+\.png$/);
+  await page.getByRole('combobox', { name: 'Where from?' }).fill('damrak 1');
+  await page.getByRole('option', { name: 'Damrak 1' }).click();
+  await page.getByRole('button', { name: 'Start from here' }).click();
+  await expect(page.locator('.place-button')).toContainText('Amsterdam');
+  expect(problems).toEqual([]);
+});
+
+/** Just enough of Stripe to check that our side talks to it in the right order. */
+const FAKE_STRIPE = `
+  window.stripeCalls = [];
+  window.Stripe = (key) => ({
+    elements: (o) => ({
+      create: () => ({ mount: (at) => { at.innerHTML = '<label>Card <input id="pretend-card"></label>'; window.stripeCalls.push(['elements', key, o.amount, o.currency]); }, destroy() {}, on() {} }),
+      submit: async () => (document.getElementById('pretend-card').value ? {} : { error: { type: 'validation_error' } }),
+    }),
+    createConfirmationToken: async (o) => (window.stripeCalls.push(['token', o.params.return_url]), { confirmationToken: { id: document.getElementById('pretend-card').value } }),
+    handleNextAction: async (o) => (window.stripeCalls.push(['approve', o.clientSecret]), await window.bank?.(), {}),
+  });`;
+
+test('paying by card: an empty form, a refused card, then one the bank wants to check', async ({ browser, request }) => {
+  const { page, problems } = await guest(browser, 'Carla Card', '1991-01-01', 'Amsterdam', async (p) => {
+    await p.route('**/v1/settings', async (route) => {
+      const response = await route.fetch();
+      return route.fulfill({ response, json: { ...await response.json(), stripe: 'pk_test_from_the_test' } });
+    });
+  });
+  await page.route('https://js.stripe.com/**', (route) => route.fulfill({ contentType: 'text/javascript', body: FAKE_STRIPE }));
+  await visit(page, 'Rook & Rund', 3);
+  await page.locator('.table[data-look="free"]').first().click();
+  await page.getByRole('button', { name: /^Hold it for/ }).click();
+  const [card, pay] = [page.getByLabel('Card'), page.getByRole('button', { name: /^Pay/ })];
+  await expect(card).toBeVisible();
+  await pay.click();
+  await expect(page.locator('.ticket-status')).toHaveCount(0);
+  await card.fill('declined');
+  await pay.click();
+  await expect(page.locator('.messages')).toContainText('The payment was refused');
+  // The bank approves, and tells the server through the webhook.
+  await page.exposeFunction('bank', async () => {
+    const id = page.url().split('/').pop();
+    await request.post('/v1/webhooks/payments', { data: { type: 'paid', reservationId: id, ref: `pi_${id}`, amount: 3000 } });
+  });
+  await card.fill('needs_guest');
+  await pay.click();
+  await expect(page.locator('.ticket-status')).toHaveText('Confirmed', { timeout: 10_000 });
+  const calls = await page.evaluate(() => (window as unknown as { stripeCalls: unknown[][] }).stripeCalls);
+  expect(calls[0]).toEqual(['elements', 'pk_test_from_the_test', 3000, 'eur']);
+  expect(calls.filter(([what]) => what === 'approve')).toEqual([['approve', 'fake_secret']]);
+  expect(problems).toEqual([]);
+  // And the policy is really there: something it does not allow is stopped.
+  expect(await page.evaluate(() => fetch('https://elsewhere.example/').then(() => 'sent', () => 'stopped'))).toBe('stopped');
+  await expect.poll(() => problems).toEqual(['connect-src https://elsewhere.example/']);
+});
