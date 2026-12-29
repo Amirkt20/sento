@@ -9,7 +9,8 @@
     "migrate": "tsx --env-file-if-exists=../../.env scripts/migrate.ts",
     "seed": "tsx --env-file-if-exists=../../.env scripts/seed.ts",
     "load": "npm run -s build && tsx scripts/load.ts",
-    "build": "esbuild src/main.ts scripts/migrate.ts scripts/seed.ts --bundle --platform=node --target=node22 --format=esm --outdir=dist --out-extension:.js=.mjs --entry-names=[name] --packages=external --alias:@sento/core=../../packages/core/src/index.ts --alias:@sento/seed=../../packages/seed/src/index.ts --sourcemap"
+    "check": "tsx --env-file-if-exists=../../.env scripts/check.ts",
+    "build": "esbuild src/main.ts scripts/migrate.ts scripts/seed.ts scripts/check.ts --bundle --platform=node --target=node22 --format=esm --outdir=dist --out-extension:.js=.mjs --entry-names=[name] --packages=external --alias:@sento/core=../../packages/core/src/index.ts --alias:@sento/seed=../../packages/seed/src/index.ts --sourcemap"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.0",

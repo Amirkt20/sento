@@ -40,6 +40,13 @@ describe('a payment the bank wants to check first', () => {
     expect(await w.accounts()).toEqual({ processor: 3000, deposits: -3000 });
   });
 
+  it('is not our business when it is for something else on the same Stripe account', async () => {
+    expect((await webhook({ id: 'shop_order_7' })).status).toBe(204);
+    expect((await webhook({ id: 'nothing' })).status).toBe(204);
+    // One that looks like ours and is not there has to be looked into.
+    expect((await webhook({ id: 'eu_nobody' })).status).toBe(404);
+  });
+
   it('still counts when it lands after the hold, if the table is free', async () => {
     const guest = await w.join();
     const held = await w.hold(guest);

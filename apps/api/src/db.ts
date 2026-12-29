@@ -52,6 +52,11 @@ export class Databases {
     return p;
   }
 
+  /** Whether this could be an id of ours. */
+  owns(id: string): boolean {
+    return this.regions.has(id.split('_')[0]!);
+  }
+
   forId(id: string): pg.Pool {
     return this.region(regionOf(id));
   }

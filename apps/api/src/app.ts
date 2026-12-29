@@ -393,7 +393,8 @@ export async function makeApp(s: Services, mailer: Mailer): Promise<FastifyInsta
         const signature = request.headers['stripe-signature'];
         const event = s.payments.readEvent(request.body as Buffer, typeof signature === 'string' ? signature : undefined);
         const { type, ref, reservationId, amount } = event;
-        if (type !== 'ignored' && ref && reservationId && amount) await (type === 'paid' ? bookings.paid(reservationId, ref, amount) : bookings.refundFailed(reservationId, ref, amount));
+        // The same Stripe account can take payments for other things too. Those are not ours to answer for.
+        if (type !== 'ignored' && ref && reservationId && amount && s.dbs.owns(reservationId)) await (type === 'paid' ? bookings.paid(reservationId, ref, amount) : bookings.refundFailed(reservationId, ref, amount));
         return reply.code(204).send();
       });
     });

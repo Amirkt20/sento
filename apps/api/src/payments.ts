@@ -98,7 +98,8 @@ export class FakePayments implements PaymentProvider {
 
 type StripeSettings = Partial<Pick<Settings, 'STRIPE_SECRET_KEY' | 'STRIPE_WEBHOOK_SECRET' | 'STRIPE_PAYMENT_METHODS' | 'STRIPE_API_BASE'>>;
 
-function connect({ STRIPE_SECRET_KEY, STRIPE_API_BASE }: StripeSettings): Stripe {
+/** With `STRIPE_API_BASE`, a stand-in on this computer. */
+export function connect({ STRIPE_SECRET_KEY, STRIPE_API_BASE }: StripeSettings): Stripe {
   const base = STRIPE_API_BASE ? new URL(STRIPE_API_BASE) : null;
   return new Stripe(STRIPE_SECRET_KEY!, {
     maxNetworkRetries: 2, timeout: 15_000, appInfo: { name: BRAND.slug },

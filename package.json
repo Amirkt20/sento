@@ -23,6 +23,7 @@
     "build:demo": "npm run build:demo -w @sento/web",
     "db:migrate": "npm run migrate -w @sento/api",
     "db:seed": "npm run seed -w @sento/api",
+    "check": "npm run check -w @sento/api",
     "load": "npm run load -w @sento/api --"
   },
   "devDependencies": {
