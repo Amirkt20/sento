@@ -36,8 +36,11 @@ function GoogleButton({ onToken }: { onToken: (idToken: string) => void }) {
   useEffect(() => {
     if (!clientId) return;
     const start = () => {
+      if (!box.current) return; // gone to another screen while Google was loading
       window.google!.accounts.id.initialize({ client_id: clientId, callback: (r: { credential: string }) => onToken(r.credential) });
-      window.google!.accounts.id.renderButton(box.current!, { theme: 'filled_black', size: 'large', shape: 'pill', width: 320 });
+      // As wide as the button under it. Google allows 200 to 400.
+      const width = Math.max(200, Math.min(400, box.current.clientWidth));
+      window.google!.accounts.id.renderButton(box.current, { theme: 'filled_black', size: 'large', shape: 'pill', text: 'continue_with', locale: 'en', width });
     };
     if (window.google) return start();
     const script = document.createElement('script');
