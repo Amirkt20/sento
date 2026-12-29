@@ -32,6 +32,8 @@ export interface Payee {
   name: string;
   country: string;
   email: string;
+  /** Where guests find it. */
+  page: string;
 }
 
 export interface PaymentProvider {
@@ -216,9 +218,14 @@ export class StripePayments implements PaymentProvider {
     const { accounts, accountLinks } = this.stripe.v2.core;
     const id = account ?? (await accounts.create({
       display_name: venue.name, contact_email: venue.email, dashboard: 'express', identity: { country: venue.country.toLowerCase() },
-      configuration: { recipient: { capabilities: { stripe_balance: { stripe_transfers: { requested: true } } } } },
-      // The guest pays us, and we pay the venue. So what Stripe costs is ours, and so is a balance that drops below zero.
-      defaults: { responsibilities: { fees_collector: 'application', losses_collector: 'application' } },
+      // Stripe deals with the venue itself, and carries the risk of that. It only does so for a merchant, even for one that
+      // takes no payments of its own. A platform that wants to carry it has to apply for that.
+      configuration: { recipient: { capabilities: { stripe_balance: { stripe_transfers: { requested: true } } } }, merchant: {} },
+      defaults: {
+        responsibilities: { fees_collector: 'stripe', losses_collector: 'stripe' },
+        // Whatever we know already is a question less for the owner.
+        profile: { business_url: venue.page, doing_business_as: venue.name, product_description: `Food and drinks. Guests book a table through ${BRAND.name}.` },
+      },
       metadata: { venue_id: venue.id },
     }, { idempotencyKey: `account:${venue.id}:${venue.email}` })).id;
     const link = await accountLinks.create({

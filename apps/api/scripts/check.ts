@@ -64,36 +64,14 @@ async function checkStripe(): Promise<void> {
     await step(`${type} sends the guest to the bank, and can be closed`, () => atTheBank({ payment_method_data: { type, billing_details: { name: 'Check' } } }));
   }
 
-  await step('a venue can enter its bank details', async () => {
-    const { account, url } = await payments.payoutLink(null, { id, name: 'Check', country: 'NL', email: 'check@example.com' }, `${web}/venue-app`);
-    expect(url.startsWith('https://'), url);
+  await step('a venue can enter its bank details, and gets nothing before that is done', async () => {
+    const { account, url } = await payments.payoutLink(null, { id, name: 'Check', country: 'NL', email: 'check@example.com', page: `${web}/` }, `${web}/venue-app`);
+    expect(url.startsWith('https://connect.stripe.com/'), url);
     expect(!(await payments.canReceive(account)), 'it can receive money already');
-    await stripe.v2.core.accounts.close(account);
+    await stripe.v2.core.accounts.close(account, { applied_configurations: ['merchant', 'recipient'] });
   });
-  if (paid) await step('a venue is paid out of the guest’s payment', async () => {
-    // What a venue tells Stripe on Stripe's own pages, in the values that Stripe gives for tests.
-    const venue = await stripe.accounts.create({
-      country: 'NL', business_type: 'individual', capabilities: { transfers: { requested: true } },
-      controller: { stripe_dashboard: { type: 'none' }, fees: { payer: 'application' }, losses: { payments: 'application' }, requirement_collection: 'application' },
-      individual: {
-        first_name: 'Jenny', last_name: 'Rosen', email: 'jenny.rosen@example.com', phone: '+31612345678', dob: { day: 1, month: 1, year: 1901 },
-        address: { line1: 'address_full_match', city: 'Amsterdam', postal_code: '1012 AB', country: 'NL' },
-      },
-      business_profile: { name: 'Check', mcc: '5812', product_description: 'A restaurant that does not exist' },
-      external_account: { object: 'bank_account', country: 'NL', currency: 'eur', account_number: 'NL39RABO0300065264' },
-      tos_acceptance: { date: Math.floor(Date.now() / 1000), ip: '8.8.8.8' },
-    });
-    try {
-      const until = Date.now() + 40_000;
-      while (!(await payments.canReceive(venue.id))) {
-        if (Date.now() > until) throw new Error(`Stripe still wants: ${(await stripe.accounts.retrieve(venue.id)).requirements?.currently_due?.join(', ') || 'to look at it'}`);
-        await new Promise((done) => setTimeout(done, 2000));
-      }
-      await payments.transfer({ account: venue.id, amount: 500, currency: 'EUR', payment: paid }, `transfer:${id}`);
-    } finally {
-      await stripe.accounts.del(venue.id);
-    }
-  });
+  // The last step needs a person, who agrees to Stripe's terms on Stripe's own page.
+  console.log('note    to see a venue being paid: list one, open its settings, and enter bank details with the test data that Stripe offers there');
 }
 
 if (config.PAYMENTS !== 'stripe') console.log('note    no keys of Stripe, so payments are pretended');

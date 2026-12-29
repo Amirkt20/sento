@@ -369,7 +369,7 @@ export async function makeApp(s: Services, mailer: Mailer): Promise<FastifyInsta
       });
       venue.get('/balance', { ...owner, schema: { tags: ['venue'], ...at } }, async (r) => partners.balance(r.params.id));
       venue.post('/payouts', { ...owner, schema: { tags: ['venue'], ...at, description: 'A link to enter bank details with the payment processor, and later to see the payouts there.' } },
-        async (r) => partners.payoutLink(r.params.id, await me(r), `${config.WEB_ORIGIN.split(',')[0]}/venue-app/${r.params.id}`));
+        async (r) => partners.payoutLink(r.params.id, await me(r), config.WEB_ORIGIN.split(',')[0]!));
     }, { prefix: '/partner/venues/:id' });
 
     live(v1, s);

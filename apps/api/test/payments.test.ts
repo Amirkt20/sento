@@ -333,7 +333,7 @@ describe('Stripe', () => {
       status: 200, body: path.endsWith('/account_links') ? { url: 'https://connect.stripe.example' } : method === 'POST' ? { id: 'acct_1' }
         : { id: 'acct_1', configuration: { recipient: { capabilities: { stripe_balance: { stripe_transfers: { status } } } } } },
     });
-    const venue = { id: 'eu_v1', name: 'Rook & Rund', country: 'NL', email: 'owner@example.com' };
+    const venue = { id: 'eu_v1', name: 'Rook & Rund', country: 'NL', email: 'owner@example.com', page: 'https://sento.example/venue/eu_v1' };
     const back = 'https://sento.example/venue-app/eu_v1';
     const asked = async (account: string | null) => {
       seen.length = 0;
@@ -344,7 +344,8 @@ describe('Stripe', () => {
     expect(await asked(null)).toEqual(onboarding);
     expect(seen[0]).toMatchObject({ method: 'POST', url: '/v2/core/accounts', json: {
       display_name: 'Rook & Rund', contact_email: 'owner@example.com', dashboard: 'express', identity: { country: 'nl' }, metadata: { venue_id: 'eu_v1' },
-      configuration: { recipient: { capabilities: { stripe_balance: { stripe_transfers: { requested: true } } } } }, defaults: { responsibilities: { fees_collector: 'application', losses_collector: 'application' } },
+      configuration: { recipient: { capabilities: { stripe_balance: { stripe_transfers: { requested: true } } } }, merchant: {} },
+      defaults: { responsibilities: { fees_collector: 'stripe', losses_collector: 'stripe' }, profile: { business_url: 'https://sento.example/venue/eu_v1', doing_business_as: 'Rook & Rund' } },
     } });
     expect([await asked('acct_1'), seen.some((s) => s.method === 'POST' && s.url === '/v2/core/accounts'), await stripe.canReceive('acct_1')]).toEqual([onboarding, false, false]);
     status = 'active';
