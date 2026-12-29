@@ -269,7 +269,7 @@ export function CountryMap({ home, people = [], pins = [], towns = [], selected,
       {me ? <span className="map-me" style={me} data-far={far || undefined}><span className="sr">{t('map.you')}</span></span> : null}
       {people.map((p) => {
         const s = place(p.at);
-        return s ? <span key={`${p.name}${p.at.lat}`} className="map-friend" style={s}>{p.name}</span> : null;
+        return s ? <span key={`${p.name}${p.at.lat}`} className="map-friend" style={s} data-far={far || undefined}>{p.name}</span> : null;
       })}
       {far ? bubbles.map((b) => {
         const s = place(b.at);

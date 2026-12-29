@@ -226,6 +226,7 @@ export function Explore({ profile }: { profile: GuestProfile }) {
   const cards = result.data?.cards ?? [];
   // Tonight's offers are for tonight: no use in one from the other end of the country.
   const offers = cards.filter((c) => c.offer && c.ways[0]! < 20_000).slice(0, 6);
+  const onThen = plan.date === plan.today ? t('explore.on_today') : plan.date === addDays(plan.today, 1) ? t('explore.on_tomorrow') : t('explore.on_day', { day: f.day(plan.date, plan.today) });
   const activeFilters = filters.tastes.length + filters.drinks.length + filters.moods.length + filters.diets.length + filters.features.length
     + Number(filters.maxPrice !== null) + Number(filters.offersOnly) + Number(filters.openOnly) + Number(filters.sunny) + Number(filters.within !== undefined) + Number(filters.name !== '');
   const access = result.data?.access;
@@ -348,8 +349,8 @@ export function Explore({ profile }: { profile: GuestProfile }) {
         <>
           {elsewhere && !elsewhere.within && cards.every((c) => c.ways[0]! > 6000) ? <p className="hint nearest">{t('explore.nearest', { place: elsewhere.label })}</p> : null}
           {offers.length > 1 && !activeFilters ? (
-            <section className="offers" aria-label={t('explore.today')}>
-              <h2>{t('explore.today')}</h2>
+            <section className="offers" aria-label={onThen}>
+              <h2>{onThen}</h2>
               <div className="rail">
                 {offers.map((c) => (
                   <button key={c.id} type="button" className="offer" onClick={() => nav.go({ name: 'venue', id: c.id })}>
