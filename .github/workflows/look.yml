@@ -2,7 +2,7 @@
 name: look
 on:
   push:
-    branches: [try/look]
+    branches: [try/accounts]
 permissions:
   contents: read
 jobs:
