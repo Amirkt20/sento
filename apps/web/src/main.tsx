@@ -17,6 +17,7 @@ const api = httpApi({ base, approve: approvePayment });
 const [, part, token = ''] = location.pathname.split('/');
 const load = (): Promise<ComponentType> => {
   switch (part) {
+    case 'pay-check': return import('./guest/PayCheck.tsx').then((m) => () => <m.PayCheck />);
     case 'venue-app': return import('./venue/VenueApp.tsx').then((m) => () => <m.VenueApp />);
     case 'join': return import('./guest/Party.tsx').then((m) => () => <m.Join token={token} />);
     case 'reset': return import('./guest/Welcome.tsx').then((m) => () => <m.ResetPassword token={token} />);

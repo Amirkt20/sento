@@ -1,0 +1,21 @@
+# Only on this temporary branch: opens the real payment form in a browser and keeps pictures of it.
+name: look
+on:
+  push:
+    branches: [try/look]
+permissions:
+  contents: read
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with: { sparse-checkout: look, persist-credentials: false }
+      - uses: actions/setup-node@v6
+        with: { node-version: 24 }
+      - run: npm init -y > /dev/null && npm i --no-fund --no-audit playwright@1.63 && npx playwright install --with-deps chromium
+      - run: node look/look.mjs
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with: { name: pictures, path: pictures, retention-days: 1 }
