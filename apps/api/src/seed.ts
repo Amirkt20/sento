@@ -47,6 +47,16 @@ async function finish(db: Db, list: readonly Reservation[]): Promise<void> {
   await payVenues(db, list.map((r) => r.id));
 }
 
+/** Invented evenings nobody looks at any more, with their payments and their lines in the books. */
+async function forgetOld(db: Db, venueId: string, before: string): Promise<void> {
+  const { rows } = await db.query<{ id: string }>('SELECT id FROM reservations WHERE venue_id = $1 AND sample AND business_date < $2', [venueId, before]);
+  if (rows.length === 0) return;
+  const ids = rows.map((r) => r.id);
+  await db.query('DELETE FROM ledger WHERE reservation_id = ANY($1)', [ids]);
+  await db.query('DELETE FROM payments WHERE reservation_id = ANY($1)', [ids]);
+  await db.query('DELETE FROM reservations WHERE id = ANY($1)', [ids]);
+}
+
 /** The sample evening has happened: most came, a few did not. */
 function happened(r: Reservation, average: number): Reservation {
   const rnd = seeded(`${r.id}|past`);
@@ -97,7 +107,7 @@ export async function seed(s: Services, options: SeedOptions): Promise<{ venues:
   return count;
 }
 
-export const SAMPLE_DAYS = { daysBack: 7, daysAhead: 10 } as const;
+export const SAMPLE_DAYS = { daysBack: 14, daysAhead: 10 } as const;
 
 /** For the day the first real venues come: guests no longer see the invented ones. Bookings and books stay as they are. */
 export async function hideSamples(s: Services): Promise<number> {
@@ -108,8 +118,8 @@ export async function hideSamples(s: Services): Promise<number> {
 
 /**
  * Keeps the samples alive on a site that stays up: evenings that are over get
- * their ending, new days get their bookings, and offers that have run out start
- * again. Real guests' bookings at a sample venue are left alone.
+ * their ending, new days get their bookings, old ones make room, and offers that
+ * have run out start again. Real guests' bookings at a sample venue are left alone.
  */
 export async function keepSamplesFresh(s: Services): Promise<void> {
   for (const venue of samplesOf(s)) {
@@ -126,6 +136,7 @@ export async function keepSamplesFresh(s: Services): Promise<void> {
         await finish(db, bookingsOf(venue, market, over.rows[0].day, days, s.now()).filter((r) => ended.has(r.id)));
       }
       await insertAll(db, market, bookingsOf(venue, market, today, SAMPLE_DAYS.daysAhead + 1, s.now()));
+      await forgetOld(db, venue.id, addDays(today, -SAMPLE_DAYS.daysBack));
       const fresh = new Map(venue.offers.map((o) => [o.id, o]));
       const offers = rows[0].offers.map((o) => (o.to < today && fresh.has(o.id) ? { ...o, from: fresh.get(o.id)!.from, to: fresh.get(o.id)!.to } : o));
       if (JSON.stringify(offers) !== JSON.stringify(rows[0].offers)) await db.query(`UPDATE venues SET doc = jsonb_set(doc, '{offers}', $2) WHERE id = $1`, [venue.id, JSON.stringify(offers)]);

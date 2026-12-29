@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  BRAND, canArrive, canSayLate, freeCancelUntil, graceEnds, planCancel, settleBill, toLocal,
+  BRAND, calendarFile, canArrive, canSayLate, freeCancelUntil, graceEnds, planCancel, settleBill, toLocal,
   type Market, type Diet, type GuestReservation, type Occasion, type PayInput,
 } from '@sento/core';
 import { useAction, useApi, useMarkets, useNotices, useNow, useReservations } from '../api/context.tsx';
@@ -144,6 +144,25 @@ function CancelSheet({ r, market, onClose }: { r: GuestReservation; market: Mark
   );
 }
 
+/** Hands the evening to whatever calendar the phone has. */
+function CalendarButton({ r }: { r: GuestReservation }) {
+  const t = useText();
+  const f = useFormats();
+  const save = () => {
+    const file = calendarFile({
+      id: r.id, title: t('calendar.title', { venue: r.venue.name, table: r.tableLabel }), place: f.parts(r.venue.name, r.venue.area, r.venue.town), at: r.venue.location,
+      startsAt: r.startsAt, endsAt: r.endsAt, text: t('calendar.text', { table: r.tableLabel, n: r.party, code: r.code }), link: `${location.origin}/booking/${r.id}`, remindMinutes: 120,
+    }, Date.now());
+    const href = URL.createObjectURL(new Blob([file], { type: 'text/calendar;charset=utf-8' }));
+    const link = Object.assign(document.createElement('a'), { href, download: `${BRAND.slug}-${r.code}.ics` });
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(href), 30_000);
+  };
+  return <Button wide kind="line" icon="calendar" onClick={save}>{t('booking.calendar')}</Button>;
+}
+
 /** Some banks send the guest away and back again. The money has arrived; the message that says so is a second behind. */
 const backFromBank = () => new URLSearchParams(location.search).get('redirect_status') === 'succeeded';
 
@@ -189,6 +208,7 @@ export function BookingScreen({ id }: { id: string }) {
           {canSayLate(r.venue, r, now) ? <Button wide kind="soft" icon="clock" busy={busy} onClick={() => run(() => late.mutateAsync(r.id))}>{t('booking.late')}</Button> : null}
           {r.lateMinutes ? <p className="good-note"><Icon name="clock" size={18} />{t('booking.late_ok', { time: f.time(graceEnds(r.venue.deposit, start, r.lateMinutes), market) })}</p> : null}
           <a className="button line wide" target="_blank" rel="noreferrer" href={`https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`}><Icon name="map" size={18} /><span>{t('booking.route')}</span></a>
+          {api.mode === 'live' ? <CalendarButton r={r} /> : null}
           {now <= graceEnds(r.venue.deposit, start) && !r.arrivedAt ? <button type="button" className="text-link" onClick={() => setLeaving(true)}>{t('booking.cancel')}</button> : null}
         </div>
       ) : null}

@@ -1,5 +1,6 @@
 import type pg from 'pg';
 import { businessDate, MINUTE, SentoError, type Notice } from '@sento/core';
+import { NOBODY } from './config.ts';
 import { mailFor, newVenueMail, verdictMail, type Mailer } from './mail.ts';
 import { relayOutbox } from './outbox.ts';
 import { keepSamplesFresh } from './seed.ts';
@@ -141,7 +142,7 @@ export class Worker {
       case 'new_venue': {
         const to = this.s.config.OPERATOR_EMAIL;
         const venue = (await this.s.partners.waiting()).find((v) => v.id === job.payload.venueId);
-        if (!to || !venue) return;
+        if (to === NOBODY || !venue) return;
         const { subject, text } = newVenueMail(venue, this.web);
         return this.mailer.send(to, subject, text);
       }
@@ -177,8 +178,8 @@ export class Worker {
     });
     if (!user) return;
     const r = await this.s.bookings.byId(notice.reservationId);
-    const mail = mailFor(notice.kind, r, await this.s.market(r.venue.marketId), this.web);
-    if (mail) await this.mailer.send(user.email, mail.subject, mail.text);
+    const mail = mailFor(notice.kind, r, await this.s.market(r.venue.marketId), this.web, this.s.now());
+    if (mail) await this.mailer.send(user.email, mail.subject, mail.text, mail.calendar);
   }
 
   private async tidy(pool: pg.Pool): Promise<void> {

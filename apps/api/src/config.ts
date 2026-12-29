@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import { BRAND } from '@sento/core';
 
+/** The address nobody reads, until there is an operator with a real one. */
+export const NOBODY = 'operator@example.com';
+
 const yes = z.enum(['yes', 'no']).transform((v) => v === 'yes');
 
 const Env = z.object({
@@ -43,7 +46,7 @@ const Env = z.object({
   SMTP_URL: z.string().optional(),
   MAIL_FROM: z.string().default(`${BRAND.name} <hello@localhost>`),
   /** The account that looks at new venues. It exists as soon as there is a password for it here, and that password always wins. */
-  OPERATOR_EMAIL: z.email().default('operator@example.com'),
+  OPERATOR_EMAIL: z.email().default(NOBODY),
   OPERATOR_PASSWORD: z.string().min(12, 'OPERATOR_PASSWORD needs at least 12 characters').optional(),
   /** Fills the site with invented venues, marked as samples. Switched off again, guests no longer see them. */
   SAMPLE_VENUES: yes.default(false),

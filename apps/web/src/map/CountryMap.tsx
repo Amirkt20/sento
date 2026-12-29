@@ -266,7 +266,7 @@ export function CountryMap({ home, people = [], pins = [], towns = [], selected,
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onClick={tap} onKeyDown={keys}
       onDoubleClick={(e) => !onDrop && zoomAt(1, spot(e))}>
       <canvas ref={canvas} aria-hidden="true" />
-      {me ? <span className="map-me" style={me}><span className="sr">{t('map.you')}</span></span> : null}
+      {me ? <span className="map-me" style={me} data-far={far || undefined}><span className="sr">{t('map.you')}</span></span> : null}
       {people.map((p) => {
         const s = place(p.at);
         return s ? <span key={`${p.name}${p.at.lat}`} className="map-friend" style={s}>{p.name}</span> : null;

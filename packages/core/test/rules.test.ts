@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ageOn, alcoholAccess, ambienceOf, arrivals, averageRating, bookingCode, canJoin, canMove, cancelOutcome, checkFloors,
+  ageOn, alcoholAccess, ambienceOf, arrivals, averageRating, bookingCode, calendarFile, canJoin, canMove, cancelOutcome, checkFloors,
   collide, depositFor, distanceMetres, drinkingAge, entryAge, fits, formatMoney, graceEnds, houseSides, inSun, isRegistration, menuFor,
   middleOf, nearestOpenings, openings, overlaps, placeBook, readWish, score, seatsOf, serviceWindow, settleBill, sortRanked, splitBill,
   splitPlace, stay, steadyRating, suggestAverage, sunAt, sunSpell, tableState, toInstant, toLocal, travel, windowAt,
@@ -378,5 +378,27 @@ describe('the sun', () => {
     const spell = sunSpell(west, far, amsterdam, { from: evening.from, to: at('2027-06-21', '23:00') })!;
     expect(toLocal(spell.to, AMS).time >= '20:40' && toLocal(spell.to, AMS).time <= '21:20').toBe(true);
     expect(sunSpell(west, far, amsterdam, { from: at('2027-01-08', '19:00'), to: at('2027-01-08', '21:00') })).toBeNull();
+  });
+});
+
+describe('a booking in somebody’s calendar', () => {
+  const entry = {
+    id: 'eu_r1', title: 'Café ’t Hoekje; table 4', place: 'Café ’t Hoekje, Jordaan, Amsterdam', at: { lat: 52.3702, lng: 4.8952 },
+    startsAt: '2027-01-08T18:00:00.000Z', endsAt: '2027-01-08T20:00:00.000Z', text: 'Table 4 for 2.\nYour code is ABC234.', link: 'https://sento.example/booking/eu_r1', remindMinutes: 120,
+  };
+  const file = calendarFile(entry, Date.parse('2026-12-29T10:00:00Z'));
+  it('says when and where, in a way every calendar reads', () => {
+    expect(file.startsWith('BEGIN:VCALENDAR\r\nVERSION:2.0\r\n')).toBe(true);
+    expect(file.endsWith('END:VEVENT\r\nEND:VCALENDAR\r\n')).toBe(true);
+    const lines = file.replaceAll('\r\n ', '').split('\r\n');
+    expect(lines).toEqual(expect.arrayContaining([
+      'DTSTART:20270108T180000Z', 'DTEND:20270108T200000Z', 'DTSTAMP:20261229T100000Z', 'UID:eu_r1@sento', 'TRIGGER:-PT120M',
+      'SUMMARY:Café ’t Hoekje\\; table 4', 'LOCATION:Café ’t Hoekje\\, Jordaan\\, Amsterdam', 'DESCRIPTION:Table 4 for 2.\\nYour code is ABC234.',
+    ]));
+  });
+  it('keeps every line short, and whole letters whole', () => {
+    const long = calendarFile({ ...entry, text: 'é’'.repeat(200) }, 0);
+    for (const line of long.split('\r\n')) expect(new TextEncoder().encode(line).length).toBeLessThanOrEqual(75);
+    expect(long.replaceAll('\r\n ', '')).toContain('é’'.repeat(200));
   });
 });

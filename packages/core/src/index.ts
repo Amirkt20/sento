@@ -4,6 +4,7 @@ export * from './time.ts';
 export * from './money.ts';
 export * from './geo.ts';
 export * from './sun.ts';
+export * from './calendar.ts';
 export * from './age.ts';
 export * from './deposit.ts';
 export * from './reservation.ts';

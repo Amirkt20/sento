@@ -352,7 +352,9 @@ describe('a guest', () => {
     const guest = await w.join();
     const r = await w.book(guest);
     await w.tick();
-    expect(w.mails.map((m) => m.subject)).toEqual([`Your table at Rook & Rund, ${FRIDAY} at 19:00`]);
+    expect(w.mails.map((m) => m.subject)).toEqual(['Your table at Rook & Rund, Friday 8 January at 19:00']);
+    // The evening itself comes along, for their calendar.
+    expect(w.mails[0]!.calendar).toContain('DTSTART:20270108T180000Z');
     expect(w.mails[0]!.text).toContain(r.code);
     w.clock.to(evening('16:01'));
     await w.tick();

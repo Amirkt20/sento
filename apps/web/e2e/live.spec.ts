@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 
 // The real app against the real API, worker, Postgres and Redis. Every person has a browser of their own.
@@ -101,6 +102,9 @@ test('a guest signs up, books, and is still signed in after a reload', async ({ 
   await page.getByRole('button', { name: /^Pay/ }).click();
   await expect(page.locator('.ticket-status')).toHaveText('Confirmed');
   const code = await page.locator('.ticket-code b').textContent();
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Add to my calendar' }).click()]);
+  expect(file.suggestedFilename()).toBe(`sento-${code}.ics`);
+  expect(readFileSync(await file.path(), 'utf8')).toContain(`Your code is ${code}`);
   await page.reload();
   await expect(page.locator('.ticket-code b')).toHaveText(code!);
   await page.getByRole('button', { name: 'You', exact: true }).click();

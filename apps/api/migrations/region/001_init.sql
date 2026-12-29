@@ -194,6 +194,7 @@ CREATE TABLE ledger (
 );
 CREATE INDEX ledger_entry ON ledger (entry);
 CREATE INDEX ledger_account ON ledger (account, created_at);
+CREATE INDEX ledger_reservation ON ledger (reservation_id);
 
 CREATE FUNCTION ledger_must_balance() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
@@ -208,6 +209,10 @@ CREATE CONSTRAINT TRIGGER ledger_balances AFTER INSERT ON ledger
 
 CREATE FUNCTION ledger_is_final() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
+  -- An invented booking may go again, together with everything it left behind.
+  IF TG_OP = 'DELETE' AND EXISTS (SELECT 1 FROM reservations WHERE id = OLD.reservation_id AND sample) THEN
+    RETURN OLD;
+  END IF;
   RAISE EXCEPTION 'ledger rows cannot be changed; write a correcting entry';
 END $$;
 CREATE TRIGGER ledger_final BEFORE UPDATE OR DELETE ON ledger FOR EACH ROW EXECUTE FUNCTION ledger_is_final();

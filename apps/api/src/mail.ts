@@ -1,21 +1,27 @@
 import { createTransport } from 'nodemailer';
-import { BRAND, formatMoney, toLocal, type GuestReservation, type Market, type Notice, type VenueToReview } from '@sento/core';
+import { BRAND, calendarFile, formatMoney, toLocal, type GuestReservation, type Market, type Notice, type VenueToReview } from '@sento/core';
 import type { Config } from './config.ts';
 
 export interface Mailer {
-  send(to: string, subject: string, text: string): Promise<void>;
+  /** `calendar` is an .ics file for the evening itself. */
+  send(to: string, subject: string, text: string, calendar?: string): Promise<void>;
 }
 
 export function makeMailer(config: Pick<Config, 'SMTP_URL' | 'MAIL_FROM'>, log: (line: string) => void): Mailer {
   if (!config.SMTP_URL) return { send: async (_to, subject) => log(`mail (not sent, SMTP_URL is empty): ${subject}`) };
   const transport = createTransport(config.SMTP_URL);
-  return { send: async (to, subject, text) => void await transport.sendMail({ from: config.MAIL_FROM, to, subject, text }) };
+  return {
+    send: async (to, subject, text, calendar) => void await transport.sendMail({
+      from: config.MAIL_FROM, to, subject, text, ...(calendar ? { icalEvent: { method: 'PUBLISH', filename: `${BRAND.slug}.ics`, content: calendar } } : {}),
+    }),
+  };
 }
 
 /** Every notice in the app also goes out by email, because the app may be closed when it matters. */
-export function mailFor(kind: Notice['kind'], r: GuestReservation, market: Market, web: string): { subject: string; text: string } | null {
-  const { date, time } = toLocal(r.startsAt, market.timeZone);
-  const when = `${date} at ${time}`;
+export function mailFor(kind: Notice['kind'], r: GuestReservation, market: Market, web: string, now: number): { subject: string; text: string; calendar?: string } | null {
+  const { time } = toLocal(r.startsAt, market.timeZone);
+  const day = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: market.timeZone }).format(new Date(r.startsAt));
+  const when = `${day} at ${time}`;
   const money = formatMoney(r.depositAmount, r.currency, 'en');
   const link = `${web}/booking/${r.id}`;
   const table = `Table ${r.tableLabel} at ${r.venue.name}, ${when}, for ${r.party}.`;
@@ -24,6 +30,10 @@ export function mailFor(kind: Notice['kind'], r: GuestReservation, market: Marke
       return {
         subject: `Your table at ${r.venue.name}, ${when}`,
         text: `${table}\n\nYour code is ${r.code}. Show it when you arrive.\n\n${r.depositAmount > 0 ? `You paid ${money} to keep the table. It comes off your bill that evening. If you do not come, the venue keeps it.\n\n` : ''}See or change your booking: ${link}\n`,
+        calendar: calendarFile({
+          id: r.id, title: `${r.venue.name}, table ${r.tableLabel}`, place: `${r.venue.name}, ${r.venue.area}, ${r.venue.town}`, at: r.venue.location, startsAt: r.startsAt, endsAt: r.endsAt,
+          text: `Table ${r.tableLabel} for ${r.party}. Your code is ${r.code}: show it at the door.`, link, remindMinutes: 120,
+        }, now),
       };
     case 'reminder':
       return { subject: `Today at ${time}: ${r.venue.name}`, text: `${table}\n\nYour code is ${r.code}. Running late? Tell them here: ${link}\n` };

@@ -317,32 +317,34 @@ export function InsightsTab({ venue, market }: TabProps) {
   const d = q.data;
   if (!d || d.kept + d.missed === 0) return <Empty title={t('insights.none')}>{t('insights.none_text')}</Empty>;
   const most = Math.max(1, ...Object.values(d.byTable));
-  const top = Math.max(1, ...d.covers.map((c) => c.guests));
-  const best = d.covers.reduce((a, b) => (b.guests > a.guests ? b : a));
+  // A place that opened last week has no empty bars for the weeks before.
+  const covers = d.covers.slice(Math.min(Math.max(0, d.covers.findIndex((c) => c.guests > 0)), Math.max(0, d.covers.length - 7)));
+  const top = Math.max(1, ...covers.map((c) => c.guests));
+  const best = covers.reduce((a, b) => (b.guests > a.guests ? b : a));
   const label = (tid: string) => venue.floors.flatMap((x) => x.tables).find((x) => x.id === tid)?.label;
   // A table that has left the plan since still has its history, but no number to call it by.
   const favourite = Object.entries(d.byTable).filter(([tid]) => label(tid)).sort((a, b) => b[1] - a[1])[0];
   const floor = venue.floors[0]!;
   const width = 560;
   const height = 150;
-  const step = width / d.covers.length;
+  const step = width / covers.length;
   return (
     <div className="edit-page insights">
-      <p className="fine">{t(mode === 'demo' ? 'insights.range_sample' : 'insights.range')}</p>
+      <p className="fine">{mode === 'demo' ? t('insights.range_sample') : covers.length < d.covers.length ? t('insights.since', { day: f.day(covers[0]!.date, addDays(covers[0]!.date, 5)) }) : t('insights.range')}</p>
       <dl className="figures">
         <div><dd>{f.number(Math.round((d.kept / (d.kept + d.missed)) * 100))}%</dd><dt>{t('insights.kept')}</dt></div>
         <div><dd>{f.money(d.depositsCredited, market.currency)}</dd><dt>{t('insights.credited')}</dt></div>
         <div><dd>{f.money(d.depositsKept, market.currency)}</dd><dt>{t('insights.lost')}</dt></div>
       </dl>
       <section><h3>{t('insights.covers')}</h3><p className="hint">{t('insights.best', { day: f.day(best.date, addDays(best.date, 5)), n: best.guests })}</p>
-        <svg className="bars" viewBox={`0 0 ${width} ${height + 24}`} role="img" aria-label={t('insights.covers_label', { n: d.covers.reduce((a, c) => a + c.guests, 0) })}>
+        <svg className="bars" viewBox={`0 0 ${width} ${height + 24}`} role="img" aria-label={t('insights.covers_label', { n: covers.reduce((a, c) => a + c.guests, 0) })}>
           <path d={`M0 ${height}H${width}`} className="axis" />
-          {d.covers.map((c, i) => {
+          {covers.map((c, i) => {
             const h = (c.guests / top) * (height - 22);
             return <g key={c.date}><title>{`${f.day(c.date, addDays(c.date, 5))}: ${f.number(c.guests)}`}</title><rect x={i * step} y={0} width={step} height={height} fill="transparent" /><rect x={i * step + 1.5} y={height - h} width={step - 3} height={h} rx="3" className={c.date === best.date ? 'bar best' : 'bar'} />
               {i % 7 === 0 ? <text x={i * step + 1.5} y={height + 17}>{f.day(c.date, addDays(c.date, 5))}</text> : null}</g>;
           })}
-          <text x={d.covers.indexOf(best) * step + step / 2} y={height - (best.guests / top) * (height - 22) - 6} textAnchor="middle" className="peak">{f.number(best.guests)}</text>
+          <text x={covers.indexOf(best) * step + step / 2} y={height - (best.guests / top) * (height - 22) - 6} textAnchor="middle" className="peak">{f.number(best.guests)}</text>
         </svg></section>
       <section><h3>{t('insights.tables')}</h3>{favourite ? <p className="hint">{t('insights.favourite', { table: label(favourite[0]) ?? '', n: favourite[1] })}</p> : null}
         <div className="plan-box"><FloorPlan floor={floor} title={t('insights.tables')} look={() => 'plain'} heat={(x) => (d.byTable[x.id] ?? 0) / most} badge={(x) => (d.byTable[x.id] ? f.number(d.byTable[x.id]!) : null)} describe={(x) => t('insights.table_label', { label: x.label, n: d.byTable[x.id] ?? 0 })} /></div></section>

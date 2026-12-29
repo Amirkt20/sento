@@ -336,6 +336,9 @@ describe('the sample data', () => {
       expect(rows[0]!.ended).toBeGreaterThan(1000);
       expect((await fresh.read(mine.id)).status).toBe('confirmed');
       expect(Object.values(await fresh.accounts('eu')).reduce((a, b) => a + b, 0)).toBe(0);
+      // What is older than two weeks has made room, and only that.
+      const oldest = await fresh.s.dbs.region('eu').query<{ day: string }>('SELECT min(business_date) AS day FROM reservations WHERE sample');
+      expect(oldest.rows[0]!.day).toBe('2027-01-03');
       const again = (await fresh.s.dbs.region('eu').query<{ n: number }>('SELECT count(*)::int AS n FROM ledger')).rows[0]!.n;
       await keepSamplesFresh(fresh.s);
       expect((await fresh.s.dbs.region('eu').query<{ n: number }>('SELECT count(*)::int AS n FROM ledger')).rows[0]!.n).toBe(again);
