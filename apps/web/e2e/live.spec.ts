@@ -333,6 +333,12 @@ test('an owner opens a new bar, the operator lets it in, a colleague joins, and 
   await expect(boss.page.locator('.to-check', { hasText: name })).toHaveCount(0);
   // The owner's tablet hears about it.
   await expect(owner.page.getByText('We are checking this place.')).toHaveCount(0, { timeout: 5000 });
+  // How the whole site is doing is only for whoever runs it.
+  await boss.page.getByRole('button', { name: 'Whole site' }).click();
+  await expect(boss.page.getByRole('heading', { name: 'How Sento is doing' })).toBeVisible();
+  await expect(boss.page.locator('.figures').first()).toContainText(/real places? open/);
+  await fine(boss.page, 'The numbers of the site');
+  await expect(owner.page.getByRole('button', { name: 'Whole site' })).toHaveCount(0);
 
   await page.reload();
   await page.getByRole('button', { name: 'Bars' }).click();

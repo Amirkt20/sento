@@ -295,6 +295,8 @@ export interface RealWorld {
   resetPassword(token: string, password: string): Promise<Session>;
   /** New venues waiting for somebody at the company to look at them. Only for operators. */
   newVenues(): Promise<VenueToReview[]>;
+  /** How the site is doing. Only for operators as well. */
+  numbers(): Promise<SiteNumbers>;
   review(venueId: string, verdict: 'approve' | 'decline', reason?: string): Promise<VenueToReview[]>;
   /** Anybody may say that something is wrong with a place, also without an account. */
   report(venueId: string, input: ReportInput): Promise<void>;
@@ -363,6 +365,23 @@ export interface VenueToReview {
   registration: string;
   owner: { name: string; email: string };
   createdAt: string;
+}
+
+/** How the whole site is doing. Invented places and invented bookings are not in it. */
+export interface SiteNumbers {
+  /** The invented places are open. Then what people book there counts as well, and all money is test money. */
+  trial: boolean;
+  /** People with an account. `fresh`: how many of them came in the last four weeks. */
+  guests: { all: number; fresh: number };
+  places: { open: number; waiting: number };
+  /** Bookings by the week they were made in, without those that were called off. Weeks begin on Monday, and the last one is still going on. */
+  weeks: { from: string; bookings: number }[];
+  /** The last twenty-eight evenings: parties that came, parties that did not, and how many people sat down. */
+  evenings: { came: number; missed: number; people: number };
+  /** Deposits paid in the last four weeks, and what we earned with them. */
+  money: { currency: string; deposits: Minor; earned: Minor }[];
+  /** Where people booked most in the last four weeks. */
+  top: { id: string; name: string; town: string; bookings: number; sample: boolean }[];
 }
 
 /** What a page has to know about the site it runs on. The server says it, so one build runs anywhere. */

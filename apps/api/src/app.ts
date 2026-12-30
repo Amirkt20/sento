@@ -449,6 +449,7 @@ export async function makeApp(s: Services, mailer: Mailer): Promise<FastifyInsta
       return partners.waiting();
     });
 
+    v1.get('/operator/numbers', { preHandler: operator, schema: { tags: ['operator'], description: 'How the site is doing, without invented bookings. Counted at most every ten minutes.' } }, async () => s.numbers.read());
     v1.get('/operator/reports', { preHandler: operator, schema: { tags: ['operator'], description: 'Places that somebody said something about, and places that are offline.' } }, async () => s.reports.open());
     const about = { params: z.object({ id: S.id }) };
     v1.post('/operator/reports/:id', { preHandler: operator, schema: { tags: ['operator'], ...about, body: S.judgement } }, async (request) => {

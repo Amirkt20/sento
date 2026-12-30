@@ -4,6 +4,7 @@ import { Cache, Channels } from './cache.ts';
 import type { Config } from './config.ts';
 import { Databases } from './db.ts';
 import { makeMetrics } from './metrics.ts';
+import { Numbers } from './numbers.ts';
 import { Partners } from './partners.ts';
 import { makePayments, type PaymentProvider } from './payments.ts';
 import { Photos } from './photos.ts';
@@ -42,10 +43,11 @@ export function makeServices(config: Config, options: { payments?: PaymentProvid
   const push = new Push(dbs, config, options.carrier);
   const reports = new Reports({ dbs, venues, joinRegion: (user, region) => users.joinRegion(user, region), now });
   const saved = new Saved({ dbs, venues, market, regionsOf: (user) => users.regionsOf(user), joinRegion: (user, region) => users.joinRegion(user, region), now });
+  const numbers = new Numbers({ dbs, cache, markets, now, trial: config.SAMPLE_VENUES });
   const partners = new Partners({ dbs, venues, photos, users, payments, saved, market, now });
 
   return {
-    config, now, dbs, shared, cache, channels, metrics, payments, markets, market, venues, users, bookings, partners, photos, push, reports, saved,
+    config, now, dbs, shared, cache, channels, metrics, payments, markets, market, venues, users, bookings, partners, photos, push, reports, saved, numbers,
     /** Call once before serving, so the first requests find a warm connection. */
     async ready(): Promise<void> {
       await shared.start();

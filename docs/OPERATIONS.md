@@ -140,6 +140,7 @@ the previous version working: add first, use it, and remove in a later deploy.
 | Requests answered with a server error, or slow | Is a database near its largest size? Then the log. |
 | Servers that do not answer | The last deploy, then the log |
 | An email that there is a new place to check | The venue app, under **To check**. Look up its KVK number, and find it on Google Maps. Ring the number that Google or its own website gives, not the one in the form: anybody can list somebody else's restaurant. Then approve or decline it. |
+| Somebody asks how it is going, such as an investor | The venue app, under **Whole site**. While the invented places are open it counts what people try there. After that, only real places and real bookings. |
 | An email that somebody reported a place | The venue app, under **To check**. Look at the page of the place. Leave it, or take it offline and say why. If it was never real, call off its bookings there: the guests get everything back. |
 | An email that a refund came back | The guest's bank did not take it, and the money is in your Stripe balance again. Ask the guest for another account. |
 | Database near its largest size | Raise `database_max`. If one region stays busy, plan to split it. |

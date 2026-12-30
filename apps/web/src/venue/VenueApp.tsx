@@ -19,12 +19,15 @@ import { useLinks } from '../ui/links.tsx';
 import { Mark } from '../ui/Logo.tsx';
 import { Safe } from '../ui/Safe.tsx';
 import { ContactFields, goodContact, NO_CONTACT } from './Contact.tsx';
+import { Numbers } from './Numbers.tsx';
 import { ToCheck } from './ToCheck.tsx';
 import { InsightsTab, MenuTab, OffersTab, PlanTab, SettingsTab } from './Tabs.tsx';
 import { Tonight } from './Tonight.tsx';
 
 type Tab = 'tonight' | 'plan' | 'menu' | 'offers' | 'settings' | 'insights';
-type Page = Tab | 'new' | 'check';
+/** The last two are for whoever runs the site. */
+type Page = Tab | 'new' | 'check' | 'numbers';
+const isTab = (page: Page): page is Tab => page !== 'new' && page !== 'check' && page !== 'numbers';
 const EDITORS: VenueRole[] = ['manager', 'owner'];
 /** `for` is who may open it. The server checks the same thing; this only keeps closed doors out of sight. */
 const TABS: { name: Tab; icon: IconName; for: VenueRole[] }[] = [
@@ -171,8 +174,8 @@ export function VenueApp({ follow }: { follow?: Viewing | null }) {
   const venueId = current?.id;
   const operator = session.data?.operator ?? false;
   const tabs = TABS.filter((x) => !current || x.for.includes(current.role));
-  const page: Page = wanted === 'new' || (wanted === 'check' && operator) || tabs.some((x) => x.name === wanted) ? wanted : 'tonight';
-  useTitle(page === 'new' ? t('new.title') : page === 'check' ? t('check.tab') : current ? f.parts(t(`host.tab_${page}`), current.name) : undefined);
+  const page: Page = wanted === 'new' || (operator && !isTab(wanted)) || tabs.some((x) => x.name === wanted) ? wanted : 'tonight';
+  useTitle(page === 'new' ? t('new.title') : page === 'check' ? t('check.tab') : page === 'numbers' ? t('numbers.tab') : current ? f.parts(t(`host.tab_${page}`), current.name) : undefined);
   if (api.mode === 'live' && session.data === null) return <AppFrame className="guest is-welcome" mode="day"><Welcome host /></AppFrame>;
   const several = markets.length > 1;
   const options = (list: typeof venues) => list.map((v) => <option key={v.id} value={v.id}>{v.name}</option>);
@@ -181,7 +184,7 @@ export function VenueApp({ follow }: { follow?: Viewing | null }) {
       <header className="host-head">
         <span className="host-mark"><Mark size={26} /></span>
         <label className="host-venue"><span className="sr">{t('host.venue')}</span>
-          <select value={page === 'new' ? '' : venueId ?? ''} onChange={(e) => (setChosen(e.target.value), setPage((p) => (p === 'new' || p === 'check' ? 'tonight' : p)))}>
+          <select value={page === 'new' ? '' : venueId ?? ''} onChange={(e) => (setChosen(e.target.value), setPage((p) => (isTab(p) ? p : 'tonight')))}>
             {page === 'new' ? <option value="">{t('new.title')}</option> : null}
             {several ? markets.map((c) => <optgroup key={c.id} label={c.name}>{options(venues.filter((v) => v.id.startsWith(`${c.region}_`)))}</optgroup>) : options(venues)}
           </select><Icon name="down" size={15} />
@@ -192,14 +195,15 @@ export function VenueApp({ follow }: { follow?: Viewing | null }) {
       <nav className="host-tabs" aria-label={t('host.sections')}>
         {tabs.map((x) => <button key={x.name} type="button" aria-current={page === x.name ? 'page' : undefined} onClick={() => setPage(x.name)}><Icon name={x.icon} size={19} /><span>{t(`host.tab_${x.name}`)}</span></button>)}
         {operator ? <button type="button" aria-current={page === 'check' ? 'page' : undefined} onClick={() => setPage('check')}><Icon name="check" size={19} /><span>{t('check.tab')}</span></button> : null}
+        {operator ? <button type="button" aria-current={page === 'numbers' ? 'page' : undefined} onClick={() => setPage('numbers')}><Icon name="globe" size={19} /><span>{t('numbers.tab')}</span></button> : null}
       </nav>
       {/* Figures have nothing to press, so without a stop of its own the keyboard could not scroll them. */}
-      <main className="scroller" tabIndex={page === 'insights' ? 0 : undefined} key={page === 'new' || page === 'check' ? page : `${page}${venueId}`}>
+      <main className="scroller" tabIndex={page === 'insights' || page === 'numbers' ? 0 : undefined} key={isTab(page) ? `${page}${venueId}` : page}>
         {/* What everybody can see from the bar at the top. */}
         <h1 className="sr">{current?.name ?? BRAND.name}</h1>
-        {page === 'new' || page === 'check' ? null : <h2 className="sr">{t(`host.tab_${page}`)}</h2>}
-        {current && current.state !== 'open' && page !== 'new' && page !== 'check' ? <p className="notice-box in-review"><Icon name="clock" size={20} /><span>{t(current.state === 'new' ? 'host.in_review' : current.state === 'offline' ? 'host.offline' : 'host.declined')}</span></p> : null}
-        {session.isPending || !markets.length ? <Loading /> : page === 'check' && api.real ? <ToCheck real={api.real} />
+        {isTab(page) ? <h2 className="sr">{t(`host.tab_${page}`)}</h2> : null}
+        {current && current.state !== 'open' && isTab(page) ? <p className="notice-box in-review"><Icon name="clock" size={20} /><span>{t(current.state === 'new' ? 'host.in_review' : current.state === 'offline' ? 'host.offline' : 'host.declined')}</span></p> : null}
+        {session.isPending || !markets.length ? <Loading /> : page === 'check' && api.real ? <ToCheck real={api.real} /> : page === 'numbers' && api.real ? <Numbers real={api.real} />
           : page === 'new' ? <NewVenueForm market={markets[0]!} onCancel={() => setPage('tonight')} onDone={(id) => (setChosen(id), setPage('tonight'))} />
             : venueId ? <Safe><Console venueId={venueId} role={current!.role} tab={page as Tab} focus={follow?.venueId === venueId ? follow! : null} /></Safe>
               : <Empty title={t('host.none')} action={<Button onClick={() => setPage('new')}>{t('new.add')}</Button>}>{t('host.none_text')}</Empty>}
