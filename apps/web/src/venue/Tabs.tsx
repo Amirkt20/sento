@@ -98,8 +98,9 @@ export function PlanTab({ venue, market }: TabProps) {
   const say = useSay();
   const [busy, run] = useRun();
   const save = useAction((api, floors: Venue['floors']) => api.saveFloors(venue.id, floors), TOUCH);
+  const scene = { bar: venue.kind === 'bar', high: venue.moods.includes('rooftop'), surface: venue.look.surface, location: venue.location };
   return (
-    <FloorEditor key={venue.id} floors={venue.floors} market={market} idPrefix={venue.id} saving={busy}
+    <FloorEditor key={venue.id} floors={venue.floors} market={market} idPrefix={venue.id} scene={scene} saving={busy}
       onSave={(floors) => run(async () => {
         await save.mutateAsync(floors);
         say(t('editor.published'), 'good');

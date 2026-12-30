@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addressOf, ageOn, alcoholAccess, ambienceOf, arrivals, asOneTable, averageRating, bookingCode, calendarFile, canJoin, canMove, cancelOutcome, checkFloors, dialOf, hoursMakeSense, isOn,
+  addressOf, ageOn, alcoholAccess, ambienceOf, aroundChair, arrivals, asOneTable, averageRating, bestChair, bookingCode, calendarFile, canJoin, chairsAt, canMove, cancelOutcome, checkFloors, dialOf, hoursMakeSense, isOn,
   collide, depositFor, distanceMetres, drinkingAge, entryAge, fits, formatMoney, graceEnds, houseSides, inSun, isRegistration, mealFor, menuFor,
   middleOf, nearestOpenings, nextDay, offerOn, offersAhead, openings, overlaps, placeBook, placesOf, politeTime, postcodeOf, readWish, routeTo, score, seatsOf, serviceWindow, settleBill, sortRanked, splitBill,
   splitPlace, statementFile, stay, steadyRating, suggestAverage, sunAt, sunSpell, tableState, tidyContact, tidyJoined, toInstant, toLocal, travel, websiteOf, windowAt, windowsOn,
-  type Claim, type DepositPolicy, type Floor, type FloorTable, type Offer, type ServiceHours, type StatementLine,
+  type Claim, type DepositPolicy, type Floor, type FloorFixture, type FloorTable, type Offer, type ServiceHours, type StatementLine,
 } from '../src/index.ts';
 
 const AMS = 'Europe/Amsterdam';
@@ -75,6 +75,40 @@ describe('tables that go together', () => {
     expect(checkFloors([room])).toEqual([]);
     expect(checkFloors([{ ...room, joined: [{ ...group, minParty: 10 }] }])).toEqual([{ kind: 'joined', label: '1+10' }]);
     expect(checkFloors([{ ...room, joined: [{ ...group, tables: ['t1', 't1'] }] }])).toEqual([{ kind: 'joined', label: '' }]);
+  });
+});
+
+describe('what somebody sees from a chair', () => {
+  const thing = (kind: FloorFixture['kind'], x: number, y: number, w = 100, h = 20, rot = 0): FloorFixture => ({ id: `${kind}${x}`, kind, x, y, w, h, rot });
+  const room = floor({ fixtures: [thing('window', 300, 0), thing('bar', 780, 300, 300, 40, 90), thing('kitchen', 20, 300, 100, 40, 90), thing('door', 300, 1000)] });
+  const chairs = chairsAt(room.tables);
+  const up = chairs.findIndex((c) => Math.abs(c.facing % 360) < 1);
+  const sides = (f: Floor, chair = chairs[up]!, turn = 0) => Object.fromEntries(aroundChair(f, chair, turn).map((x) => [x.kind, x.side]));
+
+  it('is told from where they sit', () => {
+    expect(chairs).toHaveLength(4);
+    expect(chairs[up]!.y).toBeGreaterThan(300);
+    expect(sides(room)).toEqual({ window: 'ahead', bar: 'right', kitchen: 'left', door: 'behind' });
+  });
+
+  it('changes when they look around, all the way round', () => {
+    expect(sides(room, chairs[up], 90)).toEqual({ window: 'left', bar: 'ahead', kitchen: 'behind', door: 'right' });
+    expect(sides(room, chairs[up], -450)).toEqual({ window: 'right', bar: 'behind', kitchen: 'ahead', door: 'left' });
+    expect(sides(room, chairs[up], 720)).toEqual(sides(room));
+  });
+
+  it('takes the nearest of a kind, and the nearest end of something long', () => {
+    expect(sides(floor({ fixtures: [thing('window', 300, 0), thing('window', 800, 360, 100, 20, 90)] }))).toEqual({ window: 'ahead' });
+    expect(sides(floor({ fixtures: [thing('window', 300, 0), thing('window', 420, 360, 100, 20, 90)] }))).toEqual({ window: 'right' });
+    // The middle of this quay is far to the right, and yet it runs along behind them.
+    expect(sides(floor({ fixtures: [thing('water', 700, 950, 1200, 80)] }))).toEqual({ water: 'behind' });
+  });
+
+  it('starts at the chair with the best view', () => {
+    const look = (f: Floor) => Math.round(chairs[bestChair(f, chairs)]!.facing) % 360;
+    expect(look(floor())).toBe(180);
+    expect(look(floor({ fixtures: [thing('water', 400, 10, 800, 60)] }))).toBe(0);
+    expect(look(floor({ fixtures: [thing('stage', 760, 300, 200, 100, 90)] }))).toBe(90);
   });
 });
 

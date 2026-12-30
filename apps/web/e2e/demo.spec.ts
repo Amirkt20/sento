@@ -745,6 +745,52 @@ test.describe('both sides', () => {
     throw new Error(`Table ${label} is taken for two weeks`);
   };
 
+  test('looks from the chair before choosing, and the owner sees the same while drawing the room', async ({ page }) => {
+    const { guest, venue, problems } = await tour(page);
+    await visit(guest, 'Rook & Rund');
+    /** The colours of the drawing, coarsely: one that stays empty has one. */
+    const colours = (c: Locator) => c.evaluate((x: HTMLCanvasElement) => {
+      const { data } = x.getContext('2d')!.getImageData(0, 0, x.width, x.height);
+      const all = new Set<number>();
+      for (let i = 0; i < data.length; i += 4 * 97) all.add((data[i]! >> 4) * 256 + (data[i + 1]! >> 4) * 16 + (data[i + 2]! >> 4));
+      return all.size;
+    });
+    const picture = (c: Locator) => c.evaluate((x: HTMLCanvasElement) => x.toDataURL());
+    await table(guest, '1').click();
+    await guest.getByRole('button', { name: 'Look from your chair' }).click();
+    const view = page.getByRole('dialog', { name: 'From your chair' });
+    const canvas = view.getByRole('img', { name: 'The room, seen from table 1' });
+    const words = view.locator('.around');
+    await expect(words).toHaveText('Ahead: the bar and the door. On your left: a window. On your right: the kitchen.');
+    await expect.poll(() => colours(canvas)).toBeGreaterThan(60);
+    await fine(page, 'The view from a chair', '.phone');
+    for (let i = 0; i < 5; i++) await view.getByRole('button', { name: 'Look to the right' }).click();
+    // Nearly all the way round: the window is on the other side now, and the bar is behind them.
+    await expect(words).toHaveText('On your left: the kitchen. On your right: a window. Behind you: the bar and the door.');
+    // Dragging turns their head too.
+    const before = await picture(canvas);
+    const box = (await canvas.boundingBox())!;
+    await page.mouse.move(box.x + box.width * 0.7, box.y + 40);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.3, box.y + 40, { steps: 5 });
+    await page.mouse.up();
+    await expect.poll(() => picture(canvas)).not.toBe(before);
+    await view.getByRole('button', { name: 'Chair 1 of 2: try the next one' }).click();
+    await expect(view.getByRole('button', { name: 'Chair 2 of 2: try the next one' })).toBeVisible();
+    await view.getByRole('button', { name: 'Close' }).click();
+    await expect(guest.locator('.pick-bar')).toContainText('Table 1');
+
+    await venue.getByRole('button', { name: 'Plan' }).click();
+    await venue.locator('.movable.table').first().focus();
+    await venue.getByRole('button', { name: 'Look from this table' }).click();
+    const owner = page.getByRole('dialog', { name: 'What guests see from here' });
+    await expect.poll(() => colours(owner.locator('canvas'))).toBeGreaterThan(60);
+    await fine(page, 'The view for an owner', '.tablet');
+    await page.keyboard.press('Escape');
+    await expect(owner).toHaveCount(0);
+    expect(problems).toEqual([]);
+  });
+
   test('nine people: two tables that go together are one booking, for them and for the venue', async ({ page }) => {
     const { guest, venue, problems } = await tour(page);
     await visit(guest, 'Rook & Rund');

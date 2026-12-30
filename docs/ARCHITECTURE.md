@@ -171,9 +171,9 @@ look-ups have two connections of their own (`aside` in `db.ts`). A test with nin
 Redis holds nothing that is not also in Postgres. Without it the app is slower and
 live updates pause; nothing is lost.
 
-## Sun, friends and the middle
+## Sun, friends, the middle and the view
 
-Three things that look like magic and are arithmetic, all in `packages/core`:
+Four things that look like magic and are arithmetic, with the rules in `packages/core`:
 
 - **Sun on the terrace.** An owner says once which way the plan points. From the date, the
   time and the place follows where the sun stands, and from there which tables catch it
@@ -183,6 +183,10 @@ Three things that look like magic and are arithmetic, all in `packages/core`:
 - **Inviting the table.** The link holds a secret of its own, made when the host asks for it. A friend
   needs no account; a second secret in their browser lets only them change their answer. What
   they cannot eat goes to the venue and to nobody else at the table.
+- **Looking from a chair.** The plan is to scale, so it is also a room that one can sit in. `apps/web/src/floor/view.ts`
+  draws what somebody sees from there, from far to near on a plain canvas, in the light of that hour. There is no 3D
+  library, no photo and nothing extra for the owner to do; the 10 kB are only loaded by whoever looks. What is ahead,
+  behind and beside them also comes as a sentence, for people who cannot see the drawing.
 
 ## The map
 

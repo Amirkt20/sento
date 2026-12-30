@@ -1,13 +1,25 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import {
-  asOneTable, checkFloors, DEFAULT_SIZE, FIXTURE_SIZE, nextLabel, TABLE_FEATURES, tidyJoined,
-  toMajor, type Market, type FixtureKind, type Floor, type FloorFixture, type FloorIssue, type FloorTable, type JoinedTables, type TableShape,
+  asOneTable, checkFloors, DEFAULT_SIZE, FIXTURE_SIZE, nextLabel, sunAt, TABLE_FEATURES, tidyJoined,
+  toMajor, type Market, type FixtureKind, type Floor, type FloorFixture, type FloorIssue, type FloorTable, type JoinedTables, type LatLng, type Surface, type TableShape,
 } from '@sento/core';
 import { useFormats, useText } from '../i18n/index.tsx';
 import { Icon } from '../ui/Icon.tsx';
 import { Button, Chip, Field, IconButton, Segmented, Stepper, Switch } from '../ui/kit.tsx';
 import { parseAmount } from '../venue/Tonight.tsx';
 import { Band, FixtureArt, hitBox, Room, TableArt } from './FloorPlan.tsx';
+
+/** Only loaded by an owner who wants to see it. */
+const FromChair = lazy(() => import('./FromChair.tsx'));
+const nobody = () => 0;
+
+/** What a room looks like, apart from its plan. */
+export interface Scene {
+  bar: boolean;
+  high: boolean;
+  surface: Surface;
+  location?: LatLng | undefined;
+}
 
 const GRID = 5;
 const SHAPES: TableShape[] = ['round', 'square', 'rect', 'booth', 'stool'];
@@ -72,8 +84,8 @@ function Together({ floor, table, newId, onChange }: { floor: Floor; table: Floo
   );
 }
 
-export function FloorEditor({ floors: saved, market, idPrefix, onSave, saving, saveLabel, onChange }: {
-  floors: Floor[]; market: Market; idPrefix: string; saving?: boolean; saveLabel?: string;
+export function FloorEditor({ floors: saved, market, idPrefix, scene, onSave, saving, saveLabel, onChange }: {
+  floors: Floor[]; market: Market; idPrefix: string; scene: Scene; saving?: boolean; saveLabel?: string;
   onSave?: (floors: Floor[]) => void; onChange?: (floors: Floor[]) => void;
 }) {
   const t = useText();
@@ -82,6 +94,8 @@ export function FloorEditor({ floors: saved, market, idPrefix, onSave, saving, s
   const [index, setIndex] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [seated, setSeated] = useState(false);
+  const sun = useMemo(() => (scene.location ? sunAt(Date.now(), scene.location) : null), [scene.location, seated]);
   const [guides, setGuides] = useState<{ x: number | null; y: number | null }>({ x: null, y: null });
   const svg = useRef<SVGSVGElement>(null);
   const drag = useRef<{ id: string; dx: number; dy: number; before: Floor[]; moved: boolean } | null>(null);
@@ -259,6 +273,8 @@ export function FloorEditor({ floors: saved, market, idPrefix, onSave, saving, s
           {item && isTable(item) ? (
             <>
               <h3>{t('table.name', { label: item.label })}</h3>
+              <Button kind="soft" icon="eye" onClick={() => setSeated(true)}>{t('view.open_owner')}</Button>
+              {seated ? <Suspense><FromChair owner floor={floor} table={item} surface={scene.surface} bar={scene.bar} high={scene.high} sun={sun} people={nobody} onClose={() => setSeated(false)} /></Suspense> : null}
               <Field label={t('editor.label')}>{(id) => <input id={id} value={item.label} maxLength={4} onChange={(e) => patch(item.id, { label: e.target.value })} />}</Field>
               <div className="pair"><span>{t('editor.seats')}</span><Stepper label={t('editor.seats')} value={item.seats} max={item.shape === 'square' ? 4 : item.shape === 'stool' ? 4 : 14} onChange={(seats) => patch(item.id, { seats, minParty: Math.min(item.minParty, seats) })} /></div>
               <div className="pair"><span>{t('editor.min')}</span><Stepper label={t('editor.min')} value={item.minParty} max={item.seats} onChange={(minParty) => patch(item.id, { minParty })} /></div>

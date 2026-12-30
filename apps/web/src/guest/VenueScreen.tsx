@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ambienceOf, BRAND, businessDate, closedOn, depositFor, distanceMetres, fits, freeCancelUntil, HOST, inSun, isAlcoholic, mealFor, minutesOf, nearestOpenings, openings, overlaps,
   partsOf, placesOf, planChange, SentoError, stay, sunAt, sunSpell, tablesFor, tableState, toInstant, toLocal, windowAt,
@@ -20,6 +20,9 @@ import { ReportLink } from './Report.tsx';
 import { useNav } from './nav.ts';
 import { PARTY_MAX, usePlan } from './plan.tsx';
 import { NewsSwitch, SaveButton } from './Saved.tsx';
+
+/** Only loaded by whoever wants to see it. */
+const FromChair = lazy(() => import('../floor/FromChair.tsx'));
 
 const spread = (id: string) => [...id].reduce((h, c) => (h * 33 + c.charCodeAt(0)) % 997, 5);
 
@@ -131,6 +134,7 @@ export function TablePicker({ venue, at: startAt, onLook, onJoin, change }: { ve
   const [room, setRoom] = useState<number | null>(null);
   const [tableId, setTableId] = useState<string | null>(before?.table ?? null);
   const [showSound, setShowSound] = useState(false);
+  const [seated, setSeated] = useState(false);
   const [busy, run] = useRun();
   const day = useFloorDay(venue.id, date);
   const hold = useAction((api, input: Parameters<typeof api.hold>[0]) => api.hold(input), ['floor', 'discover', 'reservations']);
@@ -167,9 +171,11 @@ export function TablePicker({ venue, at: startAt, onLook, onJoin, change }: { ve
   const roomWith = (test: (x: FloorTable) => boolean) => floors.findIndex((fl) => placesOf([fl]).some(test));
   const tableFloor = floors[roomWith((x) => x.id === tableId)];
   const state = table ? stateOf(table) : null;
-  const sun = chosen ? sunAt(chosen.at, venue.location) : null;
+  const sun = useMemo(() => (chosen ? sunAt(chosen.at, venue.location) : null), [chosen?.at, venue.location]);
   const suggestion = range ? bestTable(floors, (x) => stateOf(x) === 'free', party, sun) : null;
   // The first room, unless there is only something for them in the next one.
+  /** Nobody hears who it is, or how many: only that somebody sits there. */
+  const peopleAt = useCallback((x: FloorTable) => (range && tableState(x, claims, range, x.minParty) === 'taken' ? Math.min(x.seats, Math.max(1, x.seats - (spread(x.id) % 2))) : 0), [claims, range?.from, range?.to]);
   const floorIndex = room ?? Math.max(0, roomWith((x) => (before ? x.id === before.table : stateOf(x) === 'free')));
   const floor = floors[floorIndex] ?? floors[0];
   /** For a group that is too big for one table: the ones here that go together, and are many enough. */
@@ -280,7 +286,7 @@ export function TablePicker({ venue, at: startAt, onLook, onJoin, change }: { ve
                   setTableId(all[all.findIndex((c) => c.id === tableId) + 1]?.id ?? null);
                   reveal(planBox.current?.querySelector(`[data-table="${CSS.escape(x.label)}"]`));
                 }}
-                party={(x) => (stateOf(x) === 'taken' ? Math.min(x.seats, Math.max(1, x.seats - (spread(x.id) % 2))) : 0)}
+                party={peopleAt}
                 sun={showSound ? null : sun}
                 heat={showSound ? (x) => ambienceOf(floor, x).sound : undefined}
                 badge={(x) => (!tableId && suggestion && partsOf(suggestion)[0] === x.id ? t('picker.good_fit') : null)}
@@ -313,12 +319,14 @@ export function TablePicker({ venue, at: startAt, onLook, onJoin, change }: { ve
               : state === 'too_small' ? <p>{t('table.too_small', { n: table.seats })}</p>
                 : state === 'too_big' ? <p>{t('table.too_big', { n: table.minParty })}</p>
                   : <p>{t(state === 'held' ? 'table.held' : 'table.taken')} {nextFree ? t('table.free_at', { time: f.time(nextFree.at, market) }) : ''}</p>}
+            <button type="button" className="look" onClick={() => setSeated(true)}><Icon name="eye" size={18} />{t('view.open')}</button>
           </div>
           {state === 'free' && change ? <Button busy={busy} disabled={same || changed instanceof SentoError} onClick={store}>{t(same ? 'change.same' : 'change.do')}</Button>
             : state === 'free' ? <Button busy={busy} onClick={join ?? book}>{join ? t('table.join') : deposit ? t('table.hold', { price: f.money(deposit, market.currency) }) : t('table.book')}</Button>
             : nextFree ? <Button kind="soft" onClick={() => setWanted(nextFree.at)}>{t('table.go_to', { time: f.time(nextFree.at, market) })}</Button> : null}
         </div>
       ) : null}
+      {seated && table && tableFloor ? <Suspense><FromChair key={table.id} floor={tableFloor} table={table} surface={venue.look.surface} bar={venue.kind === 'bar'} high={venue.moods.includes('rooftop')} sun={sun} people={peopleAt} onClose={() => setSeated(false)} /></Suspense> : null}
       {changed ? (
         <p className="deposit-line" role="status"><Icon name="wallet" size={18} /><span>{changed instanceof SentoError
           ? changed.code === 'deposit_too_low' ? t('change.too_low', { price: f.money(Number(changed.data.deposit), market.currency) }) : explain(changed)

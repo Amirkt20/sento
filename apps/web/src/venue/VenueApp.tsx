@@ -111,7 +111,7 @@ function NewVenueForm({ market, onDone, onCancel }: { market: Market; onDone: (i
         </>
       ) : (
         <>
-          <FloorEditor floors={base} market={market} idPrefix={prefix} onChange={setFloors} />
+          <FloorEditor floors={base} market={market} idPrefix={prefix} scene={{ bar: kind === 'bar', high: moods.includes('rooftop'), surface: kind === 'bar' ? 'walnut' : 'oak', location: spot?.at }} onChange={setFloors} />
           <div className="two-buttons"><Button kind="line" onClick={() => (setBase(floors), setStep('about'))}>{t('kit.back')}</Button>
             <Button busy={busy} onClick={() => run(async () => {
               const v = await create.mutateAsync({
