@@ -222,7 +222,10 @@ launch.
   its owners hear why, and whoever told us hears what came of it.
 - A picture is judged by its first bytes, not by its name, and is never sent as anything but a picture.
 - Google sign-in takes an address back from anybody who registered it with a
-  password before, because Google proves who owns it and a sign-up form does not.
+  password before and never confirmed it, because Google proves who owns it and a sign-up form does not.
+- Nobody can book out a place for nothing. Without a deposit, a guest has one table at a time and five ahead at most,
+  and confirms their address first: six digits by mail, once. That starts by itself when the site's mail reaches
+  everybody (`reachesGuests`), and is never in the way while our own mail is down.
 - Where somebody is standing never appears in an address, so it never lands in a log.
 - Somebody who books by phone never agreed to anything with us. Their name and number are for the venue alone, and gone
   thirty days after the evening.
@@ -248,7 +251,6 @@ If one screen breaks, the others stay (`Safe`), and the page tells the server wh
   API (`/v1/openapi.json` describes it).
 - **Notifications in native apps.** The web app has them. On an iPhone that takes a place on
   the home screen first; an app from the store would use Apple's and Google's own services.
-- **Confirming an email address.** Forgotten passwords are handled; proving an address at sign-up is not.
 - **Shared links on the large set-up.** Where the server also sends the page, a chat shows the name of
   the place or the invitation that a link leads to. Behind CloudFront the page is a plain file, so every
   link shows the same picture.

@@ -1,4 +1,4 @@
-import { createHash, randomBytes, scrypt, timingSafeEqual, type ScryptOptions } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomInt, scrypt, timingSafeEqual, type ScryptOptions } from 'node:crypto';
 import { createRemoteJWKSet, jwtVerify, SignJWT, type JWTVerifyGetKey } from 'jose';
 import { ACCOUNT_MIN_AGE, ageOn, BRAND, KEEP_DAYS, SentoError, type Market, type GuestProfile, type Session } from '@sento/core';
 import type { Config } from './config.ts';
@@ -11,6 +11,8 @@ export interface User {
   email: string;
   birthDate: string | null;
   profile: GuestProfile;
+  /** Whether they have shown that they read the mail of that address. */
+  emailConfirmed: boolean;
   operator: boolean;
 }
 
@@ -19,9 +21,10 @@ interface UserRow {
   email: string;
   birth_date: string | null;
   operator: boolean;
-  profile: Omit<GuestProfile, 'email' | 'birthDate'>;
+  email_confirmed: boolean;
+  profile: Omit<GuestProfile, 'email' | 'emailConfirmed' | 'birthDate'>;
 }
-const COLUMNS = 'id, email, birth_date, operator, profile';
+const COLUMNS = 'id, email, birth_date, operator, email_confirmed_at IS NOT NULL AS email_confirmed, profile';
 
 export interface SignedIn {
   session: Session;
@@ -34,6 +37,10 @@ export interface SignedIn {
 export const ACCESS_MINUTES = 15;
 export const REFRESH_DAYS = KEEP_DAYS.signedIn;
 export const RESET_MINUTES = 30;
+export const CODE_MINUTES = 15;
+/** Six digits can be guessed, but not in so many tries. */
+const CODE_TRIES = 6;
+const CODES_AN_HOUR = 5;
 const ISSUER = BRAND.slug;
 
 // ── Passwords ────────────────────────────────────────────────────────────────
@@ -64,7 +71,8 @@ const NOBODY = hashPassword(randomBytes(16).toString('hex'));
 const sha256 = (text: string) => createHash('sha256').update(text).digest();
 
 const toUser = (r: UserRow): User => ({
-  id: r.id, name: r.profile.name, email: r.email, birthDate: r.birth_date, operator: r.operator, profile: { ...r.profile, email: r.email, birthDate: r.birth_date },
+  id: r.id, name: r.profile.name, email: r.email, birthDate: r.birth_date, operator: r.operator, emailConfirmed: r.email_confirmed,
+  profile: { ...r.profile, email: r.email, emailConfirmed: r.email_confirmed, birthDate: r.birth_date },
 });
 
 export class Users {
@@ -124,17 +132,19 @@ export class Users {
     const user = await transaction(this.dbs.directory, async (db) => {
       const known = await db.query<UserRow>(`SELECT ${COLUMNS} FROM users WHERE google_sub = $1`, [claims.sub]);
       if (known.rows[0]) return toUser(known.rows[0]);
-      // The address may already have an account with a password. Nobody ever proved that the person who
-      // made it owns the address; Google just did. So Google takes over, and the old password and every
+      // The address may already have an account with a password. Unless they confirmed it, nobody ever proved that the
+      // person who made it owns the address; Google just did. So Google takes over, and the old password and every
       // device signed in with it stop working. Otherwise somebody could register your address and wait for you.
-      const linked = await db.query<UserRow>(
-        `UPDATE users SET google_sub = $1, password_hash = NULL WHERE email = $2 AND google_sub IS NULL RETURNING ${COLUMNS}`, [claims.sub, claims.email]);
-      if (linked.rows[0]) {
-        await db.query('DELETE FROM refresh_tokens WHERE user_id = $1', [linked.rows[0].id]);
-        return toUser(linked.rows[0]);
+      const { rows: [stranger] } = await db.query<{ id: string }>('SELECT id FROM users WHERE email = $1 AND google_sub IS NULL AND email_confirmed_at IS NULL FOR UPDATE', [claims.email]);
+      if (stranger) {
+        await db.query('DELETE FROM refresh_tokens WHERE user_id = $1', [stranger.id]);
+        await db.query('UPDATE users SET password_hash = NULL, google_sub = $2 WHERE id = $1', [stranger.id, claims.sub]);
       }
+      const linked = await db.query<UserRow>(
+        `UPDATE users SET google_sub = $1, email_confirmed_at = COALESCE(email_confirmed_at, now()) WHERE email = $2 AND (google_sub IS NULL OR google_sub = $1) RETURNING ${COLUMNS}`, [claims.sub, claims.email]);
+      if (linked.rows[0]) return toUser(linked.rows[0]);
       const made = await db.query<UserRow>(
-        `INSERT INTO users (id, email, google_sub, profile) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING RETURNING ${COLUMNS}`,
+        `INSERT INTO users (id, email, google_sub, profile, email_confirmed_at) VALUES ($1, $2, $3, $4, now()) ON CONFLICT DO NOTHING RETURNING ${COLUMNS}`,
         [newId('u_'), claims.email, claims.sub, profile]);
       if (!made.rows[0]) throw new SentoError('email_taken');
       return toUser(made.rows[0]);
@@ -163,10 +173,55 @@ export class Users {
       if (!rows[0]) throw new SentoError('link_expired', 'This link has been used or has run out');
       await db.query('DELETE FROM password_resets WHERE user_id = $1', [rows[0].user_id]);
       await db.query('DELETE FROM refresh_tokens WHERE user_id = $1', [rows[0].user_id]);
-      const done = await db.query<UserRow>(`UPDATE users SET password_hash = $2 WHERE id = $1 RETURNING ${COLUMNS}`, [rows[0].user_id, hash]);
+      const done = await db.query<UserRow>(`UPDATE users SET password_hash = $2, email_confirmed_at = COALESCE(email_confirmed_at, now()) WHERE id = $1 RETURNING ${COLUMNS}`, [rows[0].user_id, hash]);
       return toUser(done.rows[0]!);
     });
     return this.start(user);
+  }
+
+  private codeHash(userId: string, code: string): Buffer {
+    return createHmac('sha256', this.secret).update(`${userId} ${code}`).digest();
+  }
+
+  /**
+   * A code for whoever reads the mail of this address. Until it is confirmed they can still name another one: people make mistakes
+   * when they sign up. Null when they already have a code that works, unless they ask for it `again`.
+   */
+  async makeCode(user: User, { email = user.email, again = false }: { email?: string | undefined; again?: boolean | undefined }): Promise<{ email: string; code: string } | null> {
+    if (user.emailConfirmed) throw new SentoError('not_allowed_now', 'This address has been confirmed');
+    const db = this.dbs.directory;
+    if ((await db.query('SELECT 1 FROM users WHERE email = $1 AND id <> $2', [email, user.id])).rowCount) throw new SentoError('email_taken');
+    if (!again && (await db.query(`SELECT 1 FROM email_codes WHERE user_id = $1 AND email = $2 AND tries < $3 AND NOT failed AND created_at > now() - make_interval(mins => $4)`, [user.id, email, CODE_TRIES, CODE_MINUTES - 5])).rowCount) return null;
+    const code = String(randomInt(1_000_000)).padStart(6, '0');
+    const { rowCount } = await db.query(
+      `INSERT INTO email_codes AS c (user_id, email, hash) VALUES ($1, $2, $3)
+       ON CONFLICT (user_id) DO UPDATE SET email = $2, hash = $3, tries = 0, failed = false, created_at = now(),
+         sent = CASE WHEN c.since < now() - interval '1 hour' THEN 1 ELSE c.sent + 1 END, since = CASE WHEN c.since < now() - interval '1 hour' THEN now() ELSE c.since END
+         WHERE c.since < now() - interval '1 hour' OR c.sent < $4`, [user.id, email, this.codeHash(user.id, code), CODES_AN_HOUR]);
+    if (!rowCount) throw new SentoError('rate_limited', 'We have sent several codes already');
+    return { email, code };
+  }
+
+  /** The mail with the code did not go out. */
+  async codeFailed(userId: string): Promise<void> {
+    await this.dbs.directory.query('UPDATE email_codes SET failed = true WHERE user_id = $1', [userId]);
+  }
+
+  /** Whether they could have confirmed it: not when our own mail is to blame. */
+  async excused(userId: string): Promise<boolean> {
+    return Boolean((await this.dbs.directory.query('SELECT 1 FROM email_codes WHERE user_id = $1 AND failed', [userId])).rowCount);
+  }
+
+  async confirmEmail(user: User, code: string): Promise<User> {
+    const db = this.dbs.directory;
+    // Counted first and by itself, so that a wrong guess stays counted.
+    const { rows: [wanted] } = await db.query<{ email: string; hash: Buffer }>(
+      'UPDATE email_codes SET tries = tries + 1 WHERE user_id = $1 AND tries < $2 AND created_at > now() - make_interval(mins => $3) RETURNING email, hash', [user.id, CODE_TRIES, CODE_MINUTES]);
+    if (!wanted || !timingSafeEqual(wanted.hash, this.codeHash(user.id, code))) throw new SentoError('wrong_digits', 'Not the code that we sent, or it has run out');
+    const { rows } = await db.query<UserRow>(`UPDATE users SET email = $2, email_confirmed_at = now() WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM users WHERE email = $2 AND id <> $1) RETURNING ${COLUMNS}`, [user.id, wanted.email]);
+    if (!rows[0]) throw new SentoError('email_taken');
+    await db.query('DELETE FROM email_codes WHERE user_id = $1', [user.id]);
+    return toUser(rows[0]);
   }
 
   /**
@@ -182,8 +237,8 @@ export class Users {
     return transaction(this.dbs.directory, async (db) => {
       await db.query('UPDATE users SET operator = false WHERE operator AND email <> $1', [email]);
       const done = await db.query<UserRow>(
-        `INSERT INTO users (id, email, password_hash, profile, operator) VALUES ($1, $2, $3, $4, true)
-         ON CONFLICT (email) DO UPDATE SET password_hash = $3, operator = true RETURNING ${COLUMNS}`, [newId('u_'), email, hash, profile]);
+        `INSERT INTO users (id, email, password_hash, profile, operator, email_confirmed_at) VALUES ($1, $2, $3, $4, true, now())
+         ON CONFLICT (email) DO UPDATE SET password_hash = $3, operator = true, email_confirmed_at = COALESCE(users.email_confirmed_at, now()) RETURNING ${COLUMNS}`, [newId('u_'), email, hash, profile]);
       await db.query('DELETE FROM refresh_tokens WHERE user_id = $1', [done.rows[0]!.id]);
       return toUser(done.rows[0]!);
     });

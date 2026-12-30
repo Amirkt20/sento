@@ -239,7 +239,7 @@ export class Bookings {
   }
 
   /** Charges the deposit. When the bank needs the guest's approval first, the answer carries a secret for the payment form. */
-  async pay(user: User, id: string, input: PayInput): Promise<{ reservation: GuestReservation; clientSecret?: string }> {
+  async pay(user: User, id: string, input: PayInput, { mustConfirm = false } = {}): Promise<{ reservation: GuestReservation; clientSecret?: string }> {
     const db = this.d.dbs.forId(id);
     const { rows } = await db.query<Row>(
       // With iDEAL the guest goes to their bank and back, which takes a few minutes. The table waits, but not for ever, however often somebody presses Pay.
@@ -249,7 +249,10 @@ export class Bookings {
       [id, user.id, new Date(this.d.now()), input.occasion ?? null, (input.note ?? '').slice(0, 300), input.shareDiets ? user.profile.diets : []]);
     const r = rows[0] ? toReservation(rows[0]) : await this.whyNotHeld(db, user, id);
     if (r.status === 'confirmed') return { reservation: await this.forGuest(r) };
-    if (r.depositAmount === 0) return { reservation: await this.forGuest(await this.confirmFree(id)) };
+    if (r.depositAmount === 0) {
+      if (mustConfirm) throw new SentoError('confirm_email', 'First show that this is your email address');
+      return { reservation: await this.forGuest(await this.confirmFree(id)) };
+    }
     const charge = await this.d.payments.charge({
       reservationId: id, amount: r.depositAmount, currency: r.currency, returnUrl: `${siteOf(this.d.config)}/booking/${id}`, ...(input.paymentMethod ? { method: input.paymentMethod } : {}),
     });

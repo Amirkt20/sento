@@ -249,7 +249,7 @@ export type ErrorCode =
   | 'invalid' | 'unauthorized' | 'forbidden' | 'not_found' | 'rate_limited' | 'offline'
   | 'email_taken' | 'wrong_password' | 'age_restricted' | 'table_taken' | 'hold_expired' | 'payment_failed'
   | 'not_allowed_now' | 'too_late_for_another_day' | 'deposit_too_low' | 'wrong_code' | 'table_has_bookings' | 'floor_invalid' | 'not_table_service'
-  | 'closed_that_day' | 'table_full' | 'seat_taken' | 'link_expired' | 'photo_refused' | 'no_room' | 'one_at_a_time' | 'double_booked' | 'many_booked' | 'server';
+  | 'closed_that_day' | 'table_full' | 'seat_taken' | 'link_expired' | 'photo_refused' | 'no_room' | 'one_at_a_time' | 'double_booked' | 'many_booked' | 'confirm_email' | 'wrong_digits' | 'server';
 
 export class SentoError extends Error {
   constructor(readonly code: ErrorCode, message: string = code, readonly data: Record<string, unknown> = {}) {
@@ -278,6 +278,12 @@ export interface RealWorld {
   payoutLink(venueId: string): Promise<{ url: string }>;
   /** Where to reach this browser while the app is closed, and about what. With neither of the two it is forgotten. */
   saveDevice(device: PushDevice): Promise<void>;
+  /**
+   * Mails a code of six digits, to another address if they made a mistake when they signed up. A code that is still good is not sent
+   * twice, unless they ask for it `again`. Says no when our own mail does not work: then nobody has to confirm anything.
+   */
+  sendCode(input: { email?: string; again?: boolean }): Promise<{ sent: boolean }>;
+  confirmEmail(code: string): Promise<Session>;
   /** Everything stored about the person asking, as a file. */
   exportData(): Promise<Blob>;
   /** Sends a link to choose a new password, if there is an account with this address. Never says whether there is. */

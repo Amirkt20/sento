@@ -57,7 +57,8 @@ database is deleted after a month. So this is a place to try things, not to live
    `RESEND_API_KEY`. Resend works over HTTPS. Railway closes the ports for SMTP below its Pro plan, so a mail server
    (`SMTP_URL`) only works there on a bigger one. Until you have a domain, Resend writes to nobody but you. After
    that, add the domain at Resend and set `MAIL_FROM`, such as `Sento <hello@your-domain>`: from then on everybody
-   gets confirmations, and people can get a new password.
+   gets confirmations, and people can get a new password. Guests who typed their address confirm it with a code
+   before their first table without a deposit.
 4. **Who you are.** Set `COMPANY` (name, address, company number) and `CONTACT_EMAIL`. Both appear on `/privacy` and
    `/terms`, and answers to our mails go to the second one. What those pages say is in
    `apps/web/src/i18n/en.ts`. Let a lawyer read it before you take real money.

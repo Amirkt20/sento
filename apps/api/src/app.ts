@@ -10,19 +10,19 @@ import { z } from 'zod';
 import { alcoholAccess, BRAND, discoverAround, SentoError, toLocal, venuePage, viewerOf, type ErrorCode, type Notice, type SiteSettings, type VenuePage } from '@sento/core';
 import { live } from './live.ts';
 import { siteOf, takesMoney } from './config.ts';
-import { reachesGuests, resetMail, senderOf, type Mailer } from './mail.ts';
+import { reachesGuests, codeMail, resetMail, senderOf, type Mailer } from './mail.ts';
 import { previewOf } from './preview.ts';
 import { once } from './once.ts';
 import { PHOTO_BYTES } from './photos.ts';
 import * as S from './schemas.ts';
 import type { Services } from './services.ts';
-import { REFRESH_DAYS, RESET_MINUTES, type SignedIn, type User } from './users.ts';
+import { CODE_MINUTES, REFRESH_DAYS, RESET_MINUTES, type SignedIn, type User } from './users.ts';
 import { web } from './web.ts';
 
 const STATUS: Record<ErrorCode, number> = {
   invalid: 400, unauthorized: 401, wrong_password: 401, payment_failed: 402, forbidden: 403, age_restricted: 403, not_found: 404, wrong_code: 404,
   email_taken: 409, table_taken: 409, not_allowed_now: 409, table_has_bookings: 409, hold_expired: 410, floor_invalid: 422, not_table_service: 422,
-  closed_that_day: 409, too_late_for_another_day: 409, deposit_too_low: 409, table_full: 409, seat_taken: 409, link_expired: 410, photo_refused: 422, no_room: 409, one_at_a_time: 409, double_booked: 409, many_booked: 409,
+  closed_that_day: 409, too_late_for_another_day: 409, deposit_too_low: 409, table_full: 409, seat_taken: 409, link_expired: 410, photo_refused: 422, no_room: 409, one_at_a_time: 409, double_booked: 409, many_booked: 409, confirm_email: 403, wrong_digits: 409,
   rate_limited: 429, server: 500, offline: 503,
 };
 
@@ -244,6 +244,24 @@ export async function makeApp(s: Services, mailer: Mailer): Promise<FastifyInsta
       await s.cache.drop(`user:${user.id}`);
       return session;
     });
+    v1.post('/me/email/code', { schema: { tags: ['guest'], body: S.askCode, description: 'Mails a code of six digits. `sent` is false when our own mail does not work: then nobody has to confirm anything.' }, config: strict }, async (request) => {
+      const user = await me(request);
+      const made = await users.makeCode(user, request.body);
+      if (!made) return { sent: true };
+      try {
+        await mailer.send({ to: made.email, ...codeMail(made.code, CODE_MINUTES, senderOf(config)) });
+        return { sent: true };
+      } catch (error) {
+        request.log.error(error);
+        await users.codeFailed(user.id);
+        return { sent: false };
+      }
+    });
+    v1.post('/me/email', { schema: { tags: ['guest'], body: S.code, description: 'The code from the mail.' }, config: strict }, async (request) => {
+      const user = await users.confirmEmail(await me(request), request.body.code);
+      await s.cache.drop(`user:${user.id}`);
+      return users.session(user);
+    });
     v1.get('/me/export', { schema: { tags: ['guest'], description: 'Everything stored about the person asking.' } }, async (request, reply) => {
       const user = await me(request);
       const regions = await users.regionsOf(user.id);
@@ -305,7 +323,12 @@ export async function makeApp(s: Services, mailer: Mailer): Promise<FastifyInsta
         const user = await me(request);
         return once(s.dbs.forId(request.body.venueId), user.id, key(request), () => bookings.hold(user, request.body));
       });
-    v1.post('/reservations/:id/pay', { schema: { tags: ['guest'], ...one, body: S.pay } }, async (request) => bookings.pay(await me(request), request.params.id, request.body));
+    v1.post('/reservations/:id/pay', { schema: { tags: ['guest'], ...one, body: S.pay } }, async (request) => {
+      const user = await me(request);
+      // Where nobody pays, an address that works is all there is to hold on to.
+      const mustConfirm = !user.emailConfirmed && reachesGuests(config) && !await users.excused(user.id);
+      return bookings.pay(user, request.params.id, request.body, { mustConfirm });
+    });
     v1.post('/reservations/:id/cancel', { schema: { tags: ['guest'], ...one } }, async (request) => bookings.cancel(await me(request), request.params.id));
     v1.post('/reservations/:id/change', { schema: { tags: ['guest'], ...one, body: S.change, description: 'Another table, time or number of people. The deposit comes along.' } }, async (request) => bookings.change(await me(request), request.params.id, request.body));
     v1.post('/reservations/:id/late', { schema: { tags: ['guest'], ...one } }, async (request) => bookings.runningLate(await me(request), request.params.id));

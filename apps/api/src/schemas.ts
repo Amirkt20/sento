@@ -59,6 +59,8 @@ export const hold = change.extend({ venueId: id }) satisfies z.ZodType<HoldInput
 export const byHand = change.extend({ name: text(80).default(''), phone: text(30).default(''), note: text(300).default('') }) satisfies z.ZodType<HandBooking>;
 export const elsewhere = z.object({ tableId: id });
 export const save = z.object({ news: z.boolean() });
+export const askCode = z.object({ email: email.optional(), again: z.boolean().optional() });
+export const code = z.object({ code: z.string().regex(/^\d{6}$/) });
 export const month = z.object({ month: z.string().regex(/^20\d\d-(0[1-9]|1[0-2])$/) });
 export const pay = z.object({
   paymentMethod: z.string().max(200).optional(),

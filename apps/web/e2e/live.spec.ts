@@ -417,6 +417,41 @@ test('somebody with a link looks around first, and finds their table again after
   expect(problems).toEqual([]);
 });
 
+test('a table without a deposit first asks whether the address is right, once our mail reaches everybody', async ({ browser }) => {
+  // The mail server is the only thing that is pretended here.
+  const asked: { email?: string; again?: boolean }[] = [];
+  const { page, problems, email } = await guest(browser, 'Vera Mail', '1994-03-02', 'Amsterdam', async (page) => {
+    await page.route('**/v1/settings', async (route) => route.fulfill({ json: { ...await (await route.fetch()).json(), mail: true } }));
+    await page.route('**/v1/me/email/code', (route) => (asked.push(route.request().postDataJSON()), route.fulfill({ json: { sent: true } })));
+    await page.route('**/v1/me/email', async (route) => {
+      if (route.request().postDataJSON().code !== '246810') return route.fulfill({ status: 409, json: { error: { code: 'wrong_digits', message: '', data: {} } } });
+      const me = await (await route.fetch({ url: route.request().url().replace('/me/email', '/me'), method: 'GET' })).json();
+      return route.fulfill({ json: { ...me, profile: { ...me.profile, emailConfirmed: true } } });
+    });
+  });
+  await page.getByRole('button', { name: 'Bars' }).click();
+  await visit(page, 'Nuchter', 3);
+  await page.locator('.table[data-look="free"]').first().click();
+  await page.getByRole('button', { name: /^Book it/ }).click();
+  const [code, confirm] = [page.getByLabel('Code from the mail'), page.getByRole('button', { name: 'Confirm the table' })];
+  await expect(code).toHaveAccessibleDescription(new RegExp(`We have sent six digits to ${email}`));
+  await expect(confirm).toBeDisabled();
+  await fine(page, 'A code from the mail');
+  await code.fill('111111');
+  await expect(page.locator('.messages')).toContainText('That is not the code.');
+  await expect(code).toHaveValue('');
+  await page.getByRole('button', { name: 'Use another address' }).click();
+  await page.getByLabel('Your email address').fill('vera@example.com');
+  await page.getByRole('button', { name: 'Send the code there' }).click();
+  await expect(code).toHaveAccessibleDescription(/to vera@example\.com/);
+  expect(asked).toEqual([{ email }, { email: 'vera@example.com' }]);
+  await code.fill('246810');
+  await expect(page.locator('.messages')).toContainText('Thank you. That is your address.');
+  await confirm.click();
+  await expect(page.locator('.ticket-status')).toHaveText('Confirmed');
+  expect(problems).toEqual([]);
+});
+
 test('an owner saves the deposits of a month as a file for the books', async ({ browser }) => {
   const { page, problems } = await newPage(browser, { width: 1000, height: 900 });
   await signIn(page, OPERATOR, '/venue-app');

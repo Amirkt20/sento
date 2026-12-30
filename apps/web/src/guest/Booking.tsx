@@ -13,6 +13,7 @@ import { NotifyOffer } from '../ui/Notify.tsx';
 import { QrCode } from '../ui/QrCode.tsx';
 import { CardForm, takesMoney, type CardHandle } from './CardForm.tsx';
 import { settings } from '../api/settings.ts';
+import { ConfirmEmail, mayConfirm } from './ConfirmEmail.tsx';
 import { useNav } from './nav.ts';
 import { GoDutch, Invite } from './Party.tsx';
 
@@ -49,7 +50,8 @@ export function useWhenText(): (r: GuestReservation, market: Market) => string {
 
 const OCCASIONS: Occasion[] = ['birthday', 'anniversary', 'date', 'business'];
 
-export function Checkout({ id, profile: { name, email, diets }, refused = false }: { id: string; profile: GuestProfile; refused?: boolean }) {
+export function Checkout({ id, profile, refused = false }: { id: string; profile: GuestProfile; refused?: boolean }) {
+  const { name, email, diets } = profile;
   const t = useText();
   const f = useFormats();
   const nav = useNav();
@@ -62,6 +64,8 @@ export function Checkout({ id, profile: { name, email, diets }, refused = false 
   const [share, setShare] = useState(diets.length > 0);
   const pay = useAction((a, input: PayInput) => a.pay(id, input), ['reservations', 'floor', 'discover', 'notices']);
   const cancel = useAction((a, input: string) => a.cancel(input), ['reservations', 'floor', 'discover']);
+  // Our own mail is down: no reason to keep anybody from their table.
+  const [excused, setExcused] = useState(false);
   const total = BRAND.holdMinutes * 60;
   const card = useRef<CardHandle>(null);
   useTitle(r?.venue.name);
@@ -80,6 +84,7 @@ export function Checkout({ id, profile: { name, email, diets }, refused = false 
   const deadline = freeCancelUntil(r.venue.deposit, Date.parse(r.startsAt));
   const bill = Math.max(deposit, r.venue.averagePerGuest * r.party);
   const asksCard = api.mode === 'live' && deposit > 0 && takesMoney();
+  const asksCode = deposit === 0 && !excused && mayConfirm(api.real, profile);
   const leave = () => {
     cancel.mutate(r.id);
     nav.back();
@@ -112,8 +117,9 @@ export function Checkout({ id, profile: { name, email, diets }, refused = false 
       {diets.length ? <Switch on={share} onChange={setShare} label={t('checkout.share')} hint={f.list(diets.map((d) => t(`diet.${d}`)))} /> : null}
 
       {asksCard ? <><h2>{t('checkout.card')}</h2>{refused ? <p className="notice-box" role="alert">{t('checkout.bank_refused')}</p> : null}<CardForm ref={card} amount={deposit} currency={r.currency} guest={{ name, email }} returnUrl={`${location.origin}/booking/${r.id}`} /></> : null}
+      {asksCode ? <><h2>{t('email.title')}</h2><p className="hint">{t('email.why')}</p><ConfirmEmail real={api.real!} email={email} onExcused={() => setExcused(true)} /></> : null}
       <div className="checkout-pay">
-        <Button wide icon={deposit ? 'card' : 'check'} busy={busy} onClick={() => run(async () => {
+        <Button wide icon={deposit ? 'card' : 'check'} busy={busy} disabled={asksCode} onClick={() => run(async () => {
           const paymentMethod = asksCard ? await card.current?.token() : undefined;
           if (asksCard && !paymentMethod) return; // the form shows what is missing
           await pay.mutateAsync({ occasion, shareDiets: share, ...(paymentMethod ? { paymentMethod } : {}) });

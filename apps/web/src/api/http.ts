@@ -244,6 +244,8 @@ export function httpApi({ base = '', approve }: Options = {}): SentoApi {
       statement: (id, month) => call('GET', venue(id, `/statement?month=${month}`)),
       payoutLink: (id) => call('POST', venue(id, '/payouts')),
       saveDevice: (device) => call('PUT', '/me/device', device),
+      sendCode: (input) => call('POST', '/me/email/code', input),
+      confirmEmail: (code) => call('POST', '/me/email', { code }),
       exportData: async () => (await sendSigned('GET', '/me/export')).blob(),
       forgotPassword: (email) => call('POST', '/auth/forgot', { email }),
       resetPassword: (link, password) => start(call('POST', '/auth/reset', { token: link, password })),

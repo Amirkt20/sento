@@ -278,6 +278,7 @@ export class Worker {
     await pool.query('DELETE FROM reports WHERE done_at < now() - make_interval(days => $1)', [KEEP_DAYS.reports]);
     await this.s.photos.tidy(pool);
     await this.s.dbs.directory.query('DELETE FROM refresh_tokens WHERE expires_at < now()');
+    await this.s.dbs.directory.query(`DELETE FROM email_codes WHERE created_at < now() - interval '1 day'`);
     await this.s.dbs.directory.query('DELETE FROM password_resets WHERE expires_at < now()');
   }
 }

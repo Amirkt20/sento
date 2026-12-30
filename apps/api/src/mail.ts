@@ -169,6 +169,13 @@ export const resetMail = (link: string, minutes: number, sender: Sender): Writte
   why: 'You get this because somebody asked for it with this address.',
 }, sender);
 
+export const codeMail = (code: string, minutes: number, sender: Sender): Written => write({
+  subject: `${code} is your code for ${BRAND.name}`, peek: `It works for ${minutes} minutes.`, title: code,
+  body: ['Type this in the app, so that we know that your mail reaches you.'],
+  note: `It works for ${minutes} minutes. If you did not ask for it, do nothing: somebody has probably made a mistake in their own address.`,
+  why: 'You get this because somebody signed up with this address.',
+}, sender);
+
 const RUNS_IT = `You get this because you look after ${BRAND.name}.`;
 
 /** For the operator. The guest has a right to this money, and no machine can find out where else to send it. */

@@ -7,6 +7,7 @@ import { useTitle } from '../ui/arrive.ts';
 import { Button, Chip, Field, Sheet, useExplain, useRun, useSay } from '../ui/kit.tsx';
 import { LegalLinks, useLinks } from '../ui/links.tsx';
 import { NotifySwitch } from '../ui/Notify.tsx';
+import { ConfirmEmail, mayConfirm } from './ConfirmEmail.tsx';
 import { toggled } from './Onboarding.tsx';
 import { usePlan } from './plan.tsx';
 import { MyTable, Tray } from './SetTable.tsx';
@@ -17,7 +18,7 @@ export function Profile({ profile }: { profile: GuestProfile }) {
   const t = useText();
   const links = useLinks();
   const { market } = usePlan();
-  const [edit, setEdit] = useState<'tastes' | 'drinks' | 'leave' | null>(null);
+  const [edit, setEdit] = useState<'tastes' | 'drinks' | 'email' | 'leave' | null>(null);
   const [draft, setDraft] = useState(profile);
   const save = useSessionAction((a, patch: Partial<GuestProfile>) => a.saveProfile(patch));
   const out = useAction((a, _: void) => a.signOut(), ['session']);
@@ -49,6 +50,7 @@ export function Profile({ profile }: { profile: GuestProfile }) {
       <NotifySwitch side="guest" />
       <h2>{t('profile.account')}</h2>
       <p className="hint">{profile.email}</p>
+      {mayConfirm(api.real, profile) ? <div className="notice-box"><p>{t('email.unconfirmed')}</p><Button kind="soft" onClick={() => setEdit('email')}>{t('email.confirm')}</Button></div> : null}
       <div className="two-buttons"><Button kind="line" onClick={() => out.mutate()}>{t('profile.out')}</Button><Button kind="line" onClick={() => setEdit('leave')}>{t('profile.delete')}</Button></div>
       {api.real ? <Button kind="text" busy={busy} onClick={() => run(download)}>{t('profile.export')}</Button> : null}
       <LegalLinks />
@@ -65,6 +67,7 @@ export function Profile({ profile }: { profile: GuestProfile }) {
           )}
         </Sheet>
       ) : null}
+      {edit === 'email' && mayConfirm(api.real, profile) ? <Sheet title={t('email.title')} onClose={() => setEdit(null)}><ConfirmEmail real={api.real!} email={profile.email} /></Sheet> : null}
       {edit === 'leave' ? <Sheet title={t('profile.delete')} onClose={() => setEdit(null)} footer={<><Button kind="line" onClick={() => setEdit(null)}>{t('kit.cancel')}</Button><Button kind="danger" busy={forget.isPending} onClick={() => forget.mutate()}>{t('profile.delete')}</Button></>}><p>{t('profile.delete_text')}</p>{forget.error ? <p className="error" role="alert">{explain(forget.error)}</p> : null}</Sheet> : null}
     </div>
   );

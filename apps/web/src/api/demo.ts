@@ -38,7 +38,7 @@ interface Saved {
 }
 
 const newProfile = (name: string, email: string): GuestProfile => ({
-  name, email, birthDate: null, tastes: [], drinks: [], moods: [], diets: [], drinksAlcohol: null, marketId: MARKETS[0]!.id,
+  name, email, emailConfirmed: true, birthDate: null, tastes: [], drinks: [], moods: [], diets: [], drinksAlcohol: null, marketId: MARKETS[0]!.id,
   home: MARKETS[0]!.center, homeLabel: '', onboarded: false,
 });
 

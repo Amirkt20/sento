@@ -238,6 +238,8 @@ export interface Market {
 export interface GuestProfile {
   name: string;
   email: string;
+  /** Whether they have shown that they read the mail of that address. */
+  emailConfirmed: boolean;
   /** YYYY-MM-DD */
   birthDate: string | null;
   tastes: Taste[];

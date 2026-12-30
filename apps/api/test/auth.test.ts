@@ -104,7 +104,7 @@ describe('Google', () => {
 
   it('makes an account the first time and finds it the second', async () => {
     const first = await signIn({ sub: 'g-1', email: 'gina@example.com' });
-    expect(first.body.session.profile).toMatchObject({ name: 'Noor Google', email: 'gina@example.com' });
+    expect(first.body.session.profile).toMatchObject({ name: 'Noor Google', email: 'gina@example.com', emailConfirmed: true });
     expect((await signIn({ sub: 'g-1', email: 'gina.new@example.com' })).body.session.userId).toBe(first.body.session.userId);
   });
 
@@ -115,10 +115,21 @@ describe('Google', () => {
     expect((await signIn({ ...who, email_verified: false })).status).toBe(401);
   });
 
+  it('leaves the password alone of somebody who had confirmed their address', async () => {
+    const [email, password] = ['both@example.com', 'a password of my own'];
+    const own = await signUp(email, password);
+    expect(own.body.session.profile.emailConfirmed).toBe(false);
+    await w.s.dbs.directory.query('UPDATE users SET email_confirmed_at = now() WHERE email = $1', [email]);
+    expect((await signIn({ sub: 'g-4', email })).body.session.userId).toBe(own.body.session.userId);
+    expect((await send('POST', '/auth/refresh', undefined, { cookie: own.cookie! })).status).toBe(200);
+    expect((await send('POST', '/auth/signin', { email, password })).status).toBe(200);
+    expect((await signIn({ sub: 'g-4', email })).status).toBe(200);
+  });
+
   it('takes an address back from somebody who registered it first', async () => {
     const squatter = await signUp('victim@example.com', 'squatter password');
     const real = await signIn({ sub: 'g-3', email: 'victim@example.com' });
-    expect(real.status).toBe(200);
+    expect([real.status, real.body.session.profile.emailConfirmed]).toEqual([200, true]);
     expect((await send('POST', '/auth/refresh', undefined, { cookie: squatter.cookie! })).status).toBe(401);
     expect((await w.s.users.signIn({ email: 'victim@example.com', password: 'squatter password' }).catch((e) => e.code))).toBe('wrong_password');
   });
@@ -137,7 +148,8 @@ describe('a forgotten password', () => {
     await soon(() => linkIn(email) !== '');
     const token = linkIn(email);
     const done = await request<{ session: Session }>(w.app, 'POST', '/auth/reset', { token, password: 'the second password' });
-    expect([done.status, done.body.session.profile.email]).toEqual([200, email]);
+    // Whoever has the link reads the mail of that address, so that is settled as well.
+    expect([done.status, done.body.session.profile]).toEqual([200, expect.objectContaining({ email, emailConfirmed: true })]);
     expect((await request(w.app, 'POST', '/auth/refresh', undefined, { cookie: old.cookie! })).status).toBe(401);
     expect((await request(w.app, 'POST', '/auth/signin', { email, password: 'the first password' })).status).toBe(401);
     expect((await request(w.app, 'POST', '/auth/signin', { email, password: 'the second password' })).status).toBe(200);
