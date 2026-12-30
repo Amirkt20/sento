@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  canJoin, DRINKS, isRegistration, MOODS, TASTES, toLocal, type Drink, type Floor, type Market, type Mood, type NewVenue, type Taste, type VenueKind, type VenueRole,
+  BRAND, canJoin, DRINKS, isRegistration, MOODS, TASTES, toLocal, type Drink, type Floor, type Market, type Mood, type NewVenue, type Taste, type VenueKind, type VenueRole,
 } from '@sento/core';
 import { makeFloors, TEMPLATES, type TemplateName } from '@sento/seed';
 import { useAction, useApi, useMarkets, useLive, useSession, useVenueAdmin } from '../api/context.tsx';
@@ -184,6 +184,9 @@ export function VenueApp({ follow }: { follow?: Viewing | null }) {
       </nav>
       {/* Figures have nothing to press, so without a stop of its own the keyboard could not scroll them. */}
       <main className="scroller" tabIndex={page === 'insights' ? 0 : undefined} key={page === 'new' || page === 'check' ? page : `${page}${venueId}`}>
+        {/* What everybody can see from the bar at the top. */}
+        <h1 className="sr">{current?.name ?? BRAND.name}</h1>
+        {page === 'new' || page === 'check' ? null : <h2 className="sr">{t(`host.tab_${page}`)}</h2>}
         {current && current.state !== 'open' && page !== 'new' && page !== 'check' ? <p className="notice-box in-review"><Icon name="clock" size={20} /><span>{t(current.state === 'new' ? 'host.in_review' : current.state === 'offline' ? 'host.offline' : 'host.declined')}</span></p> : null}
         {session.isPending || !markets.length ? <Loading /> : page === 'check' && api.real ? <ToCheck real={api.real} />
           : page === 'new' ? <NewVenueForm market={markets[0]!} onCancel={() => setPage('tonight')} onDone={(id) => (setChosen(id), setPage('tonight'))} />
