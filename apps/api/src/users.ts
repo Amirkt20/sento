@@ -24,6 +24,8 @@ interface UserRow {
   email_confirmed: boolean;
   profile: Omit<GuestProfile, 'email' | 'emailConfirmed' | 'birthDate'>;
 }
+/** What the manager of the site is called until we know better. */
+const TEAM = `${BRAND.name} team`;
 const COLUMNS = 'id, email, birth_date, operator, email_confirmed_at IS NOT NULL AS email_confirmed, profile';
 
 export interface SignedIn {
@@ -140,8 +142,11 @@ export class Users {
         await db.query('DELETE FROM refresh_tokens WHERE user_id = $1', [stranger.id]);
         await db.query('UPDATE users SET password_hash = NULL, google_sub = $2 WHERE id = $1', [stranger.id, claims.sub]);
       }
+      // The settings know the address of whoever runs the site, not the name. Google does.
       const linked = await db.query<UserRow>(
-        `UPDATE users SET google_sub = $1, email_confirmed_at = COALESCE(email_confirmed_at, now()) WHERE email = $2 AND (google_sub IS NULL OR google_sub = $1) RETURNING ${COLUMNS}`, [claims.sub, claims.email]);
+        `UPDATE users SET google_sub = $1, email_confirmed_at = COALESCE(email_confirmed_at, now()),
+           profile = CASE WHEN operator AND profile->>'name' = $3 THEN profile || jsonb_build_object('name', $4::text) ELSE profile END
+         WHERE email = $2 AND (google_sub IS NULL OR google_sub = $1) RETURNING ${COLUMNS}`, [claims.sub, claims.email, TEAM, profile.name]);
       if (linked.rows[0]) return toUser(linked.rows[0]);
       const made = await db.query<UserRow>(
         `INSERT INTO users (id, email, google_sub, profile, email_confirmed_at) VALUES ($1, $2, $3, $4, now()) ON CONFLICT DO NOTHING RETURNING ${COLUMNS}`,
@@ -233,7 +238,7 @@ export class Users {
     const { rows } = await this.dbs.directory.query<UserRow & { password_hash: string | null }>(`SELECT ${COLUMNS}, password_hash FROM users WHERE email = $1`, [email]);
     const known = rows[0];
     if (known?.operator && known.password_hash && await checkPassword(password, known.password_hash)) return toUser(known);
-    const [hash, profile] = [await hashPassword(password), await this.newProfile(`${BRAND.name} team`)];
+    const [hash, profile] = [await hashPassword(password), await this.newProfile(TEAM)];
     return transaction(this.dbs.directory, async (db) => {
       await db.query('UPDATE users SET operator = false WHERE operator AND email <> $1', [email]);
       const done = await db.query<UserRow>(

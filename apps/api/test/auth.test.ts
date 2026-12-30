@@ -204,6 +204,18 @@ describe('the operator', () => {
     await w.s.users.makeOperator('nieuwe.baas@example.com', 'the password from the settings');
     expect((await w.s.users.byId(made.id)).operator).toBe(false);
   });
+
+  it('can come in with Google as well, under their own name, and still with the password', async () => {
+    const [email, password] = ['g.baas@example.com', 'the password from the settings'];
+    const made = await w.s.users.makeOperator(email, password);
+    expect(made.profile.name).toBe('Sento team');
+    const google = async () => (await send<SignedIn>('POST', '/auth/google', { idToken: await idToken({ sub: 'g-boss', email, name: 'Gerda Baas' }) })).body.session;
+    expect(await google()).toMatchObject({ userId: made.id, operator: true, profile: { name: 'Gerda Baas', emailConfirmed: true } });
+    // The site starts again with the same settings, and nothing changes.
+    await w.s.users.makeOperator(email, password);
+    expect(await google()).toMatchObject({ userId: made.id, operator: true, profile: { name: 'Gerda Baas' } });
+    expect((await send<SignedIn>('POST', '/auth/signin', { email, password })).body.session).toMatchObject({ userId: made.id, operator: true });
+  });
 });
 
 describe('the profile', () => {

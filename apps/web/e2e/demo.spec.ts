@@ -34,6 +34,23 @@ test.describe('a guest', () => {
     expect(problems).toEqual([]);
   });
 
+  test('follows a link to both apps next to each other, and is in with one tap', async ({ page }) => {
+    const problems = watch(page);
+    await page.clock.install({ time: EVENING });
+    await page.goto('/#/tour');
+    const [guest, venue] = [page.locator('.phone'), page.locator('.tablet')];
+    await expect(venue.locator('.floor-plan')).toBeVisible();
+    await guest.getByRole('button', { name: 'Look around first' }).click();
+    await expect(guest.locator('.place-button')).toHaveText('Jordaan, Amsterdam');
+    await book(guest, 'Rook & Rund');
+    await expect(venue.locator('.arrivals')).toContainText('Sam Rivers');
+    // Out of the tour they are still the same guest.
+    await page.getByRole('link', { name: 'Back to the app' }).click();
+    await expect(page.locator('.app.guest')).toContainText('Rook & Rund');
+    await expect(page.locator('.stage')).toHaveCount(0);
+    expect(problems).toEqual([]);
+  });
+
   test('finds something in every corner of the country', async ({ page }) => {
     const { guest } = await open(page);
     for (const [town, more] of [['Leeuwarden', 'Leeuwarden'], ['Middelburg', 'Middelburg'], ['Maastricht', 'Maastricht'], ['Den Helder', '']] as const) {

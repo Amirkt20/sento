@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { GuestProfile, Market } from '@sento/core';
-import { useApi, useMarket, useReservations, useSession, useVenue } from '../api/context.tsx';
+import { useApi, useMarket, useReservations, useSession, useSessionAction, useVenue } from '../api/context.tsx';
 import { useText } from '../i18n/index.tsx';
 import { useArrive } from '../ui/arrive.ts';
 import { Icon, type IconName } from '../ui/Icon.tsx';
@@ -165,6 +165,12 @@ function Visitor({ market, spot, onSpot, onJoin, onNight }: { market: Market; sp
   );
 }
 
+/** Who looks around in the preview: somebody who has said already what they like. There, nobody has to sign up for a table either. */
+const SAM: Partial<GuestProfile> = {
+  birthDate: '1998-04-12', tastes: ['steak', 'seafood'], drinks: ['negroni'], moods: ['live_music'], drinksAlcohol: true,
+  home: { lat: 52.3683, lng: 4.8903 }, homeLabel: 'Jordaan, Amsterdam', onboarded: true,
+};
+
 export function GuestApp({ onLook, onNight }: GuestAppProps) {
   const t = useText();
   const session = useSession();
@@ -172,6 +178,7 @@ export function GuestApp({ onLook, onNight }: GuestAppProps) {
   const market = useMarket(profile?.marketId ?? 'nl');
   const [night, setNight] = useState(false);
   const live = useApi().mode === 'live';
+  const sam = useSessionAction(async (api) => (await api.signInWithGoogle(), api.saveProfile(SAM)));
   const [spot, setSpot] = useState(readSpot);
   // Whoever follows a link to one place, or was looking around before a reload, goes on with that.
   const [looking, setLooking] = useState(() => live && (spot !== null || location.pathname.startsWith('/venue/')));
@@ -192,7 +199,7 @@ export function GuestApp({ onLook, onNight }: GuestAppProps) {
       {profile?.onboarded ? <Main profile={profile} onLook={onLook} onNight={onNight} />
         : profile ? <Themed className="is-onboarding" night={night}><Onboarding profile={profile} market={market} from={spot} onMode={setNight} /></Themed>
           : looking ? <Visitor market={market} spot={spot} onSpot={(to) => (keepSpot(to), setSpot(to))} onJoin={() => setLooking(false)} onNight={onNight} />
-            : <Themed className="is-welcome"><Welcome onLook={live ? look : undefined} /></Themed>}
+            : <Themed className="is-welcome"><Welcome onLook={live ? look : () => sam.mutate(undefined)} /></Themed>}
     </PlanProvider>
   );
 }

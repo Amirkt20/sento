@@ -40,7 +40,7 @@ export function Preview({ start = '#/', exit }: { start?: string; /** Where "Bac
     if (part === '' && Math.abs(world.now() - Date.now()) > 60_000) world.jumpTo(Date.now());
   }, [part, world]);
 
-  const home = start === '#/tour' ? '#/tour' : '#/';
+  const home = exit ? '#/tour' : '#/';
   const links = useMemo<Links>(() => ({
     guest: part === 'tour' ? exit ?? '#/' : home, venue: '#/venue-app', tour: '#/tour', legal: null, join: (t) => `#/join/${t}`, shareable: false,
   }), [part, exit, home]);
