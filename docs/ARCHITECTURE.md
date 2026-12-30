@@ -102,6 +102,13 @@ that anyone can hear never contains a name.
 The worker looks for new events ten times a second instead of using Postgres's
 own `NOTIFY`, because `NOTIFY` makes all commits in the database wait for one lock.
 
+When the app is closed, the same news goes out by email and as a notification. For the
+latter a browser gives us an address at the company that made it, and two keys. Every
+message is sealed with those keys, so that company carries it but cannot read it, and the
+server only writes to the addresses of the browsers' own services: an address comes from
+outside, and must not become a way to knock on doors inside. A notification knows when it
+stops mattering. A table that is held for ten minutes is no news after eleven.
+
 ## Finding a table quickly
 
 The list of places depends on who asks, but most of the work behind it does not.
@@ -192,8 +199,8 @@ launch.
 - **Native apps.** The web app installs on the home screen and works like an app.
   For the stores, wrap it with Capacitor or write native clients against the same
   API (`/v1/openapi.json` describes it).
-- **Push notifications.** Notices appear in the app and go out by email. An installed
-  web app can get them through Web Push; native apps need Apple's and Google's services.
+- **Notifications in native apps.** The web app has them. On an iPhone that takes a place on
+  the home screen first; an app from the store would use Apple's and Google's own services.
 - **Confirming an email address.** Forgotten passwords are handled; proving an address at sign-up is not.
 - **Other hours for one day.** A venue can close for a day or a holiday, but New Year's Eve with
   one sitting at six still means changing the hours and changing them back.

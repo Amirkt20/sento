@@ -10,6 +10,7 @@ import type { Viewing } from '../guest/VenueScreen.tsx';
 import { useFormats, useText } from '../i18n/index.tsx';
 import { Icon } from '../ui/Icon.tsx';
 import { Button, Chip, Empty, Field, Loading, Segmented, Sheet, useRun, useSay } from '../ui/kit.tsx';
+import { NotifyOffer } from '../ui/Notify.tsx';
 import { ClosedDay, CloseThisDay } from './Closed.tsx';
 
 const REFRESH = ['day', 'floor', 'discover', 'reservations'];
@@ -163,6 +164,7 @@ export function Tonight({ venue, market, mayClose, focus }: { venue: Venue; mark
         <DayStrip value={date} today={today} onChange={(d) => (setDate(d), setTableId(null))} />
         {windows.length > 1 && current ? <Segmented<ServiceKey> label={t('picker.service')} value={current} onChange={(s) => (setService(s), setTableId(null))} options={windows.map((w) => ({ value: w.key, label: t(`service.${w.key}`) }))} /> : null}
       </div>
+      <NotifyOffer side="venue">{t('push.for_venue')}</NotifyOffer>
       {shut ? <ClosedDay key={date} venue={venue} market={market} date={date} days={shut} left={left} /> : null}
       {shut && !left ? null : !current ? <Empty title={t('picker.closed')} /> : day.isPending ? <Loading /> : (
         <>

@@ -5,6 +5,7 @@ import { MARKETS } from '@sento/seed';
 import { siteOf, type Config, type Settings } from './config.ts';
 import { migrate } from './migrate.ts';
 import { askForReports, introduce, REPORTS, waysToPay } from './payments.ts';
+import { makePushKey } from './push.ts';
 
 // Works both from source (apps/api/src) and from the build (apps/api/dist).
 const folder = (name: string) => fileURLToPath(new URL(`../migrations/${name}`, import.meta.url));
@@ -36,7 +37,7 @@ export async function prepare(config: Settings, log: (line: string) => void): Pr
  */
 export async function complete(settings: Settings, warn: (line: string) => void = () => {}): Promise<Config> {
   const stripe = settings.PAYMENTS === 'stripe';
-  if (settings.JWT_SECRET && !stripe) return { ...settings, JWT_SECRET: settings.JWT_SECRET };
+  if (settings.JWT_SECRET && settings.PUSH_KEY && !stripe) return { ...settings, JWT_SECRET: settings.JWT_SECRET, PUSH_KEY: settings.PUSH_KEY };
   const db = new pg.Client({ connectionString: settings.DIRECTORY_URL });
   await db.connect();
   /** Two servers that start together: the second waits here, and then finds what the first one made. */
@@ -61,7 +62,7 @@ export async function complete(settings: Settings, warn: (line: string) => void 
   /** Nice to have. The site opens without it. */
   const ifPossible = <T>(work: Promise<T>, without: string): Promise<T | undefined> => work.catch((error: Error) => void warn(`${without}: ${error.message}`));
   try {
-    const config: Config = { ...settings, JWT_SECRET: settings.JWT_SECRET ?? await kept('jwt', () => randomBytes(48).toString('base64')) };
+    const config: Config = { ...settings, JWT_SECRET: settings.JWT_SECRET ?? await kept('jwt', () => randomBytes(48).toString('base64')), PUSH_KEY: settings.PUSH_KEY ?? await kept('push', makePushKey) };
     if (!stripe) return config;
     const { origin, hostname } = new URL(siteOf(settings));
     // Stripe cannot reach this computer. Cards work without it; for a bank, run "stripe listen" and fill in what it says.

@@ -299,6 +299,64 @@ test('streets and addresses come from the land registry, when it answers', async
   expect(problems).toEqual([]);
 });
 
+/** Chrome gets its address from Google, which is not part of the test. Everything after that is real. */
+const FAKE_CARRIER = `
+  let mine = null;
+  PushManager.prototype.getSubscription = async () => mine;
+  PushManager.prototype.subscribe = async ({ applicationServerKey, userVisibleOnly }) => mine = {
+    options: { applicationServerKey: applicationServerKey.buffer, userVisibleOnly },
+    toJSON: () => ({ endpoint: 'https://fcm.googleapis.com/fcm/send/' + applicationServerKey.length, keys: { p256dh: 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', auth: 'BTBZMqHH6r4Tts7J_aSIgg' } }),
+    unsubscribe: async () => (mine = null, true),
+  };`;
+
+test('notifications: offered once there is a booking, shown by the phone, and gone after signing out', async ({ browser }) => {
+  const { page, problems } = await guest(browser, 'Nina Notify', '1990-01-01', 'Amsterdam', async (p) => {
+    await p.context().grantPermissions(['notifications']);
+    await p.addInitScript(FAKE_CARRIER);
+  });
+  const told: object[] = [];
+  page.on('request', (r) => r.url().endsWith('/v1/me/device') && told.push(r.postDataJSON() as object));
+  await visit(page, 'Rook & Rund', 5);
+  await book(page);
+  const address = new URL(page.url()).pathname;
+  await page.getByText('Shall we remind you on this device').waitFor();
+  await page.getByRole('button', { name: 'Turn them on' }).click();
+  await expect(page.locator('.messages')).toContainText('You will hear from us on this device');
+  // 65 bytes: the server's own key, as the settings gave it.
+  expect(told).toEqual([expect.objectContaining({ endpoint: 'https://fcm.googleapis.com/fcm/send/65', guest: true, venue: false })]);
+
+  // What the server sends arrives in the part of the app that runs while it is closed.
+  const [worker] = page.context().serviceWorkers();
+  await page.getByRole('button', { name: 'Explore' }).click();
+  await worker!.evaluate((path) => {
+    const event = new Event('push') as Event & { data: object; waitUntil: (p: Promise<unknown>) => void };
+    return new Promise((done) => {
+      event.data = { json: () => ({ title: 'Today at 19:00: Rook & Rund', body: 'Table 7 for 2.', path, tag: 'one' }) };
+      event.waitUntil = (p) => void p.then(done);
+      self.dispatchEvent(event);
+    });
+  }, address);
+  const shown = () => worker!.evaluate(async () => (await (self as unknown as { registration: ServiceWorkerRegistration }).registration.getNotifications()).map((n) => [n.title, n.body, n.tag]));
+  expect(await shown()).toEqual([['Today at 19:00: Rook & Rund', 'Table 7 for 2.', 'one']]);
+  // Pressing it brings back this window, on the page it is about.
+  await worker!.evaluate(async () => {
+    const [notification] = await (self as unknown as { registration: ServiceWorkerRegistration }).registration.getNotifications();
+    self.dispatchEvent(Object.assign(new Event('notificationclick'), { notification, waitUntil: () => {} }));
+  });
+  await expect(page.locator('.ticket')).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe(address);
+  expect(await shown()).toEqual([]);
+
+  // Off and on again on their own page, and quiet for the next person.
+  await page.getByRole('button', { name: 'You', exact: true }).click();
+  const notify = page.getByRole('switch', { name: /Notifications on this device/ });
+  await expect(notify).toHaveAttribute('aria-checked', 'true');
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('button', { name: 'Sign up with email' })).toBeVisible();
+  expect(told.at(-1)).toMatchObject({ guest: false, venue: false });
+  expect(problems).toEqual([]);
+});
+
 /** Just enough of Stripe to check that our side talks to it in the right order. */
 const FAKE_STRIPE = `
   window.stripeCalls = [];

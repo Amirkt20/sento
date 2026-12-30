@@ -10,6 +10,7 @@ import { siteOf, type Config } from './config.ts';
 import { isConflict, newId, regionOf, type Databases } from './db.ts';
 import type { Metrics } from './metrics.ts';
 import { platformFee, type PaymentProvider } from './payments.ts';
+import type { News } from './push.ts';
 import { channelFor, transaction, type Tx } from './tx.ts';
 import type { User } from './users.ts';
 import type { Venues } from './venues.ts';
@@ -127,6 +128,11 @@ export class Bookings {
     if (!r.guestId) return;
     const { name } = await this.d.venues.get(r.venueId);
     tx.notify(r.guestId, kind, { venueId: r.venueId, venueName: name, reservationId: r.id }, this.d.now());
+  }
+
+  /** The people of the venue, on whatever they carry with them. */
+  private news(tx: Tx, r: Reservation, what: News): void {
+    tx.enqueue('news', { reservationId: r.id, what });
   }
 
   private changed(tx: Tx, r: Pick<Reservation, 'venueId' | 'guestId'>): void {
@@ -263,6 +269,7 @@ export class Bookings {
     if (remindAt > this.d.now()) tx.enqueue('remind', { reservationId: r.id }, new Date(remindAt));
     this.changed(tx, done);
     tx.emit(channelFor.staff(r.venueId), { type: 'booked', venueId: r.venueId, guestName: r.guestName, party: r.party, startsAt: r.startsAt, tableLabel: r.tableLabel });
+    this.news(tx, r, 'booked');
     this.d.metrics.confirmed.inc();
     return done;
   }
@@ -333,6 +340,7 @@ export class Bookings {
       if (plan.deposit === 'refunded') await this.refund(tx, r, r.depositAmount, 'cancelled in time');
       if (plan.deposit === 'kept') this.payVenue(tx, r, r.depositAmount, 'cancelled late');
       await this.offerFreed(tx, done);
+      if (r.status === 'confirmed') this.news(tx, r, 'cancelled');
       return done;
     });
   }
@@ -340,6 +348,7 @@ export class Bookings {
   runningLate(user: User, id: string): Promise<GuestReservation> {
     return this.asGuest(user, id, async (tx, r, venue) => {
       if (!canSayLate(venue, r, this.d.now())) throw new SentoError('not_allowed_now');
+      this.news(tx, r, 'late');
       return this.update(tx, id, { late_minutes: LATE_STEP_MINUTES });
     });
   }
@@ -347,6 +356,7 @@ export class Bookings {
   arrived(user: User, id: string): Promise<GuestReservation> {
     return this.asGuest(user, id, async (tx, r, venue) => {
       if (!canArrive(venue, r, this.d.now())) throw new SentoError('not_allowed_now');
+      this.news(tx, r, 'arrived');
       return this.update(tx, id, { arrived_at: new Date(this.d.now()) });
     });
   }

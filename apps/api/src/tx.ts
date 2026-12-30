@@ -2,7 +2,7 @@ import type pg from 'pg';
 import type { LiveEvent, Minor, Notice } from '@sento/core';
 import { newId, regionOf, type Db } from './db.ts';
 
-export type JobKind = 'refund' | 'refund_failed' | 'transfer' | 'chase' | 'notify' | 'remind' | 'new_venue' | 'verdict';
+export type JobKind = 'refund' | 'refund_failed' | 'transfer' | 'chase' | 'notify' | 'push' | 'news' | 'remind' | 'new_venue' | 'verdict';
 export type Account = 'processor' | 'deposits' | 'fees' | `venue:${string}`;
 
 export const channelFor = {
@@ -47,12 +47,14 @@ export class Tx implements Db {
     this.jobs.push({ kind, payload, run_at: runAt });
   }
 
-  /** Tell a guest something: in the app at once, and by email through the job queue. */
+  /** Tell a guest something: in the app at once, and through the job queue by email and on their phone. */
   notify(userId: string, kind: Notice['kind'], about: { venueId: string; venueName: string; reservationId: string | null }, now: number): void {
     const notice: Notice = { id: newId(`${regionOf(about.venueId)}_n`), kind, at: new Date(now).toISOString(), ...about };
     this.notices.push({ id: notice.id, user_id: userId, kind, venue_id: about.venueId, venue_name: about.venueName, reservation_id: about.reservationId, created_at: notice.at });
     this.emit(channelFor.user(userId), { type: 'notice', notice });
     this.enqueue('notify', { userId, notice });
+    // They are looking at the app when they book, so their phone need not say it as well.
+    if (kind !== 'confirmed') this.enqueue('push', { userId, notice });
   }
 
   /**

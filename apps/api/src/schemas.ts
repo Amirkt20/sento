@@ -1,9 +1,10 @@
 import {
   DIETS, DRINKS, MOODS, PHOTO_LIMIT, SERVICE_KEYS, TABLE_FEATURES, TASTES, VENUE_FEATURES,
   type Answer, type Closure, type DiscoverQuery, type Floor, type GuestProfile, type HoldInput, type MenuSection, type NewVenue, type Offer, type PayInput,
-  type VenueSettings, type WaitInput,
+  type PushDevice, type VenueSettings, type WaitInput,
 } from '@sento/core';
 import { z } from 'zod';
+import { isCarrier } from './push.ts';
 
 // What the outside world may send. `satisfies` ties each one to the type the
 // apps use: change the contract without changing this and it stops compiling.
@@ -113,6 +114,9 @@ export const settings = z.object({
   }),
   services: z.array(hours).min(1).max(SERVICE_KEYS.length),
 }).refine((s) => new Set(s.services.map((x) => x.key)).size === s.services.length, 'The same meal is listed twice') satisfies z.ZodType<VenueSettings>;
+
+const bytes = (n: number) => z.string().regex(/^[\w-]{1,200}$/).refine((s) => Buffer.from(s, 'base64url').length === n, `Not ${n} bytes`);
+export const device = z.object({ endpoint: z.string().max(1000).refine(isCarrier, 'Not where a browser gets its messages'), p256dh: bytes(65), auth: bytes(16), guest: z.boolean(), venue: z.boolean() }) satisfies z.ZodType<PushDevice>;
 
 /** A year at a time is enough for anybody. */
 export const closure = z.object({ from: date, to: date, note: text(80).default('') })

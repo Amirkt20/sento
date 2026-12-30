@@ -8,7 +8,7 @@ import { LegalLinks, useLinks } from '../ui/links.tsx';
 import { Wordmark } from '../ui/Logo.tsx';
 
 /** The day somebody last changed what the page says. */
-const CHANGED = { privacy: '2026-12-29', terms: '2026-12-29' };
+const CHANGED = { privacy: '2026-12-30', terms: '2026-12-29' };
 const name = BRAND.name;
 
 /** A title and what goes under it. What does not apply to this site is left out. */
@@ -19,9 +19,9 @@ function usePrivacy(): Part[] {
   return [
     ...(settings.company ? [[t('legal.who'), t('privacy.company', { company: settings.company, name })] as Part] : []),
     [t('privacy.what'), t('privacy.account'), t('privacy.birth', { age: ACCOUNT_MIN_AGE }), t('privacy.taste'), t('privacy.bookings'),
-      t('privacy.friends', { days: KEEP_DAYS.friends }), t('privacy.address', { days: KEEP_DAYS.logs })],
+      t('privacy.friends', { days: KEEP_DAYS.friends }), t('privacy.address', { days: KEEP_DAYS.logs }), Boolean(settings.push) && t('privacy.push')],
     [t('privacy.sees'), t('privacy.venue'), t('privacy.hosts'), Boolean(settings.google) && t('privacy.google', { name }), Boolean(settings.stripe) && t('privacy.stripe'),
-      (settings.addresses || Boolean(settings.mapTiles)) && t('privacy.map')],
+      (settings.addresses || Boolean(settings.mapTiles)) && t('privacy.map'), Boolean(settings.push) && t('privacy.push_sees')],
     [t('privacy.long'), t('privacy.until'), t('privacy.backups', { days: KEEP_DAYS.backups })],
     [t('privacy.cookies'), t('privacy.cookie', { days: KEEP_DAYS.signedIn }), Boolean(settings.stripe) && t('privacy.cookie_stripe')],
     [t('privacy.may'), t('privacy.ground')],

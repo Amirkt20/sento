@@ -250,6 +250,8 @@ export interface RealWorld {
   balance(venueId: string): Promise<VenueBalance>;
   /** Where the owner enters bank details, at the payment processor, and later sees the payouts. */
   payoutLink(venueId: string): Promise<{ url: string }>;
+  /** Where to reach this browser while the app is closed, and about what. With neither of the two it is forgotten. */
+  saveDevice(device: PushDevice): Promise<void>;
   /** Everything stored about the person asking, as a file. */
   exportData(): Promise<Blob>;
   /** Sends a link to choose a new password, if there is an account with this address. Never says whether there is. */
@@ -258,6 +260,17 @@ export interface RealWorld {
   /** New venues waiting for somebody at the company to look at them. Only for operators. */
   newVenues(): Promise<VenueToReview[]>;
   review(venueId: string, verdict: 'approve' | 'decline', reason?: string): Promise<VenueToReview[]>;
+}
+
+/** A browser that wants to hear from us, as it introduces itself. */
+export interface PushDevice {
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  /** About their own bookings. */
+  guest: boolean;
+  /** About bookings at the venues they work for. */
+  venue: boolean;
 }
 
 export interface VenueToReview {
@@ -292,6 +305,8 @@ export interface SiteSettings {
   realMoney: boolean;
   /** Whether the site can send mail, and with that a new password. */
   mail: boolean;
+  /** The key that notifications are signed with. Null leaves them out. */
+  push: string | null;
   /** Address pattern of the map pictures, with {z}, {x} and {y}. Null leaves the drawn map. */
   mapTiles: string | null;
   /** Whether to look up street addresses. */

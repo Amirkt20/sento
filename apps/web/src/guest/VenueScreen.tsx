@@ -10,6 +10,7 @@ import { FloorPlan, type Look } from '../floor/FloorPlan.tsx';
 import { useFormats, useText } from '../i18n/index.tsx';
 import { Icon } from '../ui/Icon.tsx';
 import { Button, Chip, Empty, IconButton, Loading, Segmented, Stepper, useRun, useSay } from '../ui/kit.tsx';
+import { NotifyOffer } from '../ui/Notify.tsx';
 import { DayStrip, kindLine, Rating, Way } from './Explore.tsx';
 import { useNav } from './nav.ts';
 import { usePlan } from './plan.tsx';
@@ -224,6 +225,7 @@ function TablePicker({ venue, at: startAt, onLook }: { venue: VenuePage; at?: nu
               <Button kind="soft" icon="bell" busy={wait.isPending} onClick={() => wait.mutate({ venueId: venue.id, date, service, party }, { onSuccess: () => say(t('picker.waiting', { n: BRAND.waitlistHoldMinutes }), 'good') })}>{t('picker.wait')}</Button>
             </div>
           ) : null}
+          {suggestion === null && wait.isSuccess ? <NotifyOffer side="guest">{t('push.for_wait')}</NotifyOffer> : null}
         </>
       )}
 

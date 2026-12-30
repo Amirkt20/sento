@@ -8,6 +8,7 @@ import { useFormats, useText } from '../i18n/index.tsx';
 import { Icon } from '../ui/Icon.tsx';
 import { Button, Empty, IconButton, Loading, Sheet, Switch, useRun, useSay } from '../ui/kit.tsx';
 import { Mark } from '../ui/Logo.tsx';
+import { NotifyOffer } from '../ui/Notify.tsx';
 import { QrCode } from '../ui/QrCode.tsx';
 import { CardForm, takesMoney, type CardHandle } from './CardForm.tsx';
 import { settings } from '../api/settings.ts';
@@ -212,6 +213,7 @@ export function BookingScreen({ id, profile }: { id: string; profile: GuestProfi
           {now <= graceEnds(r.venue.deposit, start) && !r.arrivedAt ? <button type="button" className="text-link" onClick={() => setLeaving(true)}>{t('booking.cancel')}</button> : null}
         </div>
       ) : null}
+      {r.status === 'confirmed' && now < start ? <NotifyOffer side="guest">{t('push.for_booking')}</NotifyOffer> : null}
       {r.status === 'confirmed' ? <Invite r={r} /> : null}
       {r.status === 'completed' && r.billTotal !== null && r.party > 1 ? <GoDutch due={settleBill(r.billTotal, r.depositStatus === 'credited' ? r.depositAmount : 0).due} currency={r.currency} party={r.party} venue={r.venue.name} /> : null}
       {r.status === 'seated' ? <p className="good-note"><Icon name="check" size={18} />{t('booking.enjoy')}</p> : null}

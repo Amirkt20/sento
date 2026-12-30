@@ -5,6 +5,7 @@ import { settings } from '../api/settings.ts';
 import { useText } from '../i18n/index.tsx';
 import { Button, Chip, Field, Sheet, useExplain, useRun, useSay } from '../ui/kit.tsx';
 import { LegalLinks, useLinks } from '../ui/links.tsx';
+import { NotifySwitch } from '../ui/Notify.tsx';
 import { toggled } from './Onboarding.tsx';
 import { usePlan } from './plan.tsx';
 import { MyTable, Tray } from './SetTable.tsx';
@@ -43,6 +44,7 @@ export function Profile({ profile }: { profile: GuestProfile }) {
       <div className="chips">{DIETS.map((d) => <Chip key={d} on={profile.diets.includes(d)} onClick={() => patch({ diets: toggled(profile.diets, d) })}>{t(`diet.${d}`)}</Chip>)}</div>
       <h2>{t('profile.about')}</h2>
       {api.mode === 'live' && profile.birthDate ? <Field label={t('start.birth_label')} hint={[t('profile.birth_fixed'), settings.contact && t('profile.birth_wrong')].filter(Boolean).join(' ')}>{(id) => <input id={id} type="date" readOnly value={profile.birthDate!} />}</Field> : <Field label={t('start.birth_label')} hint={t('profile.birth_hint')}>{(id) => <input id={id} type="date" max={toLocal(api.now(), market.timeZone).date} value={profile.birthDate ?? ''} onChange={(e) => patch({ birthDate: e.target.value || null })} />}</Field>}
+      <NotifySwitch side="guest" />
       <h2>{t('profile.account')}</h2>
       <p className="hint">{profile.email}</p>
       <div className="two-buttons"><Button kind="line" onClick={() => out.mutate()}>{t('profile.out')}</Button><Button kind="line" onClick={() => setEdit('leave')}>{t('profile.delete')}</Button></div>

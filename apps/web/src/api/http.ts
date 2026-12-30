@@ -1,6 +1,7 @@
 import {
   MINUTE, SentoError, type ErrorCode, type GuestReservation, type LiveEvent, type Market, type SentoApi, type Session,
 } from '@sento/core';
+import { forget, keepUp, unsubscribe } from './push.ts';
 
 // The same `SentoApi` the demo implements, spoken over HTTP.
 
@@ -48,6 +49,7 @@ export function httpApi({ base = '', approve }: Options = {}): SentoApi {
     const id = session?.userId ?? null;
     if (id !== who) {
       who = id;
+      if (id) void keepUp(self.real!, id).catch(() => {}); // it is no disaster if this waits until tomorrow
       for (const again of [...reopen]) again();
     }
     return session;
@@ -140,6 +142,8 @@ export function httpApi({ base = '', approve }: Options = {}): SentoApi {
     token = null;
     became(null);
   };
+  /** Signing out does not wait for a browser that takes its time over this. */
+  const quiet = () => Promise.race([forget(self.real!).catch(() => {}), new Promise((done) => setTimeout(done, 3000))]);
   const venue = (id: string, path = '') => `/partner/venues/${id}${path}`;
 
   let known: Market[] = [];
@@ -149,7 +153,7 @@ export function httpApi({ base = '', approve }: Options = {}): SentoApi {
     return market ? { 'x-region': market.region } : {};
   };
 
-  return {
+  const self: SentoApi = {
     mode: 'live',
     now: () => Date.now() + skew,
     markets,
@@ -159,9 +163,12 @@ export function httpApi({ base = '', approve }: Options = {}): SentoApi {
     signUp: (input) => start(call('POST', '/auth/signup', input)),
     signIn: (input) => start(call('POST', '/auth/signin', input)),
     signInWithGoogle: (idToken) => start(call('POST', '/auth/google', { idToken })),
-    signOut: () => leave(call('POST', '/auth/signout')),
+    signOut: async () => (await quiet(), leave(call('POST', '/auth/signout'))),
     saveProfile: ({ email: _fixed, ...patch }) => call('PATCH', '/me', patch),
-    deleteAccount: () => leave(call('DELETE', '/me')),
+    deleteAccount: async () => {
+      await leave(call('DELETE', '/me'));
+      void unsubscribe().catch(() => {});
+    },
 
     discover: async (query) => call('POST', '/discover', query, await ofMarket(query.marketId)),
     overview: async (marketId, kind) => call('GET', `/markets/${marketId}/overview?kind=${kind}`, undefined, await ofMarket(marketId)),
@@ -227,6 +234,7 @@ export function httpApi({ base = '', approve }: Options = {}): SentoApi {
       removeMember: (id, user) => call('DELETE', venue(id, `/members/${user}`)),
       balance: (id) => call('GET', venue(id, '/balance')),
       payoutLink: (id) => call('POST', venue(id, '/payouts')),
+      saveDevice: (device) => call('PUT', '/me/device', device),
       exportData: async () => (await sendSigned('GET', '/me/export')).blob(),
       forgotPassword: (email) => call('POST', '/auth/forgot', { email }),
       resetPassword: (link, password) => start(call('POST', '/auth/reset', { token: link, password })),
@@ -234,6 +242,8 @@ export function httpApi({ base = '', approve }: Options = {}): SentoApi {
       review: (id, verdict, reason) => call('POST', `/operator/venues/${id}`, { verdict, reason }),
     },
   };
+
+  return self;
 
   /**
    * Listens for live events and never gives up. `fetch` instead of EventSource,

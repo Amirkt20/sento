@@ -183,6 +183,11 @@ export class Partners {
     await this.d.venues.forget(venue);
   }
 
+  async staffOf(venueId: string): Promise<string[]> {
+    const { rows } = await this.d.dbs.forId(venueId).query<{ user_id: string }>('SELECT user_id FROM venue_members WHERE venue_id = $1', [venueId]);
+    return rows.map((r) => r.user_id);
+  }
+
   /** Who to write to about a venue. */
   async ownersOf(venueId: string): Promise<{ email: string; name: string }[]> {
     const { rows } = await this.d.dbs.forId(venueId).query<{ user_id: string }>(`SELECT user_id FROM venue_members WHERE venue_id = $1 AND role = 'owner'`, [venueId]);

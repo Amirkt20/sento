@@ -72,6 +72,20 @@ const BOOKED = 'You get this because you booked a table with this address.';
 
 /** Every notice in the app also goes out by email, because the app may be closed when it matters. */
 export function mailFor(kind: Notice['kind'], r: GuestReservation, market: Market, sender: Sender, now: number): Written | null {
+  const letter = letterFor(kind, r, market, sender, now);
+  if (!letter || kind !== 'confirmed') return letter && write(letter, sender);
+  const { name, area, town, location } = r.venue;
+  return {
+    ...write(letter, sender),
+    calendar: calendarFile({
+      id: r.id, title: `${name}, table ${r.tableLabel}`, place: `${name}, ${area}, ${town}`, at: location, startsAt: r.startsAt, endsAt: r.endsAt,
+      text: `Table ${r.tableLabel} for ${r.party}. Your code is ${r.code}: show it at the door.`, link: `${sender.web}/booking/${r.id}`, remindMinutes: 120,
+    }, now),
+  };
+}
+
+/** What there is to tell. A notification on a phone uses its subject and the line beside it. */
+export function letterFor(kind: Notice['kind'], r: GuestReservation, market: Market, sender: Sender, now: number): Letter | null {
   const dayOf = (at: number | string) => new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: market.timeZone }).format(new Date(at));
   const timeOf = (at: number | string) => toLocal(at, market.timeZone).time;
   const { name, area, town, location: { lat, lng }, deposit: rules } = r.venue;
@@ -87,24 +101,18 @@ export function mailFor(kind: Notice['kind'], r: GuestReservation, market: Marke
   const id = r.venue.kind === 'bar' ? ['This is a bar, so bring your ID. They will ask for it.'] : [];
   const bank = 'Your bank may need a few days to show it.';
   const again = { text: 'Find another table', link: sender.web };
-  const letter = (parts: Omit<Letter, 'why'>) => write({ ...parts, why: BOOKED }, sender);
+  const letter = (parts: Omit<Letter, 'why'>): Letter => ({ ...parts, why: BOOKED });
   switch (kind) {
     case 'confirmed': {
       const until = freeCancelUntil(rules, Date.parse(r.startsAt));
       const cancel = until > now ? `Cancel before ${dayOf(until)} at ${timeOf(until)} and you get all of it back. After that, or if you do not come, the venue keeps it.`
         : rules.refundIfRebooked ? 'It is too late to cancel for free, but if another guest takes your table you still get it back. If you do not come, the venue keeps it.'
           : 'It is too late to cancel for free. If you do not come, the venue keeps it.';
-      return {
-        ...letter({
-          subject: `Your table at ${name}, ${day} at ${time}`, peek, title: `Table ${r.tableLabel} is yours`, ticket: { ...ticket, code: r.code },
-          body: [...(r.depositAmount > 0 ? [`You paid ${money} to keep the table. It comes off your bill.`, cancel] : ['Can you not make it? Give the table back in the app, so that somebody else can sit there.']), ...id],
-          button: { text: 'See or change your booking', link },
-        }),
-        calendar: calendarFile({
-          id: r.id, title: `${name}, table ${r.tableLabel}`, place: `${name}, ${area}, ${town}`, at: r.venue.location, startsAt: r.startsAt, endsAt: r.endsAt,
-          text: `Table ${r.tableLabel} for ${r.party}. Your code is ${r.code}: show it at the door.`, link, remindMinutes: 120,
-        }, now),
-      };
+      return letter({
+        subject: `Your table at ${name}, ${day} at ${time}`, peek, title: `Table ${r.tableLabel} is yours`, ticket: { ...ticket, code: r.code },
+        body: [...(r.depositAmount > 0 ? [`You paid ${money} to keep the table. It comes off your bill.`, cancel] : ['Can you not make it? Give the table back in the app, so that somebody else can sit there.']), ...id],
+        button: { text: 'See or change your booking', link },
+      });
     }
     case 'reminder':
       return letter({

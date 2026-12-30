@@ -159,7 +159,7 @@ export async function makeApp(s: Services, mailer: Mailer): Promise<FastifyInsta
   });
   const settings: SiteSettings = {
     google: config.GOOGLE_CLIENT_ID ?? null, stripe: config.PAYMENTS === 'stripe' ? config.STRIPE_PUBLISHABLE_KEY ?? null : null, waysToPay: config.STRIPE_PAYMENT_METHODS ?? null,
-    realMoney: takesMoney(config), mail: reachesGuests(config),
+    realMoney: takesMoney(config), mail: reachesGuests(config), push: s.push.publicKey,
     mapTiles: config.MAP_TILES === 'none' ? null : config.MAP_TILES, addresses: config.ADDRESS_SEARCH,
     company: config.COMPANY ?? null, contact: config.CONTACT_EMAIL ?? null,
   };
@@ -240,7 +240,11 @@ export async function makeApp(s: Services, mailer: Mailer): Promise<FastifyInsta
       const regions = await users.regionsOf(user.id);
       const notices = await Promise.all(regions.map((r) => s.dbs.region(r).query('SELECT kind, venue_name, created_at FROM notices WHERE user_id = $1 ORDER BY created_at', [user.id])));
       return reply.header('content-disposition', `attachment; filename="${BRAND.slug}-my-data.json"`)
-        .send({ account: user, reservations: await bookings.list(user), notices: notices.flatMap((n) => n.rows) });
+        .send({ account: user, reservations: await bookings.list(user), notices: notices.flatMap((n) => n.rows), devices: await s.push.of(user.id) });
+    });
+    v1.put('/me/device', { schema: { tags: ['guest'], body: S.device, description: 'Where to reach this browser while the app is closed, and about what. With neither of the two it is forgotten.' } }, async (request, reply) => {
+      await s.push.save((await me(request)).id, request.body);
+      return reply.code(204).send();
     });
     v1.delete('/me', { schema: { tags: ['guest'] } }, async (request, reply) => {
       const user = await me(request);

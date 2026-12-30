@@ -2,9 +2,10 @@ import type pg from 'pg';
 import { businessDate, KEEP_DAYS, MINUTE, SentoError, type Notice } from '@sento/core';
 import { NOBODY } from './config.ts';
 import type { Sender } from './letter.ts';
-import { mailFor, newVenueMail, refundFailedMail, senderOf, Undeliverable, verdictMail, type Mailer } from './mail.ts';
+import { letterFor, mailFor, newVenueMail, refundFailedMail, senderOf, Undeliverable, verdictMail, type Mailer } from './mail.ts';
 import { relayOutbox } from './outbox.ts';
 import { accountFor } from './payments.ts';
+import { newsFor, type News } from './push.ts';
 import { keepSamplesFresh } from './seed.ts';
 import type { Services } from './services.ts';
 import { onWork, transaction, type JobKind } from './tx.ts';
@@ -28,9 +29,8 @@ class Later extends Error {
   }
 }
 
-const MAILS: readonly JobKind[] = ['notify', 'new_venue', 'verdict', 'refund_failed'];
-/** The pauses grow to an hour, so this many tries take about a day. */
-const MAIL_TRIES = 35;
+/** After this many tries it is let go. For a mail that takes about a day, because the pauses grow to an hour. A notification is about now. Money is never let go. */
+const TRIES: Partial<Record<JobKind, number>> = { notify: 35, new_venue: 35, verdict: 35, refund_failed: 35, push: 6, news: 6 };
 
 interface Round {
   /** Do not wait any longer: there is something to do. */
@@ -131,7 +131,7 @@ export class Worker {
         const later = error instanceof Later;
         // Money jobs are never given up. They come back ever more slowly, and the metric below rings a bell.
         const wait = later ? (error as Later).wait : Math.min(60 * MINUTE, 2 ** Math.min(job.attempts, 12) * 1000);
-        const over = error instanceof Undeliverable || (MAILS.includes(job.kind) && job.attempts >= MAIL_TRIES);
+        const over = error instanceof Undeliverable || job.attempts >= (TRIES[job.kind] ?? Infinity);
         await pool.query('UPDATE jobs SET run_at = $2, last_error = $3, attempts = attempts - $4, done_at = CASE WHEN $5 THEN now() END WHERE id = $1',
           [job.id, new Date(this.s.now() + wait), String((error as Error).message).slice(0, 500), later ? 1 : 0, over]);
         this.s.metrics.jobs.inc({ kind: job.kind, result: later ? 'later' : over ? 'given_up' : 'failed' });
@@ -164,6 +164,15 @@ export class Worker {
       case 'transfer': return this.transfer(pool, job);
       case 'remind': return this.s.bookings.remind(job.payload.reservationId as string);
       case 'notify': return this.mail(job.payload as { userId: string; notice: Notice });
+      case 'push': return this.push(job.payload as { userId: string; notice: Notice });
+      case 'news': {
+        const { reservationId, what } = job.payload as { reservationId: string; what: News };
+        const r = await this.s.bookings.byId(reservationId);
+        const staff = await this.s.partners.staffOf(r.venueId);
+        const soon = what === 'late' || what === 'arrived';
+        await this.s.push.tell(staff, 'venue', newsFor(what, r, await this.s.market(r.venue.marketId)), { ttl: soon ? 1800 : 86_400, urgent: soon });
+        return;
+      }
       case 'new_venue': {
         const to = this.s.config.OPERATOR_EMAIL;
         const venue = (await this.s.partners.waiting()).find((v) => v.id === job.payload.venueId);
@@ -216,6 +225,18 @@ export class Worker {
     const r = await this.s.bookings.byId(notice.reservationId);
     const mail = mailFor(notice.kind, r, await this.s.market(r.venue.marketId), this.sender, this.s.now());
     if (mail) await this.mailer.send({ to: user.email, ...mail, key: notice.id });
+  }
+
+  private async push({ userId, notice }: { userId: string; notice: Notice }): Promise<void> {
+    if (!notice.reservationId) return;
+    const [r, now] = [await this.s.bookings.byId(notice.reservationId), this.s.now()];
+    const letter = letterFor(notice.kind, r, await this.s.market(r.venue.marketId), this.sender, now);
+    // A table that is held for ten minutes is no news after eleven, and a reminder none after the evening.
+    const until = notice.kind === 'table_opened' ? Date.parse(r.holdExpiresAt ?? notice.at) : notice.kind === 'reminder' ? Date.parse(r.startsAt) : Date.parse(notice.at) + 3 * 1440 * MINUTE;
+    if (!letter || until <= now) return;
+    await this.s.push.tell([userId], 'guest', {
+      title: letter.subject, body: letter.peek, path: `/${notice.kind === 'table_opened' ? 'checkout' : 'booking'}/${r.id}`, tag: `${r.id}-${notice.kind}`,
+    }, { ttl: (until - now) / 1000, urgent: ['table_opened', 'reminder', 'called_off'].includes(notice.kind) });
   }
 
   private async tidy(pool: pg.Pool): Promise<void> {

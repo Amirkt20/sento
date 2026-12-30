@@ -54,6 +54,8 @@ const Env = z.object({
   SMTP_URL: z.string().optional(),
   /** Needs an address of your own domain. Until there is one, Resend lends an address that only writes to the owner of the key. */
   MAIL_FROM: z.string().default(`${BRAND.name} <hello@localhost>`),
+  /** Signs notifications to phones. Left out, the server makes one and keeps it. With another key everybody has to say yes again. */
+  PUSH_KEY: z.string().regex(/^[\w-]{43}$/, 'PUSH_KEY is not one of ours: leave it empty, and the server makes one').optional(),
   /** Who runs this site: name, address and company number. On the privacy page and in the terms. Real payments need it. */
   COMPANY: z.string().optional(),
   /** Where guests and venues can write to, and where the answers to our mails go. */
@@ -72,7 +74,7 @@ const Env = z.object({
 /** What somebody filled in. */
 export type Settings = Omit<z.infer<typeof Env>, 'REGION_URLS'> & { regions: Map<string, string> };
 /** The same with nothing missing: see `complete` in prepare.ts. */
-export type Config = Settings & { JWT_SECRET: string };
+export type Config = Settings & { JWT_SECRET: string; PUSH_KEY: string };
 
 /** Where people open the app. There can be more addresses that may use the API; the first is the one we send them to. */
 export const siteOf = (c: Pick<Settings, 'WEB_ORIGIN'>): string => c.WEB_ORIGIN.split(',')[0]!;
