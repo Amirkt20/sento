@@ -162,7 +162,7 @@ export class Worker {
         throw new Later('The guest is still at the bank', 20_000);
       }
       case 'transfer': return this.transfer(pool, job);
-      case 'remind': return this.s.bookings.remind(job.payload.reservationId as string);
+      case 'remind': return this.s.bookings.remind(job.payload.reservationId as string, job.payload.startsAt as string | undefined);
       case 'notify': return this.mail(job.payload as { userId: string; notice: Notice });
       case 'push': return this.push(job.payload as { userId: string; notice: Notice });
       case 'news': {

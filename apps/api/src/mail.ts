@@ -73,7 +73,7 @@ const BOOKED = 'You get this because you booked a table with this address.';
 /** Every notice in the app also goes out by email, because the app may be closed when it matters. */
 export function mailFor(kind: Notice['kind'], r: GuestReservation, market: Market, sender: Sender, now: number): Written | null {
   const letter = letterFor(kind, r, market, sender, now);
-  if (!letter || kind !== 'confirmed') return letter && write(letter, sender);
+  if (!letter || (kind !== 'confirmed' && kind !== 'changed')) return letter && write(letter, sender);
   const { name, area, town, location } = r.venue;
   return {
     ...write(letter, sender),
@@ -102,18 +102,27 @@ export function letterFor(kind: Notice['kind'], r: GuestReservation, market: Mar
   const bank = 'Your bank may need a few days to show it.';
   const again = { text: 'Find another table', link: sender.web };
   const letter = (parts: Omit<Letter, 'why'>): Letter => ({ ...parts, why: BOOKED });
+  const until = freeCancelUntil(rules, Date.parse(r.startsAt));
+  const cancel = until > now ? `Cancel before ${dayOf(until)} at ${timeOf(until)} and you get all of it back. After that, or if you do not come, the venue keeps it.`
+    : rules.refundIfRebooked ? 'It is too late to cancel for free, but if another guest takes your table you still get it back. If you do not come, the venue keeps it.'
+      : 'It is too late to cancel for free. If you do not come, the venue keeps it.';
+  const button = { text: 'See or change your booking', link };
   switch (kind) {
-    case 'confirmed': {
-      const until = freeCancelUntil(rules, Date.parse(r.startsAt));
-      const cancel = until > now ? `Cancel before ${dayOf(until)} at ${timeOf(until)} and you get all of it back. After that, or if you do not come, the venue keeps it.`
-        : rules.refundIfRebooked ? 'It is too late to cancel for free, but if another guest takes your table you still get it back. If you do not come, the venue keeps it.'
-          : 'It is too late to cancel for free. If you do not come, the venue keeps it.';
+    case 'confirmed':
       return letter({
         subject: `Your table at ${name}, ${day} at ${time}`, peek, title: `Table ${r.tableLabel} is yours`, ticket: { ...ticket, code: r.code },
         body: [...(r.depositAmount > 0 ? [`You paid ${money} to keep the table. It comes off your bill.`, cancel] : ['Can you not make it? Give the table back in the app, so that somebody else can sit there.']), ...id],
-        button: { text: 'See or change your booking', link },
+        button,
       });
-    }
+    case 'changed':
+      return letter({
+        subject: `Changed: ${name}, ${day} at ${time}`, peek, title: 'Your booking has changed', ticket: { ...ticket, code: r.code },
+        body: [
+          `This is how it stands now, and ${name} knows. Open the file with this mail to put the new time in your calendar.`,
+          ...(r.depositAmount > 0 ? [`Your deposit of ${money} came along. It comes off your bill.`, cancel] : []),
+        ],
+        button,
+      });
     case 'reminder':
       return letter({
         subject: `Today at ${time}: ${name}`, peek, title: `See you at ${time}`, ticket: { ...ticket, code: r.code },

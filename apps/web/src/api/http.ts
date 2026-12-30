@@ -191,6 +191,7 @@ export function httpApi({ base = '', approve }: Options = {}): SentoApi {
       throw new SentoError('payment_failed', 'The bank did not confirm the payment');
     },
     cancel: (id) => call('POST', `/reservations/${id}/cancel`),
+    change: (id, input) => call('POST', `/reservations/${id}/change`, input),
     runningLate: (id) => call('POST', `/reservations/${id}/late`),
     arrived: (id) => call('POST', `/reservations/${id}/arrived`),
     review: (id, stars) => call('POST', `/reservations/${id}/review`, { stars }),

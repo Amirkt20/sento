@@ -53,8 +53,8 @@ export class Tx implements Db {
     this.notices.push({ id: notice.id, user_id: userId, kind, venue_id: about.venueId, venue_name: about.venueName, reservation_id: about.reservationId, created_at: notice.at });
     this.emit(channelFor.user(userId), { type: 'notice', notice });
     this.enqueue('notify', { userId, notice });
-    // They are looking at the app when they book, so their phone need not say it as well.
-    if (kind !== 'confirmed') this.enqueue('push', { userId, notice });
+    // They are looking at the app when they book or change something, so their phone need not say it as well.
+    if (kind !== 'confirmed' && kind !== 'changed') this.enqueue('push', { userId, notice });
   }
 
   /**

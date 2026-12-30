@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  canJoin, DRINKS, isRegistration, MOODS, TASTES, type Drink, type Floor, type Market, type Mood, type NewVenue, type Taste, type VenueKind, type VenueRole,
+  canJoin, DRINKS, isRegistration, MOODS, TASTES, toLocal, type Drink, type Floor, type Market, type Mood, type NewVenue, type Taste, type VenueKind, type VenueRole,
 } from '@sento/core';
 import { makeFloors, TEMPLATES, type TemplateName } from '@sento/seed';
 import { useAction, useApi, useMarkets, useLive, useSession, useVenueAdmin } from '../api/context.tsx';
@@ -129,11 +129,13 @@ function Console({ venueId, role, tab, focus }: { venueId: string; role: VenueRo
 /** A new booking is news wherever the host is in the app. */
 function BookingToasts() {
   const { t, f } = useLanguage();
+  const api = useApi();
   const say = useSay();
   const markets = useMarkets().data ?? [];
   useLive((e) => {
-    const market = e.type === 'booked' ? markets.find((c) => e.venueId.startsWith(`${c.region}_`)) : null;
-    if (e.type === 'booked' && market) say(t('host.new', { name: e.guestName, n: e.party, table: e.tableLabel, time: f.time(e.startsAt, market) }), 'good');
+    if (e.type !== 'booked' && e.type !== 'moved') return;
+    const market = markets.find((c) => e.venueId.startsWith(`${c.region}_`));
+    if (market) say(t(e.type === 'booked' ? 'host.new' : 'host.moved', { name: e.guestName, n: e.party, table: e.tableLabel, time: f.time(e.startsAt, market), day: f.day(toLocal(e.startsAt, market.timeZone).date, toLocal(api.now(), market.timeZone).date) }), 'good');
   });
   return null;
 }

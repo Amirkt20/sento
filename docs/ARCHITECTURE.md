@@ -67,6 +67,10 @@ short queue.
 One test lets sixty guests ask for the same table at the same moment. Exactly one
 gets it.
 
+A guest who changes a booking keeps the old table until the new one is theirs: it is one row
+that moves, in one step. Two guests who want to swap would each wait for the other, so everybody
+queues for the two tables in the same order.
+
 ## Money
 
 - **A deposit is a part-payment.** Stripe takes it into the platform's account. It
@@ -84,6 +88,11 @@ gets it.
   Stripe reports how that ended. The worker also looks by itself, every twenty
   seconds, in case the report got lost. Once the table is gone it closes the
   payment, so nobody pays for nothing either.
+- **What was agreed stays agreed.** A booking keeps the deposit rules that the guest said yes to. When the venue
+  changes them, that is for later bookings.
+- **A deposit moves with its booking.** If the new table asks for less, the difference goes back. A friend who joins
+  costs nothing extra, but more than twice the deposit is another booking. Once cancelling is no longer free, a
+  booking only moves within its day, and moving to a later hour does not make cancelling free again.
 - **A venue can call a booking off.** Then the guest gets everything back, however
   late it is, and the table stays out of the app for that time.
 - **Pretend money stays pretend.** Every payment and every payout account remembers

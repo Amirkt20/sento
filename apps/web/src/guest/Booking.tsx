@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  BRAND, calendarFile, canArrive, canSayLate, freeCancelUntil, graceEnds, planCancel, settleBill, toLocal,
-  type GuestProfile, type GuestReservation, type Market, type Occasion, type PayInput,
+  BRAND, calendarFile, canArrive, canChange, canSayLate, freeCancelUntil, graceEnds, planCancel, settleBill, toLocal,
+  type GuestProfile, type GuestReservation, type Market, type Notice, type Occasion, type PayInput,
 } from '@sento/core';
 import { useAction, useApi, useMarkets, useNotices, useNow, useReservations } from '../api/context.tsx';
 import { useFormats, useText } from '../i18n/index.tsx';
@@ -212,6 +212,7 @@ export function BookingScreen({ id, profile }: { id: string; profile: GuestProfi
           {canSayLate(r.venue, r, now) ? <Button wide kind="soft" icon="clock" busy={busy} onClick={() => run(() => late.mutateAsync(r.id))}>{t('booking.late')}</Button> : null}
           {r.lateMinutes ? <p className="good-note"><Icon name="clock" size={18} />{t('booking.late_ok', { time: f.time(graceEnds(r.venue.deposit, start, r.lateMinutes), market) })}</p> : null}
           <a className="button line wide" target="_blank" rel="noreferrer" href={`https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`}><Icon name="map" size={18} /><span>{t('booking.route')}</span></a>
+          {canChange(r, now) ? <Button wide kind="line" icon="edit" onClick={() => nav.go({ name: 'change', id: r.id })}>{t('booking.change')}</Button> : null}
           {api.mode === 'live' ? <CalendarButton r={r} /> : null}
           {now <= graceEnds(r.venue.deposit, start) && !r.arrivedAt ? <button type="button" className="text-link" onClick={() => setLeaving(true)}>{t('booking.cancel')}</button> : null}
         </div>
@@ -231,6 +232,9 @@ export function BookingScreen({ id, profile }: { id: string; profile: GuestProfi
     </div>
   );
 }
+
+/** They have just done this themselves, so there is nothing to tell. */
+const OWN_DOING: Notice['kind'][] = ['confirmed', 'changed'];
 
 export function Bookings() {
   const t = useText();
@@ -258,7 +262,7 @@ export function Bookings() {
       </button></li>
     );
   };
-  const news = (notices.data ?? []).filter((n) => n.kind !== 'confirmed').slice(0, 3);
+  const news = (notices.data ?? []).filter((n) => !OWN_DOING.includes(n.kind)).slice(0, 3);
   return (
     <div className="screen">
       <h1>{t('tabs.bookings')}</h1>
@@ -285,7 +289,7 @@ export function NoticeToasts() {
     for (const n of notices.data) {
       if (seen.current.has(n.id)) continue;
       seen.current.add(n.id);
-      if (n.kind !== 'confirmed') say(t(`notice.${n.kind as 'table_opened'}`, { venue: n.venueName }), n.kind === 'deposit_kept' ? 'plain' : 'good');
+      if (!OWN_DOING.includes(n.kind)) say(t(`notice.${n.kind as 'table_opened'}`, { venue: n.venueName }), n.kind === 'deposit_kept' ? 'plain' : 'good');
     }
   }, [notices.data, say, t]);
   return null;

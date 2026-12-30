@@ -106,6 +106,20 @@ test('a guest signs up, books, and is still signed in after a reload', async ({ 
   const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Add to my calendar' }).click()]);
   expect(file.suggestedFilename()).toBe(`sento-${code}.ics`);
   expect(readFileSync(await file.path(), 'utf8')).toContain(`Your code is ${code}`);
+  // A day later suits them better. The address of that screen works by itself, too.
+  await page.getByRole('button', { name: 'Change time, table or people' }).click();
+  await expect(page).toHaveURL(/\/booking\/eu_[^/]+\/change$/);
+  await page.reload();
+  const day = page.locator('.day-strip [aria-pressed="true"]');
+  const before = await day.textContent();
+  for (let i = 7; await page.getByRole('button', { name: 'Change to this' }).count() === 0; i++) {
+    await page.locator('.day-strip button').nth(i).click();
+    await expect(page.locator('.plan-box:not([inert]) .floor-plan')).toBeVisible();
+    if (await page.locator('.table[data-look="free"]').count()) await page.locator('.table[data-look="free"]').first().click();
+  }
+  expect(await day.textContent()).not.toBe(before);
+  await page.getByRole('button', { name: 'Change to this' }).click();
+  await expect(page.locator('.messages')).toContainText('Your code is still the same.');
   await page.reload();
   await expect(page.locator('.ticket-code b')).toHaveText(code!);
   await page.getByRole('button', { name: 'You', exact: true }).click();

@@ -1,9 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import {
-  addDays, answer, BOOK_DAYS, bookingCode, BRAND, businessDate, canAnswer, canArrive, canCallOff, canMarkNoShow, canMove, canSayLate, checkEntryAge, claimOf, closedOn, entryAge, LATE_STEP_MINUTES, MINUTE, planCancel, planHold,
+  addDays, answer, BOOK_DAYS, bookingCode, BRAND, businessDate, canAnswer, canArrive, canCallOff, canMarkNoShow, canMove, canSayLate, checkEntryAge, claimOf, closedOn, entryAge, HOST, LATE_STEP_MINUTES, MINUTE, planCancel, planChange, planHold,
   planStay, seatingFor, SentoError, serviceWindow, settleBill, stay, tableOf, tablesOf, toLocal, withoutDiets,
-  type Answer, type Closure, type DepositStatus, type Diet, type GuestReservation, type HoldInput, type Invitation, type Market, type Minor, type Notice, type Occasion, type PayInput, type Reservation,
+  type Answer, type ChangeInput, type Closure, type DepositPolicy, type DepositStatus, type Diet, type GuestReservation, type HoldInput, type Invitation, type Market, type Minor, type Notice, type Occasion, type PayInput, type Reservation,
   type ReservationSource, type ReservationStatus, type ServiceKey, type TableGuest, type Venue, type VenueDay, type VenueInsights, type WaitInput,
 } from '@sento/core';
 import { siteOf, type Config } from './config.ts';
@@ -18,12 +18,12 @@ import type { Venues } from './venues.ts';
 interface Row {
   id: string; code: string; venue_id: string; table_id: string; table_label: string; guest_id: string | null; guest_name: string;
   party: number; service: ServiceKey; starts_at: Date; ends_at: Date; source: ReservationSource; status: ReservationStatus;
-  hold_expires_at: Date | null; arrived_at: Date | null; late_minutes: number; deposit_amount: number; deposit_status: DepositStatus;
+  hold_expires_at: Date | null; arrived_at: Date | null; late_minutes: number; deposit_amount: number; deposit_status: DepositStatus; terms: DepositPolicy | null;
   bill_total: number | null; currency: string; occasion: Occasion | null; note: string; diets: Diet[]; guests: TableGuest[]; invite: string | null; reviewed: boolean; created_at: Date;
 }
 
 const COLUMNS = `id, code, venue_id, table_id, table_label, guest_id, guest_name, party, service, starts_at, upper(during) AS ends_at, source, status,
-  hold_expires_at, arrived_at, late_minutes, deposit_amount, deposit_status, bill_total, currency, occasion, note, diets, guests, invite, reviewed, created_at`;
+  hold_expires_at, arrived_at, late_minutes, deposit_amount, deposit_status, terms, bill_total, currency, occasion, note, diets, guests, invite, reviewed, created_at`;
 
 const iso = (d: Date | null) => d?.toISOString() ?? null;
 
@@ -36,7 +36,7 @@ function toReservation(r: Row): Stored {
     id: r.id, code: r.code, venueId: r.venue_id, tableId: r.table_id, tableLabel: r.table_label, guestId: r.guest_id, guestName: r.guest_name,
     party: r.party, service: r.service, startsAt: r.starts_at.toISOString(), endsAt: r.ends_at.toISOString(), source: r.source, status: r.status,
     holdExpiresAt: iso(r.hold_expires_at), arrivedAt: iso(r.arrived_at), lateMinutes: r.late_minutes, depositAmount: r.deposit_amount,
-    depositStatus: r.deposit_status, billTotal: r.bill_total, currency: r.currency, occasion: r.occasion, note: r.note, diets: r.diets, guests: r.guests,
+    depositStatus: r.deposit_status, terms: r.terms, billTotal: r.bill_total, currency: r.currency, occasion: r.occasion, note: r.note, diets: r.diets, guests: r.guests,
     invite: r.invite, reviewed: r.reviewed, createdAt: r.created_at.toISOString(),
   };
 }
@@ -82,14 +82,15 @@ export class Bookings {
     // Reads the table's row as it takes it, which also waits for an owner who is removing this table right now.
     const { rows } = await tx.query<Row>(
       `INSERT INTO reservations (id, code, venue_id, table_id, table_label, guest_id, guest_name, party, service, business_date, starts_at, during,
-                                 source, status, hold_expires_at, deposit_amount, deposit_status, currency, created_at, updated_at)
-       SELECT $1, $2, t.venue_id, t.id, t.label, $4, $5, $6, $7, $8, $9, tstzrange($10, $11), $12, $13, $14, $15, $16, $17, $18, $18
+                                 source, status, hold_expires_at, deposit_amount, deposit_status, currency, created_at, updated_at, terms)
+       SELECT $1, $2, t.venue_id, t.id, t.label, $4, $5, $6, $7, $8, $9, tstzrange($10, $11), $12, $13, $14, $15, $16, $17, $18, $18, $19
          FROM tables t WHERE t.id = $3 AND t.removed_at IS NULL FOR SHARE
        RETURNING ${COLUMNS}`,
       [
         newId(`${regionOf(n.venue.id)}_r`), bookingCode(), n.tableId, n.guest?.id ?? null, n.guest?.name ?? '', n.party, n.service,
         businessDate(n.startsAt, n.market.timeZone), new Date(n.startsAt), new Date(n.claim.from), new Date(n.claim.to), n.source, n.status,
         n.holdMinutes ? new Date(now + n.holdMinutes * MINUTE) : null, n.deposit, n.deposit > 0 ? 'due' : 'none', n.market.currency, new Date(now),
+        n.source === 'app' ? JSON.stringify(n.venue.deposit) : null,
       ],
     );
     if (!rows[0]) throw new SentoError('not_found', 'No such table');
@@ -142,7 +143,7 @@ export class Bookings {
 
   private async forGuest(r: Stored): Promise<GuestReservation> {
     const v = await this.d.venues.get(r.venueId);
-    return { ...r, guests: withoutDiets(r.guests), venue: { name: v.name, area: v.area, town: v.town, kind: v.kind, look: v.look, location: v.location, marketId: v.marketId, deposit: v.deposit, averagePerGuest: v.averagePerGuest } };
+    return { ...r, guests: withoutDiets(r.guests), venue: { name: v.name, area: v.area, town: v.town, kind: v.kind, look: v.look, location: v.location, marketId: v.marketId, deposit: r.terms ?? v.deposit, averagePerGuest: v.averagePerGuest } };
   }
 
   /** Locks the guest's booking, lets `work` change it, and tells everyone who is watching. */
@@ -265,8 +266,7 @@ export class Bookings {
     const done = await this.update(tx, r.id, { status: 'confirmed', hold_expires_at: null, deposit_status: deposit });
     await this.refundRebooked(tx, done);
     await this.tell(tx, r, 'confirmed');
-    const remindAt = Date.parse(r.startsAt) - 3 * 60 * MINUTE;
-    if (remindAt > this.d.now()) tx.enqueue('remind', { reservationId: r.id }, new Date(remindAt));
+    this.remindLater(tx, r);
     this.changed(tx, done);
     tx.emit(channelFor.staff(r.venueId), { type: 'booked', venueId: r.venueId, guestName: r.guestName, party: r.party, startsAt: r.startsAt, tableLabel: r.tableLabel });
     this.news(tx, r, 'booked');
@@ -343,6 +343,55 @@ export class Bookings {
       if (r.status === 'confirmed') this.news(tx, r, 'cancelled');
       return done;
     });
+  }
+
+  /** The same booking at another table, another time or with other company. The code and the deposit come along. */
+  async change(user: User, id: string, input: ChangeInput): Promise<GuestReservation> {
+    const pool = this.d.dbs.forId(id);
+    const { rows: [now] } = await pool.query<{ table_id: string }>('SELECT table_id FROM reservations WHERE id = $1 AND guest_id = $2', [id, user.id]);
+    if (!now) throw new SentoError('not_found', 'No such booking');
+    try {
+      return await this.forGuest(await transaction(pool, async (tx) => {
+        // In the same order for everybody, so that two guests who swap tables wait for each other and do not get stuck.
+        for (const table of [now.table_id, input.tableId].sort()) await this.queueFor(tx, table);
+        const r = await this.lock(tx, id);
+        if (r.guestId !== user.id) throw new SentoError('not_found', 'No such booking');
+        // Asked twice, or nothing changed after all.
+        if (r.tableId === input.tableId && r.party === input.party && Date.parse(r.startsAt) === Date.parse(input.startsAt)) return r;
+        const venue = await this.d.venues.get(r.venueId);
+        const market = await this.d.market(venue.marketId);
+        const plan = planChange({ venue, market, r, input, birthDate: user.birthDate, now: this.d.now() });
+        await this.clearWay(tx, plan.table.id, plan.claim, null);
+        // Perhaps they had this very table on hold, for a second booking that they did not need after all.
+        await tx.query(`UPDATE reservations SET status = 'cancelled', deposit_status = 'none', updated_at = $5 WHERE status = 'held' AND guest_id = $1 AND table_id = $2 AND during && tstzrange($3, $4)`,
+          [user.id, plan.table.id, new Date(plan.claim.from), new Date(plan.claim.to), new Date(this.d.now())]);
+        // Also waits for an owner who is removing this table right now.
+        const { rowCount: there } = await tx.query('SELECT 1 FROM tables WHERE id = $1 AND removed_at IS NULL FOR SHARE', [plan.table.id]);
+        if (!there) throw new SentoError('not_found', 'No such table');
+        const date = businessDate(plan.startsAt, market.timeZone);
+        const { rowCount: same } = await tx.query('SELECT 1 FROM reservations WHERE venue_id = $1 AND business_date = $2 AND code = $3 AND id <> $4', [venue.id, date, r.code, id]);
+        const done = await this.update(tx, id, {
+          table_id: plan.table.id, table_label: plan.table.label, party: input.party, service: plan.service, business_date: date, starts_at: new Date(plan.startsAt),
+          during: `[${new Date(plan.claim.from).toISOString()},${new Date(plan.claim.to).toISOString()})`, late_minutes: 0, deposit_amount: plan.deposit, terms: JSON.stringify(plan.terms),
+          // Somebody else has this code on the new day. As good as never, but then two guests would show the same one at the door.
+          ...(same ? { code: bookingCode() } : {}),
+          // Another table has other chairs.
+          ...(plan.table.id === r.tableId ? {} : { guests: JSON.stringify(r.guests.map((g) => ({ ...g, seat: g.id === HOST ? 0 : null }))) }),
+        });
+        if (plan.back > 0) await this.refund(tx, r, plan.back, 'the new table asks for less');
+        await this.refundRebooked(tx, done);
+        await this.offerFreed(tx, r);
+        this.remindLater(tx, done);
+        this.changed(tx, done);
+        await this.tell(tx, done, 'changed');
+        tx.emit(channelFor.staff(r.venueId), { type: 'moved', venueId: r.venueId, guestName: r.guestName, party: done.party, startsAt: done.startsAt, tableLabel: done.tableLabel });
+        this.news(tx, done, 'changed');
+        return done;
+      }));
+    } catch (error) {
+      if (isConflict(error, 'one_party_per_table')) throw new SentoError('table_taken', 'Somebody just took this table');
+      throw error;
+    }
   }
 
   runningLate(user: User, id: string): Promise<GuestReservation> {
@@ -486,7 +535,7 @@ export class Bookings {
     if (!next) return;
     await tx.attempt(async () => {
       // Their age was checked when they joined the list.
-      const plan = planStay({ venue, market, input: { venueId: venue.id, tableId: table.id, startsAt: r.startsAt, party: next.party }, now: this.d.now() });
+      const plan = planStay({ venue, market, input: { tableId: table.id, startsAt: r.startsAt, party: next.party }, now: this.d.now() });
       await this.clearWay(tx, table.id, plan.claim, null);
       const held = await this.insert(tx, {
         venue, market, tableId: table.id, guest: { id: next.guest_id, name: next.guest_name }, party: next.party, service: r.service,
@@ -716,11 +765,20 @@ export class Bookings {
     return rows.length;
   }
 
-  /** Three hours before. Says nothing if the booking has been cancelled in the meantime. */
-  async remind(id: string): Promise<void> {
+  /** Three hours before. */
+  private remindLater(tx: Tx, { id, startsAt }: Reservation): void {
+    const at = Date.parse(startsAt) - 3 * 60 * MINUTE;
+    if (at > this.d.now()) tx.enqueue('remind', { reservationId: id, startsAt }, new Date(at));
+  }
+
+  /** Says nothing if the booking has been cancelled in the meantime, or is at another time now, or if they have just been told. */
+  async remind(id: string, startsAt?: string): Promise<void> {
     await transaction(this.d.dbs.forId(id), async (tx) => {
       const r = await this.lock(tx, id);
-      if (r.status === 'confirmed') await this.tell(tx, r, 'reminder');
+      if (r.status !== 'confirmed' || (startsAt && startsAt !== r.startsAt)) return;
+      const { rowCount: told } = await tx.query(`SELECT 1 FROM notices WHERE reservation_id = $1 AND kind = 'reminder' AND user_id = $2 AND created_at > $3`,
+        [id, r.guestId, new Date(this.d.now() - 12 * 60 * MINUTE)]);
+      if (!told) await this.tell(tx, r, 'reminder');
     });
   }
 

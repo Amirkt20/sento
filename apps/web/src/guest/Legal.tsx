@@ -8,7 +8,7 @@ import { LEGAL_PAGES, LegalLinks, useLinks, type LegalPage } from '../ui/links.t
 import { Wordmark } from '../ui/Logo.tsx';
 
 /** The day somebody last changed what the page says. */
-const CHANGED = { privacy: '2026-12-30', terms: '2026-12-29', accessibility: '2026-12-30' };
+const CHANGED = { privacy: '2026-12-30', terms: '2026-12-30', accessibility: '2026-12-30' };
 const PLATE = { privacy: 'mezze', terms: 'pasta', accessibility: 'sushi' } as const;
 const name = BRAND.name;
 
@@ -35,7 +35,7 @@ function useTerms(): Part[] {
   return [
     [t('terms.what', { name }), t('terms.what_text'), settings.company && t('terms.company', { company: settings.company, name })],
     [t('terms.account'), t('terms.account_text', { age: ACCOUNT_MIN_AGE }), t('terms.account_bars')],
-    [t('terms.deposit'), t('terms.deposit_amount'), t('terms.deposit_bill'), t('terms.deposit_cancel'), t('terms.deposit_late'), t('terms.deposit_venue')],
+    [t('terms.deposit'), t('terms.deposit_amount'), t('terms.deposit_bill'), t('terms.deposit_cancel'), t('terms.deposit_change'), t('terms.deposit_late'), t('terms.deposit_venue'), t('terms.deposit_rules')],
     [t('terms.place'), t('terms.place_text'), t('terms.place_promise')],
     [t('terms.fair'), t('terms.fair_text')],
     [t('terms.wrong'), t('terms.wrong_text', { name })],

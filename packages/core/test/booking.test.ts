@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { marketById, sampleVenues } from '@sento/seed';
 import {
   addDays, answer, ANYONE, BOOK_DAYS, businessDate, canArrive, canMarkNoShow, canSayLate, claimOf, dietsAt, discover, discoverAround, ENOUGH, entryAge, HOST, LIST_LIMIT, openings, openVenue,
-  owedAfterRebooking, planCancel, planHold, RINGS, SentoError, surprise, tableOf, tablesOf, toInstant, toListed, venuePage,
-  type Answer, type DiscoverQuery, type HoldInput, type NewVenue, type Reservation, type Venue, type Viewer,
+  owedAfterRebooking, planCancel, planChange, planHold, RINGS, SentoError, surprise, tableOf, tablesOf, toInstant, toListed, venuePage,
+  type Answer, type ChangeInput, type DiscoverQuery, type HoldInput, type NewVenue, type Reservation, type Venue, type Viewer,
 } from '../src/index.ts';
 
 const DAY = '2027-01-09'; // a Saturday
@@ -32,7 +32,7 @@ const hold = (over: Partial<HoldInput> = {}, venueId = 'eu_rookrund', birthDate:
 const booking = (over: Partial<Reservation> = {}): Reservation => ({
   id: 'r', code: 'ABCDE', venueId: 'eu_rookrund', tableId: 'eu_rookrund_t4', tableLabel: '4', guestId: 'g', guestName: 'G', party: 4,
   service: 'dinner', startsAt: new Date(at('19:30')).toISOString(), endsAt: new Date(at('21:30')).toISOString(), source: 'app',
-  status: 'confirmed', holdExpiresAt: null, arrivedAt: null, lateMinutes: 0, depositAmount: 6000, depositStatus: 'paid', billTotal: null,
+  status: 'confirmed', holdExpiresAt: null, arrivedAt: null, lateMinutes: 0, depositAmount: 6000, depositStatus: 'paid', terms: null, billTotal: null,
   currency: 'EUR', occasion: null, note: '', diets: [], guests: [], reviewed: false, createdAt: new Date(now).toISOString(), ...over,
 });
 
@@ -136,6 +136,51 @@ describe('changing plans', () => {
     expect(owedAfterRebooking([gone], { ...taken, tableId: 'other' })).toHaveLength(0);
     expect(owedAfterRebooking([gone], { ...taken, from: at('21:30') })).toHaveLength(0);
   });
+  const change = (r: Reservation, over: Partial<ChangeInput> = {}, v = venue('eu_rookrund')) =>
+    () => planChange({ venue: v, market: nl, r, birthDate: '1995-05-05', now, input: { tableId: r.tableId, startsAt: r.startsAt, party: r.party, ...over } });
+  const iso = (time: string, date = DAY) => new Date(at(time, date)).toISOString();
+  const NEXT = addDays(DAY, 7);
+  const nextWeek = (over: Partial<Reservation> = {}) => booking({ startsAt: iso('19:30', NEXT), endsAt: iso('21:30', NEXT), ...over });
+
+  it('moves to another day while cancelling is free, and gives back what a smaller party does not need', () => {
+    expect(change(nextWeek(), { startsAt: iso('20:30', addDays(NEXT, 1)) })()).toMatchObject({ service: 'dinner', deposit: 6000, back: 0, claim: { from: at('20:30', addDays(NEXT, 1)) } });
+    expect(change(nextWeek(), { party: 3 })()).toMatchObject({ deposit: 4500, back: 1500 });
+    expect(code(change(nextWeek(), { startsAt: iso('16:00', NEXT) }))).toBe('invalid');
+    expect(code(change(nextWeek(), { startsAt: iso('18:00', addDays(DAY, -1)) }))).toBe('not_allowed_now');
+  });
+  it('asks nothing for a friend who joins, and sends a party of another size to a new booking', () => {
+    const two = nextWeek({ party: 2, depositAmount: 3000 });
+    const large = { tableId: 'eu_rookrund_t7' };
+    expect(change(two, { ...large, party: 4 })()).toMatchObject({ deposit: 3000, back: 0 });
+    expect(code(change(two, { ...large, party: 6 }))).toBe('deposit_too_low');
+    // Nobody paid anything, because the venue asked for nothing at the time. It cannot ask now either.
+    expect(change(nextWeek({ depositAmount: 0, depositStatus: 'none', terms: { ...venue('eu_rookrund').deposit, mode: 'none' } }), { startsAt: iso('20:00', NEXT) })()).toMatchObject({ deposit: 0, back: 0 });
+  });
+  it('changes only the hour once the deposit is at stake, and that never makes cancelling free again', () => {
+    const v = { ...venue('eu_rookrund'), deposit: { ...venue('eu_rookrund').deposit, freeCancelHours: 8, refundIfRebooked: false } };
+    const tonight = booking();
+    expect(code(change(tonight, { startsAt: iso('19:30', NEXT) }, v))).toBe('too_late_for_another_day');
+    const plan = change(tonight, { startsAt: iso('21:00'), party: 3 }, v)();
+    expect(plan).toMatchObject({ deposit: 6000, back: 0 });
+    // Nine hours ahead would have been early enough for a new booking.
+    expect(planCancel(v, { ...tonight, startsAt: iso('21:00') }, now)).toMatchObject({ deposit: 'refunded' });
+    expect(planCancel(v, { ...tonight, startsAt: iso('21:00'), terms: plan.terms }, now)).toEqual({ status: 'cancelled', deposit: 'kept' });
+  });
+  it('keeps room for everybody who has said that they come, and is over once somebody is there', () => {
+    const friends = ['a', 'b'].map((id) => ({ id, name: id, coming: true, diets: [], seat: null }));
+    expect(code(change(nextWeek({ guests: friends }), { party: 2 }))).toBe('invalid');
+    expect(code(change(nextWeek({ guests: friends }), { party: 3 }))).toBe('ok');
+    for (const over of [{ arrivedAt: iso('12:00') }, { status: 'seated' }, { status: 'cancelled' }, { source: 'phone' }, { startsAt: iso('11:30') }] as const) expect(code(change(booking(over), { party: 3 }))).toBe('not_allowed_now');
+  });
+  it('holds the venue to what it asked at the time', () => {
+    const { deposit } = venue('eu_rookrund');
+    const strict = { deposit: { ...deposit, freeCancelHours: 24 * 30, graceMinutes: 5 } };
+    expect(planCancel(strict, nextWeek(), now).deposit).not.toBe('refunded');
+    expect(planCancel(strict, nextWeek({ terms: deposit }), now).deposit).toBe('refunded');
+    expect(canMarkNoShow(strict, booking(), at('19:40'))).toBe(true);
+    expect(canMarkNoShow(strict, booking({ terms: deposit }), at('19:40'))).toBe(false);
+  });
+
   it('allows one "running late", then a no-show only after the extra time', () => {
     const r = booking();
     expect(canSayLate(v, r, at('19:20'))).toBe(true);

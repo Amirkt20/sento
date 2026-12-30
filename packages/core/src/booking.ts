@@ -1,13 +1,14 @@
 import { ageOn, entryAge } from './age.ts';
 import { fits, overlaps, stay, type Claim } from './availability.ts';
-import { SentoError, type HoldInput } from './contracts.ts';
-import { cancelOutcome, depositFor, graceEnds } from './deposit.ts';
+import { SentoError, type ChangeInput, type HoldInput } from './contracts.ts';
+import { cancelOutcome, depositFor, graceEnds, termsOf } from './deposit.ts';
 import { tablesOf } from './floor.ts';
+import { tableOf } from './invitation.ts';
 import { isActive } from './reservation.ts';
 import { BOOK_DAYS } from './rules.ts';
-import { closedOn, MINUTE, SLOT_MINUTES, toLocal, windowAt } from './time.ts';
+import { businessDate, closedOn, MINUTE, SLOT_MINUTES, toLocal, windowAt } from './time.ts';
 import type {
-  Market, DepositStatus, FloorTable, Minor, Reservation, ReservationStatus, ServiceKey, Venue,
+  Market, DepositPolicy, DepositStatus, FloorTable, Minor, Reservation, ReservationStatus, ServiceKey, Venue,
 } from './types.ts';
 
 // The decisions behind each booking action, with no database in sight. The API
@@ -29,7 +30,7 @@ export function checkEntryAge(venue: Venue, market: Market, birthDate: string | 
 }
 
 /** Whether this party can have this table at this time, leaving aside who else wants it. */
-export function planStay(args: { venue: Venue; market: Market; input: HoldInput; now: number }): HoldPlan {
+export function planStay(args: { venue: Venue; market: Market; input: ChangeInput; now: number }): HoldPlan {
   const { venue, market, input, now } = args;
   const startsAt = Date.parse(input.startsAt);
   const window = Number.isFinite(startsAt) ? windowAt(venue.services, startsAt, market.timeZone) : null;
@@ -68,14 +69,56 @@ export interface CancelPlan {
  * Before the deadline: money back. After it: the table goes back on the map and
  * the deposit waits, because if somebody else takes the table nobody lost anything.
  */
-export function planCancel(venue: Pick<Venue, 'deposit'>, r: Pick<Reservation, 'startsAt' | 'status' | 'depositStatus'>, now: number): CancelPlan {
+export function planCancel(venue: Pick<Venue, 'deposit'>, r: Pick<Reservation, 'startsAt' | 'status' | 'depositStatus' | 'terms'>, now: number): CancelPlan {
   if (r.status === 'held') return { status: 'cancelled', deposit: 'none' };
   if (r.status !== 'confirmed') throw new SentoError('not_allowed_now', 'This booking can no longer be cancelled');
-  const start = Date.parse(r.startsAt);
-  if (now > graceEnds(venue.deposit, start)) throw new SentoError('not_allowed_now', 'The arrival time has passed');
+  const [start, terms] = [Date.parse(r.startsAt), termsOf(r, venue)];
+  if (now > graceEnds(terms, start)) throw new SentoError('not_allowed_now', 'The arrival time has passed');
   if (r.depositStatus !== 'paid') return { status: 'cancelled', deposit: r.depositStatus };
-  if (cancelOutcome(venue.deposit, start, now) === 'refund') return { status: 'cancelled', deposit: 'refunded' };
-  return venue.deposit.refundIfRebooked ? { status: 'passed_on', deposit: 'paid' } : { status: 'cancelled', deposit: 'kept' };
+  if (cancelOutcome(terms, start, now) === 'refund') return { status: 'cancelled', deposit: 'refunded' };
+  return terms.refundIfRebooked ? { status: 'passed_on', deposit: 'paid' } : { status: 'cancelled', deposit: 'kept' };
+}
+
+/** So far ahead that it has always passed: this booking cannot be cancelled for free any more. */
+const NEVER_FREE_HOURS = 24 * 365 * 100;
+
+export interface ChangePlan extends HoldPlan {
+  /** What the guest gets back, because the new table asks for less. `deposit` is what stays. */
+  back: Minor;
+  terms: DepositPolicy;
+}
+
+export function canChange(r: Pick<Reservation, 'status' | 'source' | 'startsAt' | 'arrivedAt'>, now: number): boolean {
+  return r.status === 'confirmed' && r.source === 'app' && !r.arrivedAt && now <= Date.parse(r.startsAt);
+}
+
+/** Whether they could still cancel for free. Then they may change everything. */
+export function isFree(venue: Pick<Venue, 'deposit'>, r: Pick<Reservation, 'startsAt' | 'depositStatus' | 'terms'>, now: number): boolean {
+  return r.depositStatus !== 'paid' || cancelOutcome(termsOf(r, venue), Date.parse(r.startsAt), now) === 'refund';
+}
+
+/**
+ * Another time, table or number of people. The deposit comes along: what the new table asks less, goes back, and nobody
+ * pays twice. When cancelling is no longer free, the venue counts on this evening. So then the change stays within
+ * the day, the deposit stays whole, and moving to a later hour does not make cancelling free again.
+ */
+export function planChange(args: { venue: Venue; market: Market; r: Reservation; input: ChangeInput; birthDate: string | null; now: number }): ChangePlan {
+  const { venue, market, r, input, birthDate, now } = args;
+  if (!canChange(r, now)) throw new SentoError('not_allowed_now', 'This booking can no longer be changed');
+  const terms = termsOf(r, venue);
+  const free = isFree(venue, r, now);
+  if (!free && businessDate(input.startsAt, market.timeZone) !== businessDate(r.startsAt, market.timeZone)) {
+    throw new SentoError('too_late_for_another_day', 'Only to another time on the same day');
+  }
+  const plan = planStay({ venue: { ...venue, deposit: terms }, market, input, now });
+  checkEntryAge(venue, market, birthDate, toLocal(plan.startsAt, market.timeZone).date);
+  const coming = tableOf(r).filter((g) => g.coming).length;
+  if (input.party < coming) throw new SentoError('invalid', 'More people than that have said that they come', { coming });
+  const paid = r.depositStatus === 'paid' ? r.depositAmount : 0;
+  // A friend who joins costs nothing extra. A table for eight on the deposit of two is another booking.
+  if (plan.deposit > paid * 2) throw new SentoError('deposit_too_low', 'This asks for a much higher deposit', { deposit: plan.deposit });
+  const deposit = free ? Math.min(paid, plan.deposit) : paid;
+  return { ...plan, deposit, back: paid - deposit, terms: free ? terms : { ...terms, freeCancelHours: NEVER_FREE_HOURS } };
 }
 
 /** Guests who gave up this table and now get their deposit back, because it has been taken again. */
@@ -87,19 +130,21 @@ export function owedAfterRebooking(all: readonly Reservation[], taken: { tableId
 export const LATE_STEP_MINUTES = 15;
 export const ARRIVE_EARLY_MINUTES = 30;
 
-export function canSayLate(venue: Pick<Venue, 'deposit'>, r: Pick<Reservation, 'status' | 'startsAt' | 'lateMinutes' | 'arrivedAt'>, now: number): boolean {
+type Arriving = Pick<Reservation, 'status' | 'startsAt' | 'lateMinutes' | 'arrivedAt' | 'terms'>;
+
+export function canSayLate(venue: Pick<Venue, 'deposit'>, r: Arriving, now: number): boolean {
   const start = Date.parse(r.startsAt);
-  return r.status === 'confirmed' && !r.arrivedAt && r.lateMinutes === 0 && now > start - 120 * MINUTE && now <= graceEnds(venue.deposit, start);
+  return r.status === 'confirmed' && !r.arrivedAt && r.lateMinutes === 0 && now > start - 120 * MINUTE && now <= graceEnds(termsOf(r, venue), start);
 }
 
-export function canArrive(venue: Pick<Venue, 'deposit'>, r: Pick<Reservation, 'status' | 'startsAt' | 'lateMinutes' | 'arrivedAt'>, now: number): boolean {
+export function canArrive(venue: Pick<Venue, 'deposit'>, r: Arriving, now: number): boolean {
   const start = Date.parse(r.startsAt);
-  return r.status === 'confirmed' && !r.arrivedAt && now >= start - ARRIVE_EARLY_MINUTES * MINUTE && now <= graceEnds(venue.deposit, start, r.lateMinutes);
+  return r.status === 'confirmed' && !r.arrivedAt && now >= start - ARRIVE_EARLY_MINUTES * MINUTE && now <= graceEnds(termsOf(r, venue), start, r.lateMinutes);
 }
 
 /** A guest who told the app they are at the door is never a no-show. */
-export function canMarkNoShow(venue: Pick<Venue, 'deposit'>, r: Pick<Reservation, 'status' | 'startsAt' | 'lateMinutes' | 'arrivedAt'>, now: number): boolean {
-  return r.status === 'confirmed' && !r.arrivedAt && now > graceEnds(venue.deposit, Date.parse(r.startsAt), r.lateMinutes);
+export function canMarkNoShow(venue: Pick<Venue, 'deposit'>, r: Arriving, now: number): boolean {
+  return r.status === 'confirmed' && !r.arrivedAt && now > graceEnds(termsOf(r, venue), Date.parse(r.startsAt), r.lateMinutes);
 }
 
 /** The place cannot have this guest after all. Possible until they sit down, and it never costs the guest anything. */

@@ -366,6 +366,138 @@ describe('the waiting list', () => {
   });
 });
 
+describe('changing a booking', () => {
+  const NEXT = '2027-01-15'; // the Friday after, so cancelling is still free
+  const change = (p: Person, r: Pick<GuestReservation, 'id'>, input: { tableId: string; startsAt: string; party: number }) =>
+    p.call<GuestReservation & { error: { code: string; data: Record<string, unknown> } }>('POST', `/reservations/${r.id}/change`, input);
+  const table = (n: number) => `eu_rookrund_t${n}`;
+
+  it('takes everything along: the code, the deposit and the reminder, and tells the venue', async () => {
+    const [guest, owner] = [await w.join('Sam Rivers'), await makeOwner(w)];
+    const r = await w.book(guest, { tableId: table(4), startsAt: evening('19:00', NEXT), party: 4 });
+    expect(r.depositAmount).toBe(6000);
+    await w.tick();
+    w.mails.length = 0;
+    const changed = (await change(guest, r, { tableId: table(5), startsAt: evening('20:30', '2027-01-16'), party: 3 })).body;
+    expect(changed).toMatchObject({ id: r.id, code: r.code, tableLabel: '5', party: 3, startsAt: evening('20:30', '2027-01-16'), status: 'confirmed', depositStatus: 'paid', depositAmount: 4500 });
+    // One of the four is not coming, so their part goes back. The books still add up.
+    await w.tick();
+    expect(w.payments.refunds).toMatchObject([{ amount: 1500 }]);
+    expect(Object.values(await w.accounts()).reduce((a, b) => a + b, 0)).toBe(0);
+    expect(w.mails.map((m) => m.subject)).toEqual(['Changed: Rook & Rund, Saturday 16 January at 20:30']);
+    expect(w.mails[0]!.calendar).toContain('DTSTART:20270116T193000Z');
+    expect(w.mails[0]!.text).toContain(r.code);
+    // The old table is free, the new one is not.
+    const claims = async (date: string) => (await guest.call<{ claims: { tableId: string }[] }>('GET', `/venues/eu_rookrund/floor?date=${date}`)).body.claims.map((c) => c.tableId);
+    expect(await claims(NEXT)).toEqual([]);
+    expect(await claims('2027-01-16')).toEqual([table(5)]);
+    expect((await owner.call<VenueDay>('GET', '/partner/venues/eu_rookrund/day?date=2027-01-16')).body.reservations).toMatchObject([{ guestName: 'Sam Rivers', party: 3, tableLabel: '5' }]);
+
+    // Nothing at the old time, one reminder at the new one, even after a second thought.
+    await change(guest, r, { tableId: table(5), startsAt: evening('21:00', '2027-01-16'), party: 3 });
+    await change(guest, r, { tableId: table(5), startsAt: evening('20:30', '2027-01-16'), party: 3 });
+    await w.tick();
+    w.mails.length = 0;
+    w.clock.to(evening('16:30', NEXT));
+    await w.tick();
+    expect(w.mails).toEqual([]);
+    w.clock.to(evening('18:30', '2027-01-16'));
+    await w.tick();
+    expect(w.mails.map((m) => m.subject)).toEqual(['Today at 20:30: Rook & Rund']);
+
+    // What is left of the deposit comes off the bill, and the venue gets that and no more.
+    w.clock.to(evening('20:30', '2027-01-16'));
+    await owner.call('POST', '/partner/venues/eu_rookrund/check-in', { code: r.code });
+    expect((await owner.call<Reservation>('POST', `/partner/venues/eu_rookrund/reservations/${r.id}/bill`, { total: 12_000 })).body).toMatchObject({ depositStatus: 'credited', depositAmount: 4500 });
+    expect(Object.values(await w.accounts()).reduce((a, b) => a + b, 0)).toBe(0);
+    expect(w.errors).toEqual([]);
+  });
+
+  it('gives a table to one of them when everybody moves at once, and loses nobody’s booking', async () => {
+    const people = await Promise.all(Array.from({ length: 24 }, () => w.join()));
+    const places = people.map((_, i) => ({ tableId: tableFor(w.venue('eu_rookrund'), 2, i % 3), startsAt: evening(['17:30', '19:30', '21:30'][Math.floor(i / 3) % 3]!, `2027-01-${15 + Math.floor(i / 9)}`), party: 2 }));
+    const booked = await Promise.all(people.map((p, i) => w.book(p, places[i])));
+    // Everybody wants the place of somebody else, and some of them each other's.
+    const answers = await Promise.all(people.flatMap((p, i) => [1, 5, 23].map((step) => change(p, booked[i]!, places[(i + step) % 24]!))));
+    expect(new Set(answers.map((a) => (a.status === 200 ? 'ok' : a.body.error.code)))).toEqual(new Set(['table_taken']));
+    // Now with room to move into.
+    const free = (i: number) => ({ tableId: tableFor(w.venue('eu_rookrund'), 2, i % 3), startsAt: evening('19:30', '2027-01-20'), party: 2 });
+    const moves = await Promise.all(people.map((p, i) => change(p, booked[i]!, free(i))));
+    expect(moves.filter((a) => a.status === 200)).toHaveLength(3);
+    expect(new Set(moves.filter((a) => a.status !== 200).map((a) => a.body.error.code))).toEqual(new Set(['table_taken']));
+    const { rows } = await w.s.dbs.region('eu').query(`SELECT count(*) AS n FROM reservations WHERE status = 'confirmed'`);
+    expect(rows[0].n).toBe(24);
+  });
+
+  it('stays within the evening once it is too late to cancel, and does not make that free again', async () => {
+    const guest = await w.join();
+    const r = await w.book(guest, { tableId: table(4), party: 4 });
+    expect((await change(guest, r, { tableId: table(4), startsAt: evening('19:00', NEXT), party: 4 })).body.error.code).toBe('too_late_for_another_day');
+    const later = (await change(guest, r, { tableId: table(4), startsAt: evening('21:00'), party: 3 })).body;
+    expect(later).toMatchObject({ startsAt: evening('21:00'), party: 3, depositAmount: 6000 });
+    expect((await guest.call<GuestReservation>('POST', `/reservations/${r.id}/cancel`)).body).toMatchObject({ status: 'passed_on', depositStatus: 'paid' });
+    await w.tick();
+    expect(w.payments.refunds).toEqual([]);
+  });
+
+  it('gives the old table to whoever was waiting for it, and pays back who had given up the new one', async () => {
+    const [guest, waiting, gone] = [await w.join(), await w.join(), await w.join()];
+    const r = await w.book(guest);
+    await waiting.call('POST', '/waitlist', { venueId: 'eu_rookrund', date: FRIDAY, service: 'dinner', party: 2 });
+    const other = await w.book(gone, { tableId: tableFor(w.venue('eu_rookrund'), 2, 1) });
+    expect((await change(guest, r, { tableId: tableFor(w.venue('eu_rookrund'), 2, 2), startsAt: evening('19:00'), party: 2 })).status).toBe(200);
+    expect((await waiting.call<GuestReservation[]>('GET', '/reservations')).body).toMatchObject([{ status: 'held', tableId: r.tableId }]);
+    await gone.call('POST', `/reservations/${other.id}/cancel`);
+    expect((await change(guest, r, { tableId: other.tableId, startsAt: evening('19:30'), party: 2 })).status).toBe(200);
+    expect((await notices(gone)).sort()).toEqual(['confirmed', 'deposit_returned']);
+  });
+
+  it('is not in its own way, nor is a table that the same guest has on hold', async () => {
+    const guest = await w.join();
+    const r = await w.book(guest);
+    expect((await change(guest, r, { tableId: r.tableId, startsAt: evening('19:30'), party: 2 })).body.startsAt).toBe(evening('19:30'));
+    const other = tableFor(w.venue('eu_rookrund'), 2, 1);
+    expect((await w.hold(guest, { tableId: other, startsAt: evening('19:30') })).status).toBe(200);
+    expect((await change(guest, r, { tableId: other, startsAt: evening('19:30'), party: 2 })).status).toBe(200);
+    expect((await guest.call<GuestReservation[]>('GET', '/reservations')).body).toMatchObject([{ id: r.id, tableId: other, status: 'confirmed' }]);
+    // Asking for what it already is tells nobody anything.
+    await w.tick();
+    w.mails.length = 0;
+    expect((await change(guest, r, { tableId: other, startsAt: evening('19:30'), party: 2 })).status).toBe(200);
+    await w.tick();
+    expect(w.mails).toEqual([]);
+  });
+
+  it('is for the guest alone, needs a real table, and friends pick their chairs again', async () => {
+    const [guest, stranger] = [await w.join(), await w.join()];
+    const r = await w.book(guest, { tableId: table(4), startsAt: evening('19:00', NEXT), party: 4 });
+    const { invite } = (await guest.call<GuestReservation>('POST', `/reservations/${r.id}/invite`)).body;
+    expect((await stranger.call('PUT', `/join/${invite}`, { name: 'Noor', coming: true, diets: [], seat: 2 }, { 'x-friend': 'the-secret-on-the-phone-of-noor' })).status).toBe(200);
+    const there = { tableId: table(5), startsAt: evening('19:00', NEXT), party: 4 };
+    expect((await change(stranger, r, there)).body.error.code).toBe('not_found');
+    expect((await change(guest, r, { ...there, tableId: 'eu_rookrund_t99' })).body.error.code).toBe('not_found');
+    expect((await change(guest, r, { ...there, party: 1 })).body.error.code).toBe('invalid');
+    expect((await change(guest, r, { ...there, startsAt: 'tomorrow' })).body.error.code).toBe('invalid');
+    expect((await change(guest, r, there)).body.guests).toMatchObject([{ id: 'host', seat: 0 }, { name: 'Noor', coming: true, seat: null }]);
+  });
+
+  it('goes by the rules that the guest said yes to, also after the venue has changed them', async () => {
+    const [guest, owner] = [await w.join(), await makeOwner(w)];
+    const r = await w.book(guest, { tableId: table(4), startsAt: evening('19:00', NEXT), party: 4 });
+    const venue = (await owner.call<Venue>('GET', '/partner/venues/eu_rookrund')).body;
+    const { about, averagePerGuest, minAge, features, diets, deposit, services } = venue;
+    const strict = { about, averagePerGuest, minAge, features, diets, services, deposit: { ...deposit, amount: 9900, freeCancelHours: 168 } };
+    expect((await owner.call('PUT', '/partner/venues/eu_rookrund/settings', strict)).status).toBe(200);
+    w.clock.to(evening('14:00', '2027-01-13'));
+    expect((await guest.call<GuestReservation[]>('GET', '/reservations')).body[0]!.venue.deposit).toEqual(deposit);
+    expect((await change(guest, r, { tableId: table(4), startsAt: evening('20:00', NEXT), party: 4 })).body.depositAmount).toBe(6000);
+    expect((await guest.call<GuestReservation>('POST', `/reservations/${r.id}/cancel`)).body.depositStatus).toBe('refunded');
+    // Whoever books now, books on the new ones.
+    expect((await w.book(await w.join(), { tableId: table(4), startsAt: evening('19:00', NEXT), party: 4 })).depositAmount).toBe(39_600);
+    await owner.call('PUT', '/partner/venues/eu_rookrund/settings', { ...strict, deposit });
+  });
+});
+
 describe('the evening, from the other side of the bar', () => {
   it('takes a table out of the app and puts it back', async () => {
     const owner = await makeOwner(w);

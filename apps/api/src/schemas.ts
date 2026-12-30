@@ -1,6 +1,6 @@
 import {
   DIETS, DRINKS, MOODS, PHOTO_LIMIT, SERVICE_KEYS, TABLE_FEATURES, TASTES, VENUE_FEATURES,
-  type Answer, type Closure, type DiscoverQuery, type Floor, type GuestProfile, type HoldInput, type MenuSection, type NewVenue, type Offer, type PayInput,
+  type Answer, type ChangeInput, type Closure, type DiscoverQuery, type Floor, type GuestProfile, type HoldInput, type MenuSection, type NewVenue, type Offer, type PayInput,
   type Problem, type PushDevice, type VenueSettings, type WaitInput,
 } from '@sento/core';
 import { z } from 'zod';
@@ -54,7 +54,8 @@ export const discover = z.object({
 
 export const problem = z.object({ message: z.string().min(1).max(300), stack: z.string().max(3000), path: z.string().max(200) }) satisfies z.ZodType<Problem>;
 
-export const hold = z.object({ venueId: id, tableId: id, startsAt: z.iso.datetime({ offset: true }), party }) satisfies z.ZodType<HoldInput>;
+export const change = z.object({ tableId: id, startsAt: z.iso.datetime({ offset: true }), party }) satisfies z.ZodType<ChangeInput>;
+export const hold = change.extend({ venueId: id }) satisfies z.ZodType<HoldInput>;
 export const pay = z.object({
   paymentMethod: z.string().max(200).optional(),
   occasion: z.enum(['birthday', 'anniversary', 'business', 'date']).nullable().optional(),

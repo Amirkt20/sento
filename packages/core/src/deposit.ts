@@ -1,5 +1,5 @@
 import { HOUR, MINUTE } from './time.ts';
-import type { DepositPolicy, FloorTable, Minor, ServiceKey } from './types.ts';
+import type { DepositPolicy, FloorTable, Minor, Reservation, ServiceKey, Venue } from './types.ts';
 
 /** What a guest pays now to keep the table. It is a part-payment of the bill, never an extra charge. */
 export function depositFor(
@@ -12,6 +12,9 @@ export function depositFor(
   const amount = policy.byService?.[booking.service] ?? policy.amount;
   return policy.mode === 'per_guest' ? amount * booking.party : amount;
 }
+
+/** What holds for this booking: what was agreed then, or for a booking from before we wrote that down, what the venue asks today. */
+export const termsOf = (r: Pick<Reservation, 'terms'>, venue: Pick<Venue, 'deposit'>): DepositPolicy => r.terms ?? venue.deposit;
 
 /** The last instant a guest can cancel and get the deposit back. */
 export function freeCancelUntil(policy: DepositPolicy, startsAt: number): number {

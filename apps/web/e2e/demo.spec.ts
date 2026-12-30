@@ -195,6 +195,59 @@ test.describe('both sides', () => {
     expect(problems).toEqual([]);
   });
 
+  test('a booking goes to another table tonight, and the venue sees it at once', async ({ page }) => {
+    const { guest, venue, problems } = await tour(page);
+    const label = await book(guest, 'Rook & Rund');
+    const code = (await guest.locator('.ticket-code b').textContent())!;
+    await guest.getByRole('button', { name: 'Change time, table or people' }).click();
+    // Their own table is free for them, and it is too late to go to another day.
+    await expect(guest.getByRole('button', { name: 'What you have now' })).toBeDisabled();
+    await expect(table(guest, label)).toHaveAttribute('data-look', 'yours');
+    await expect(guest.getByText('you can only move within the same day')).toBeVisible();
+    await expect(guest.locator('.day-strip')).toHaveCount(0);
+    const other = (await guest.locator('.table[data-look="free"]').first().getAttribute('data-table'))!;
+    await table(guest, other).click();
+    await expect(guest.locator('.deposit-line')).toHaveText('Your deposit of €30 comes along. It is too late to cancel for free at this time.');
+    await guest.getByRole('button', { name: 'Change to this' }).click();
+    await expect(guest.locator('.messages')).toContainText('Your code is still the same.');
+    await expect(venue.locator('.messages')).toContainText(`Sam Rivers moved: Today, 19:30, table ${other}, for 2`);
+    await expect(guest.locator('.ticket-code b')).toHaveText(code);
+    await expect(guest.locator('.ticket')).toContainText(`Table${other}`);
+    await expect(table(venue, label)).toHaveAttribute('data-look', 'free');
+    await expect(table(venue, other)).toHaveAttribute('data-look', 'taken');
+    expect(problems).toEqual([]);
+  });
+
+  test('a booking next week moves to another day, and a table for many is another booking', async ({ page }) => {
+    const { guest } = await tour(page);
+    await visit(guest, 'Rook & Rund');
+    /** The first day from `day` on with a table, and that table. */
+    const pick = async (day: number) => {
+      for (let i = day; i < 14; i++) {
+        await guest.locator('.day-strip button').nth(i).click();
+        await expect(guest.locator('.plan-box:not([inert]) .floor-plan')).toBeVisible();
+        const free = guest.locator('.table[data-look="free"]');
+        if (await free.count()) return free.first().click();
+      }
+      throw new Error('Everything is full');
+    };
+    await pick(5);
+    await guest.getByRole('button', { name: /^Hold it for/ }).click();
+    await guest.getByRole('button', { name: /^Pay/ }).click();
+    await guest.getByRole('button', { name: 'Change time, table or people' }).click();
+    for (let i = 0; i < 3; i++) await guest.locator('.picker-party').getByRole('button', { name: 'More' }).click();
+    await pick(5);
+    await expect(guest.locator('.deposit-line')).toContainText('For this the deposit is €75. Make a new booking for it');
+    await expect(guest.getByRole('button', { name: 'Change to this' })).toBeDisabled();
+    for (let i = 0; i < 4; i++) await guest.locator('.picker-party').getByRole('button', { name: 'Less' }).click();
+    await pick(7);
+    await expect(guest.locator('.deposit-line')).toContainText('You get €15 back. Cancel free of charge until');
+    const day = (await guest.locator('.day-strip [aria-pressed="true"] b').textContent())!;
+    await guest.getByRole('button', { name: 'Change to this' }).click();
+    await expect(guest.locator('.ticket')).toContainText(`${day} Jan`);
+    await expect(guest.locator('.ticket-deposit')).toContainText('€15 paid');
+  });
+
   test('the venue takes a table out of the app and puts it back', async ({ page }) => {
     const { guest, venue } = await tour(page);
     await visit(guest, 'Rook & Rund');

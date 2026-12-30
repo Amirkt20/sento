@@ -6,7 +6,8 @@ export type Route =
   | { name: 'profile' }
   | { name: 'venue'; id: string; at?: number }
   | { name: 'checkout'; id: string }
-  | { name: 'booking'; id: string };
+  | { name: 'booking'; id: string }
+  | { name: 'change'; id: string };
 
 const toPath = (r: Route): string => {
   switch (r.name) {
@@ -14,11 +15,13 @@ const toPath = (r: Route): string => {
     case 'venue': return `/venue/${r.id}`;
     case 'checkout': return `/checkout/${r.id}`;
     case 'booking': return `/booking/${r.id}`;
+    case 'change': return `/booking/${r.id}/change`;
     default: return `/${r.name}`;
   }
 };
 const fromPath = (path: string): Route => {
-  const [, name, id] = path.split('/');
+  const [, name, id, more] = path.split('/');
+  if (name === 'booking' && id && more === 'change') return { name: 'change', id };
   if ((name === 'venue' || name === 'checkout' || name === 'booking') && id) return { name, id };
   if (name === 'bookings' || name === 'profile') return { name };
   return { name: 'explore' };

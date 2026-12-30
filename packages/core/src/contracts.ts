@@ -109,6 +109,9 @@ export interface HoldInput {
   party: number;
 }
 
+/** The same place, but another table, time or number of people. */
+export type ChangeInput = Omit<HoldInput, 'venueId'>;
+
 /** What the guest adds while paying. */
 export interface PayInput {
   /** From the payment form, in live mode. */
@@ -150,7 +153,7 @@ export interface Invitation {
 
 export interface Notice {
   id: string;
-  kind: 'confirmed' | 'table_opened' | 'deposit_returned' | 'deposit_kept' | 'called_off' | 'offer' | 'reminder';
+  kind: 'confirmed' | 'changed' | 'table_opened' | 'deposit_returned' | 'deposit_kept' | 'called_off' | 'offer' | 'reminder';
   at: string;
   venueId: string;
   venueName: string;
@@ -216,14 +219,14 @@ export type LiveEvent =
   | { type: 'venue'; venueId: string }
   | { type: 'bookings' }
   /** Only sent to people who run the venue: it carries a name. */
-  | { type: 'booked'; venueId: string; guestName: string; party: number; startsAt: string; tableLabel: string }
+  | { type: 'booked' | 'moved'; venueId: string; guestName: string; party: number; startsAt: string; tableLabel: string }
   | { type: 'notice'; notice: Notice }
   | { type: 'session' };
 
 export type ErrorCode =
   | 'invalid' | 'unauthorized' | 'forbidden' | 'not_found' | 'rate_limited' | 'offline'
   | 'email_taken' | 'wrong_password' | 'age_restricted' | 'table_taken' | 'hold_expired' | 'payment_failed'
-  | 'not_allowed_now' | 'wrong_code' | 'table_has_bookings' | 'floor_invalid' | 'not_table_service'
+  | 'not_allowed_now' | 'too_late_for_another_day' | 'deposit_too_low' | 'wrong_code' | 'table_has_bookings' | 'floor_invalid' | 'not_table_service'
   | 'closed_that_day' | 'table_full' | 'seat_taken' | 'link_expired' | 'photo_refused' | 'no_room' | 'one_at_a_time' | 'server';
 
 export class SentoError extends Error {
@@ -349,6 +352,7 @@ export interface SentoApi {
   hold(input: HoldInput): Promise<GuestReservation>;
   pay(reservationId: string, input?: PayInput): Promise<GuestReservation>;
   cancel(reservationId: string): Promise<GuestReservation>;
+  change(reservationId: string, input: ChangeInput): Promise<GuestReservation>;
   runningLate(reservationId: string): Promise<GuestReservation>;
   arrived(reservationId: string): Promise<GuestReservation>;
   review(reservationId: string, stars: number): Promise<GuestReservation>;

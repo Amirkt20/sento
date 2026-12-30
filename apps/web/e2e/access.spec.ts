@@ -68,6 +68,10 @@ test('every step of a booking has names, headings and enough contrast', async ({
   await expect(guest.locator('.ticket-status')).toHaveText('Confirmed', { timeout: 10_000 });
   await guest.getByRole('button', { name: 'Make the link' }).click();
   await fine(page, 'Booking', '.phone');
+  await guest.getByRole('button', { name: 'Change time, table or people' }).click();
+  await expect(guest.locator('.floor-plan')).toBeVisible();
+  await fine(page, 'Change a booking', '.phone');
+  await guest.getByRole('button', { name: 'Back' }).click();
   await guest.getByRole('button', { name: 'I cannot make it' }).click();
   await fine(page, 'Cancel', '.phone');
   await page.keyboard.press('Escape');
@@ -150,6 +154,9 @@ test('nothing sticks out on the narrowest phone, which is also a laptop at four 
   await guest.getByRole('button', { name: /^Pay/ }).click();
   await expect(guest.locator('.ticket-status')).toHaveText('Confirmed', { timeout: 10_000 });
   await fits('Booking');
+  await guest.getByRole('button', { name: 'Change time, table or people' }).click();
+  await expect(guest.locator('.floor-plan')).toBeVisible();
+  await fits('Change a booking');
   await guest.getByRole('button', { name: 'You', exact: true }).click();
   await fits('You');
 });

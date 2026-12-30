@@ -8,6 +8,7 @@ import { AppFrame, Button, Empty, Loading } from '../ui/kit.tsx';
 import { Wordmark } from '../ui/Logo.tsx';
 import { Safe } from '../ui/Safe.tsx';
 import { Bookings, BookingScreen, Checkout, NoticeToasts } from './Booking.tsx';
+import { ChangeScreen } from './Change.tsx';
 import { Explore } from './Explore.tsx';
 import { NavContext, useNavigation, type Route } from './nav.ts';
 import { Onboarding } from './Onboarding.tsx';
@@ -24,7 +25,7 @@ function Tabs({ route, go }: { route: Route; go: (r: Route) => void }) {
   const t = useText();
   const list = useReservations();
   const coming = list.data?.filter((r) => r.status === 'confirmed' || r.status === 'seated').length ?? 0;
-  const active = route.name === 'booking' ? 'bookings' : route.name === 'venue' ? 'explore' : route.name;
+  const active = route.name === 'booking' || route.name === 'change' ? 'bookings' : route.name === 'venue' ? 'explore' : route.name;
   return (
     <nav className="tabs" aria-label={t('tabs.label')}>
       <span className="tabs-mark" aria-hidden="true"><Wordmark size={25} /></span>
@@ -76,6 +77,7 @@ function Main({ profile, onLook, onNight }: GuestAppProps & { profile: GuestProf
                 {route.name === 'venue' ? <VenueScreen id={route.id} at={route.at} profile={profile} onLook={onLook} />
                   : route.name === 'checkout' ? <Checkout id={route.id} profile={profile} />
                     : route.name === 'booking' ? <BookingScreen id={route.id} profile={profile} />
+                      : route.name === 'change' ? <ChangeScreen id={route.id} profile={profile} onLook={onLook} />
                       : route.name === 'bookings' ? <Bookings /> : <Profile profile={profile} />}
               </Safe>
             </div>

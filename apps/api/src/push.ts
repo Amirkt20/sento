@@ -135,7 +135,7 @@ export class Push {
 }
 
 /** What happens to a booking that the people of the venue want to know, wherever they are. */
-export type News = 'booked' | 'cancelled' | 'late' | 'arrived';
+export type News = 'booked' | 'changed' | 'cancelled' | 'late' | 'arrived';
 
 /** For staff. It names the guest, as their own screen does. */
 export function newsFor(what: News, r: GuestReservation, market: Market): Message {
@@ -144,6 +144,7 @@ export function newsFor(what: News, r: GuestReservation, market: Market): Messag
   const [people, table] = [r.party === 1 ? '1 person' : `${r.party} people`, `Table ${r.tableLabel}`];
   const [title, body] = {
     booked: [`${r.guestName}, ${people}`, `${day} at ${time}. ${table} at ${r.venue.name}.`],
+    changed: [`${r.guestName} changed the booking`, `Now ${day} at ${time}, ${people}. ${table} at ${r.venue.name}.`],
     cancelled: [`${r.guestName} is not coming`, `${day} at ${time}, ${people}. ${table} is free again.`],
     late: [`${r.guestName} is running late`, `${table}, ${time}. Keep it ${r.lateMinutes} minutes longer.`],
     arrived: [`${r.guestName} is at the door`, `${table}, ${people}, ${time}.`],

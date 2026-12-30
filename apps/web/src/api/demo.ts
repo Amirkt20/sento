@@ -1,8 +1,8 @@
 import {
   addDays, answer, bookingCode, BRAND, businessDate, canAnswer, canArrive, canCallOff, canMarkNoShow, canMove, canSayLate, checkFloors, claimOf, closedOn, discoverAround,
-  entryAge, fits, isActive, LATE_STEP_MINUTES, mayList, MINUTE, openings, openVenue, overlaps, owedAfterRebooking, planCancel, planHold,
-  seatingFor, SentoError, serviceWindow, settleBill, stay, tableOf, tablesOf, toListed, toLocal, townCounts, venuePage, viewerOf, withoutDiets,
-  type Answer, type Claim, type Closure, type DiscoverQuery, type Floor, type FloorDay, type GuestProfile, type GuestReservation, type HoldInput, type Invitation, type LiveEvent,
+  entryAge, fits, HOST, isActive, LATE_STEP_MINUTES, mayList, MINUTE, openings, openVenue, overlaps, owedAfterRebooking, planCancel, planChange, planHold,
+  seatingFor, SentoError, serviceWindow, settleBill, stay, tableOf, tablesOf, termsOf, toListed, toLocal, townCounts, venuePage, viewerOf, withoutDiets,
+  type Answer, type ChangeInput, type Claim, type Closure, type DiscoverQuery, type Floor, type FloorDay, type GuestProfile, type GuestReservation, type HoldInput, type Invitation, type LiveEvent,
   type MenuSection, type Minor, type NewVenue, type Notice, type Offer, type Opening, type PayInput, type Photo, type Reservation, type SentoApi, type ServiceKey, type Session,
   type Venue, type VenueDay, type VenueInsights, type VenueKind, type VenueSettings, type WaitInput,
 } from '@sento/core';
@@ -207,7 +207,7 @@ export class DemoWorld {
       ...r, guests: withoutDiets(r.guests),
       invite: Object.entries(this.invites).find(([, id]) => id === r.id)?.[0] ?? null,
       venue: {
-        name: v.name, area: v.area, town: v.town, kind: v.kind, look: v.look, location: v.location, marketId: v.marketId, deposit: v.deposit, averagePerGuest: v.averagePerGuest,
+        name: v.name, area: v.area, town: v.town, kind: v.kind, look: v.look, location: v.location, marketId: v.marketId, deposit: termsOf(r, v), averagePerGuest: v.averagePerGuest,
       },
     };
   }
@@ -274,7 +274,7 @@ export class DemoWorld {
       guestId: GUEST, guestName: this.profile?.name ?? 'Guest', party: input.party, service: plan.service,
       startsAt: new Date(plan.startsAt).toISOString(), endsAt: new Date(plan.claim.to).toISOString(), source: 'app',
       status: 'held', holdExpiresAt: new Date(now + minutes * MINUTE).toISOString(), arrivedAt: null, lateMinutes: 0,
-      depositAmount: plan.deposit, depositStatus: plan.deposit > 0 ? 'due' : 'none', billTotal: null, currency: market.currency,
+      depositAmount: plan.deposit, depositStatus: plan.deposit > 0 ? 'due' : 'none', terms: venue.deposit, billTotal: null, currency: market.currency,
       occasion: null, note: '', diets: [], guests: [], reviewed: false,
       createdAt: new Date(now).toISOString(),
     });
@@ -350,6 +350,27 @@ export class DemoWorld {
       const plan = planCancel(this.venue(r.venueId), r, this.now());
       const done = this.put({ ...r, status: plan.status, depositStatus: plan.deposit });
       this.offerFreed(done);
+      return this.forGuest(done);
+    },
+    change: (id: string, input: ChangeInput): GuestReservation => {
+      const r = this.mine(id);
+      const venue = this.venue(r.venueId);
+      const market = marketById(venue.marketId);
+      if (r.tableId === input.tableId && r.party === input.party && Date.parse(r.startsAt) === Date.parse(input.startsAt)) return this.forGuest(r);
+      const plan = planChange({ venue, market, r, input, birthDate: this.profile?.birthDate ?? null, now: this.now() });
+      // Their own booking is no reason why the table would be taken.
+      this.bookings.delete(id);
+      const taken = this.claims(venue.id, businessDate(plan.startsAt, market.timeZone)).some((c) => c.tableId === plan.table.id && overlaps(c, plan.claim));
+      this.bookings.set(id, r);
+      if (taken) throw new SentoError('table_taken', 'Somebody just took this table');
+      const done = this.put({
+        ...r, tableId: plan.table.id, tableLabel: plan.table.label, party: input.party, service: plan.service, startsAt: new Date(plan.startsAt).toISOString(), endsAt: new Date(plan.claim.to).toISOString(),
+        lateMinutes: 0, depositAmount: plan.deposit, terms: plan.terms, guests: plan.table.id === r.tableId ? r.guests : r.guests.map((g) => ({ ...g, seat: g.id === HOST ? 0 : null })),
+      });
+      this.refundRebooked({ tableId: done.tableId, from: Date.parse(done.startsAt), to: Date.parse(done.endsAt) });
+      this.offerFreed(r);
+      this.tell('changed', done);
+      this.emit({ type: 'moved', venueId: r.venueId, guestName: r.guestName, party: done.party, startsAt: done.startsAt, tableLabel: done.tableLabel });
       return this.forGuest(done);
     },
     late: (id: string): GuestReservation => {
@@ -482,7 +503,7 @@ export class DemoWorld {
         party: source === 'block' ? 0 : table.seats > 2 ? table.minParty + 1 : table.seats, service,
         startsAt: new Date(range.from).toISOString(), endsAt: new Date(range.to).toISOString(), source,
         status: source === 'walk_in' && now >= window.opens ? 'seated' : 'confirmed', holdExpiresAt: null, arrivedAt: null, lateMinutes: 0,
-        depositAmount: 0, depositStatus: 'none', billTotal: null, currency: market.currency, occasion: null, note: '', diets: [], guests: [], reviewed: false,
+        depositAmount: 0, depositStatus: 'none', terms: null, billTotal: null, currency: market.currency, occasion: null, note: '', diets: [], guests: [], reviewed: false,
         createdAt: new Date(now).toISOString(),
       });
       if (source !== 'block') this.refundRebooked({ tableId, ...range });
@@ -597,6 +618,7 @@ export function demoApi(world: DemoWorld, side: 'guest' | 'venue'): SentoApi {
       return guest.pay(id, input);
     },
     cancel: async (id) => guest.cancel(id),
+    change: async (id, input) => guest.change(id, input),
     runningLate: async (id) => guest.late(id),
     arrived: async (id) => guest.arrived(id),
     review: async (id, stars) => guest.review(id, stars),
@@ -630,7 +652,7 @@ export function demoApi(world: DemoWorld, side: 'guest' | 'venue'): SentoApi {
     savePhotos: async (id, photos) => host.savePhotos(id, photos),
     insights: async (id) => host.insights(id),
     subscribe: (_ids, listener) => world.on((e) => {
-      if (e.type !== 'booked' || side === 'venue') listener(e);
+      if ((e.type !== 'booked' && e.type !== 'moved') || side === 'venue') listener(e);
     }),
   };
 }

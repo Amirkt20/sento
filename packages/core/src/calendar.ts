@@ -33,11 +33,14 @@ function fold(line: string): string {
   return [...out, now].join('\r\n');
 }
 
-/** The text of an .ics file (RFC 5545), which every calendar understands. The same id again replaces the entry instead of adding one. */
+/**
+ * The text of an .ics file (RFC 5545), which every calendar understands. The same id again replaces the entry instead of
+ * adding one. SEQUENCE says which of the two is newer, and minutes since some day always go up.
+ */
 export function calendarFile(e: CalendarEntry, now: number): string {
   return `${[
     'BEGIN:VCALENDAR', 'VERSION:2.0', `PRODID:-//${BRAND.name}//Bookings//EN`, 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
-    'BEGIN:VEVENT', `UID:${e.id}@${BRAND.slug}`, `DTSTAMP:${stamp(now)}`, `DTSTART:${stamp(e.startsAt)}`, `DTEND:${stamp(e.endsAt)}`,
+    'BEGIN:VEVENT', `UID:${e.id}@${BRAND.slug}`, `DTSTAMP:${stamp(now)}`, `SEQUENCE:${Math.max(0, Math.floor((now - Date.UTC(2026, 0, 1)) / 60_000))}`, `DTSTART:${stamp(e.startsAt)}`, `DTEND:${stamp(e.endsAt)}`,
     `SUMMARY:${plain(e.title)}`, `LOCATION:${plain(e.place)}`, `GEO:${e.at.lat.toFixed(6)};${e.at.lng.toFixed(6)}`, `DESCRIPTION:${plain(e.text)}`, `URL:${e.link}`,
     'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${plain(e.title)}`, `TRIGGER:-PT${e.remindMinutes}M`, 'END:VALARM',
     'END:VEVENT', 'END:VCALENDAR',

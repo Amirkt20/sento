@@ -283,6 +283,8 @@ export interface Reservation {
   lateMinutes: number;
   depositAmount: Minor;
   depositStatus: DepositStatus;
+  /** The rules that the guest said yes to. What the venue changes later is for later bookings. */
+  terms: DepositPolicy | null;
   billTotal: Minor | null;
   currency: string;
   occasion: Occasion | null;
