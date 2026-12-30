@@ -325,7 +325,8 @@ export function Explore({ profile, visitor }: { profile: GuestProfile; visitor?:
           <span><Icon name="clock" size={18} />{f.parts(f.day(plan.date, plan.today), wall)}</span><span><Icon name="people" size={18} />{t('people', { n: plan.party })}</span>
         </button>
         <Segmented label={t('explore.kind')} value={plan.kind} onChange={(kind) => {
-          plan.set({ kind, time: kind === 'bar' && minutesOf(plan.time) < 17 * 60 ? '21:00' : plan.time });
+          // Somebody who had chosen a time for lunch does not mean that for a bar.
+          plan.set({ kind, ...(kind === 'bar' && minutesOf(plan.time) < 17 * 60 ? { time: '21:00' } : {}) });
           setFilters((v) => ({ ...NO_FILTERS, diets: v.diets, saved: v.saved }));
         }} options={[{ value: 'restaurant', label: t('explore.restaurants'), icon: 'plate' }, { value: 'bar', label: t('explore.bars'), icon: 'glass' }]} />
       </header>

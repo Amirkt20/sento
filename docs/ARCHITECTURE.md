@@ -230,9 +230,9 @@ bookings on the evening everybody asked about, 50 connections at once:
 
 | | per second | half were answered within |
 | --- | --- | --- |
-| The list of places near me | 270 | 180 ms |
-| A floor plan | 5,600 | 8 ms |
-| Tables booked, from hold to paid | 131 | 155 ms for each step |
+| The list of places near me | 250 | 190 ms |
+| A floor plan | 4,800 | 9 ms |
+| Tables booked, from hold to paid | 105 | 190 ms for each step |
 
 No table was given twice, and the books added up to zero.
 

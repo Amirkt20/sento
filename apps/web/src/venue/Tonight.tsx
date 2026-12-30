@@ -55,7 +55,8 @@ function Bill({ venue, r, market }: { venue: Venue; r: Reservation; market: Mark
 /** They have said when they will be there, and are not there yet. */
 const onTheWay = (r: Reservation): boolean => Boolean(r.eta) && r.status === 'confirmed' && !r.arrivedAt;
 
-function BookingCard({ venue, market, r, visits, onMove, onRewrite }: { venue: Venue; market: Market; r: Reservation; visits: number | undefined; onMove: () => void; onRewrite: () => void }) {
+/** `next`: nobody else comes to this table before them. */
+function BookingCard({ venue, market, r, next, visits, onMove, onRewrite }: { venue: Venue; market: Market; r: Reservation; next: boolean; visits: number | undefined; onMove: () => void; onRewrite: () => void }) {
   const t = useText();
   const f = useFormats();
   const now = useNow(5000);
@@ -82,7 +83,7 @@ function BookingCard({ venue, market, r, visits, onMove, onRewrite }: { venue: V
       {r.guests.length ? <p className="hint">{f.parts(t('host.answered', { n: tableOf(r).filter((g) => g.coming).length, party: r.party }), f.list(tableOf(r).filter((g) => g.coming).map((g) => g.name)))}</p> : null}
       {r.source === 'app' ? <p className="host-money"><span>{t('booking.code')} <b>{r.code}</b></span>{r.depositAmount ? <span>{t(`deposit.host_${r.depositStatus as 'paid'}`, { price: f.money(r.depositAmount, r.currency) })}</span> : null}</p> : null}
       {r.status === 'confirmed' && r.source !== 'block' ? (
-        <div className="two-buttons"><Button busy={busy} icon="chair" onClick={() => run(() => checkIn.mutateAsync(r.id))}>{t('host.seat')}</Button>
+        <div className="two-buttons"><Button kind={next ? 'main' : 'line'} busy={busy} icon="chair" onClick={() => run(() => checkIn.mutateAsync(r.id))}>{t('host.seat')}</Button>
           {!own && canMarkNoShow(venue, r, now) ? <Button kind="line" busy={busy} onClick={() => run(() => noShow.mutateAsync(r.id))}>{t('host.no_show')}</Button> : null}</div>
       ) : null}
       {canMoveTo(r) ? (
@@ -290,7 +291,7 @@ export function Tonight({ venue, market, mayClose, focus }: { venue: Venue; mark
               {table ? (
                 <section className="table-panel" aria-live="polite">
                   <h3>{t('table.name', { label: table.label })}<small>{t('table.seats', { n: table.seats })}</small></h3>
-                  {here.map((r) => <BookingCard key={r.id} venue={venue} market={market} r={r} visits={day.data?.visits[r.id]} onMove={() => setMovingId(r.id)} onRewrite={() => setWriting(r)} />)}
+                  {here.map((r, i) => <BookingCard key={r.id} venue={venue} market={market} r={r} next={!i} visits={day.data?.visits[r.id]} onMove={() => setMovingId(r.id)} onRewrite={() => setWriting(r)} />)}
                   {here.length && !walkIn && !times.length ? null : (
                     <div className="table-free">
                       {next ? <p className="hint">{t('host.free_until', { time: f.time(next, market) })}</p> : here.length ? null : <p className="hint">{t(over ? 'host.over' : table.bookable ? 'host.is_free' : 'host.not_bookable')}</p>}

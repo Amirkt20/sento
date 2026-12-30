@@ -172,6 +172,26 @@ test.describe('a guest', () => {
     await expect(guest.locator('.gate')).toHaveCount(0);
   });
 
+  test('looks late in the evening: a bar for tonight, a restaurant for tomorrow', async ({ page }) => {
+    const { guest } = await open(page);
+    const when = guest.locator('.when-button');
+    const go = (to: string) => guest.getByRole('button', { name: to, exact: true }).click();
+    await expect(when).toContainText('Today, 19:30');
+    await go('Bars');
+    await expect(when).toContainText('Today, 21:00');
+    await go('Restaurants');
+    await page.clock.setSystemTime(new Date('2027-01-08T20:10:00+01:00'));
+    await page.clock.runFor(61_000);
+    await expect(when).toContainText('Tomorrow, 19:30');
+    await go('Bars');
+    await expect(when).toContainText('Today, 21:30');
+    // A time of their own stays, for both.
+    await ask(guest, 'cocktails tonight at 22:00');
+    await expect(when).toContainText('Today, 22:00');
+    await go('Restaurants');
+    await expect(when).toContainText('Today, 22:00');
+  });
+
   test('books, invites the table, and a friend picks a chair', async ({ page }) => {
     const { guest, problems } = await open(page);
     await guest.getByRole('button', { name: 'Surprise me' }).click();

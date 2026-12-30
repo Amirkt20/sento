@@ -38,11 +38,12 @@ export function sensibleTime(now: number, market: Market, kind: VenueKind): Pick
 
 export function PlanProvider({ market, children }: { market: Market; children: ReactNode }) {
   const now = useNow(60_000);
-  // Until somebody chooses a time it is ours, and we move it on when it has gone by.
-  const [usual, setUsual] = useState(() => sensibleTime(now, market, 'restaurant'));
-  if (toInstant(usual.date, usual.time, market.timeZone) < now) setUsual(sensibleTime(now, market, 'restaurant'));
   const [chosen, setChosen] = useState<Partial<Plan>>({});
-  const plan = useMemo<Plan>(() => ({ kind: 'restaurant', party: 2, ...usual, ...chosen }), [usual, chosen]);
+  const kind = chosen.kind ?? 'restaurant';
+  // Until somebody chooses a time it is ours: later for a bar than for a restaurant, and we move it on when it has gone by.
+  const [usual, setUsual] = useState(() => ({ kind, ...sensibleTime(now, market, kind) }));
+  if (usual.kind !== kind || toInstant(usual.date, usual.time, market.timeZone) < now) setUsual({ kind, ...sensibleTime(now, market, kind) });
+  const plan = useMemo<Plan>(() => ({ party: 2, ...usual, ...chosen }), [usual, chosen]);
   const today = toLocal(now, market.timeZone).date;
   const value = useMemo<PlanValue>(() => ({
     ...plan, market, today,

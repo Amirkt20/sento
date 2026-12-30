@@ -36,7 +36,7 @@ export function TableArt({ table, look, party = 0, label = true }: { table: Floo
         : <><rect className="top-shadow" x={-w / 2 + 3} y={-h / 2 + 5} width={w} height={h} rx="10" /><rect className="top" x={-w / 2} y={-h / 2} width={w} height={h} rx="10" /></>)}
       {seats.slice(0, party).map((s, i) => <Person key={i} x={s.x} y={s.y} facing={s.facing} seed={seed + i * 7} />)}
       {label ? (
-        <text className="table-label" transform={`rotate(${-table.rot}) translate(0 ${stool ? (table.rot % 180 === 0 ? 40 : 0) : 0}) translate(${stool && table.rot % 180 !== 0 ? 40 : 0} 0)`} dy=".35em">
+        <text className={stool ? 'table-label loose' : 'table-label'} transform={`rotate(${-table.rot}) translate(0 ${stool ? (table.rot % 180 === 0 ? 40 : 0) : 0}) translate(${stool && table.rot % 180 !== 0 ? 40 : 0} 0)`} dy=".35em">
           {table.label}
         </text>
       ) : null}
