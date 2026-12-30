@@ -6,6 +6,7 @@ import { useText } from '../i18n/index.tsx';
 import { useTitle } from '../ui/arrive.ts';
 import { Button, Chip, Field, Sheet, useExplain, useRun, useSay } from '../ui/kit.tsx';
 import { LegalLinks, useLinks } from '../ui/links.tsx';
+import { Install } from '../ui/Install.tsx';
 import { NotifySwitch } from '../ui/Notify.tsx';
 import { ConfirmEmail, mayConfirm } from './ConfirmEmail.tsx';
 import { toggled } from './Onboarding.tsx';
@@ -48,6 +49,7 @@ export function Profile({ profile }: { profile: GuestProfile }) {
       <h2>{t('profile.about')}</h2>
       {api.mode === 'live' && profile.birthDate ? <Field label={t('start.birth_label')} hint={[t('profile.birth_fixed'), settings.contact && t('profile.birth_wrong')].filter(Boolean).join(' ')}>{(id) => <input id={id} type="date" readOnly value={profile.birthDate!} />}</Field> : <Field label={t('start.birth_label')} hint={t('profile.birth_hint')}>{(id) => <input id={id} type="date" max={toLocal(api.now(), market.timeZone).date} value={profile.birthDate ?? ''} onChange={(e) => patch({ birthDate: e.target.value || null })} />}</Field>}
       <NotifySwitch side="guest" />
+      {api.real ? <Install side="guest" /> : null}
       <h2>{t('profile.account')}</h2>
       <p className="hint">{profile.email}</p>
       {mayConfirm(api.real, profile) ? <div className="notice-box"><p>{t('email.unconfirmed')}</p><Button kind="soft" onClick={() => setEdit('email')}>{t('email.confirm')}</Button></div> : null}

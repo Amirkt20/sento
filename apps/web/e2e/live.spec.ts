@@ -687,6 +687,40 @@ test('notifications: offered once there is a booking, shown by the phone, and go
   expect(problems).toEqual([]);
 });
 
+test('installs like any other app, and the tablet of a venue gets one of its own', async ({ browser }) => {
+  // Everything that a phone looks at before it offers to install.
+  const { page, problems } = await newPage(browser, { width: 1100, height: 800 });
+  for (const name of ['manifest', 'venue']) {
+    const answer = await page.request.get(`/${name}.webmanifest`);
+    const app = await answer.json() as { start_url: string; icons: { src: string }[]; screenshots: { src: string }[] };
+    expect(app.start_url).toBe(name === 'venue' ? '/venue-app' : '/');
+    for (const { src } of [...app.icons, ...app.screenshots]) expect((await page.request.get(src)).headers()['content-type'], src).toContain('image/');
+  }
+  await signIn(page, OPERATOR, '/venue-app');
+  await expect(page.locator('link[rel=manifest]')).toHaveAttribute('href', '/venue.webmanifest');
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await expect(page.getByRole('switch', { name: /Notifications on this device/ })).toBeVisible();
+  await expect(page.locator('.install')).toHaveCount(0);
+  // The browser says that it can, somebody presses our button, and the browser asks once more.
+  await page.evaluate(() => {
+    const event = Object.assign(new Event('beforeinstallprompt', { cancelable: true }), { prompt: () => Promise.resolve({ outcome: 'accepted' }) });
+    dispatchEvent(event);
+    if (!event.defaultPrevented) throw new Error('The browser would show its own bar as well');
+  });
+  await page.locator('.install').getByRole('button', { name: 'Install' }).click();
+  await expect(page.locator('.messages')).toContainText('Sento is on this device now');
+  await expect(page.locator('.install')).toHaveCount(0);
+
+  // An iPhone has no button for it, only its share menu.
+  const context = await browser.newContext({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1', viewport: { width: 390, height: 844 } });
+  const phone = await context.newPage();
+  await signIn(phone, OPERATOR, '/venue-app');
+  await phone.getByRole('button', { name: 'Settings' }).click();
+  await expect(phone.locator('.install')).toContainText('Press Share, then Add to Home Screen.');
+  await fine(phone, 'Settings on an iPhone');
+  expect(problems).toEqual([]);
+});
+
 /** Just enough of Stripe to check that our side talks to it in the right order. */
 const FAKE_STRIPE = `
   window.stripeCalls = [];

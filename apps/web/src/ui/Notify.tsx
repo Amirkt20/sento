@@ -27,9 +27,8 @@ export function NotifySwitch({ side }: { side: Side }) {
   const t = useText();
   const { real } = useApi();
   const { on, set } = useNotify(side);
-  const can = ability();
-  if (!real || can === 'no') return null;
-  if (can === 'home') return <p className="hint">{t('push.home', { name: BRAND.name })}</p>;
+  // On an iPhone the app comes first. The box about that says so.
+  if (!real || ability() !== 'yes') return null;
   return (
     <>
       <Switch on={on} onChange={(wanted) => void set(real, wanted)} label={t('push.title')} hint={t(`push.${side}`)} />

@@ -2,6 +2,7 @@ import { lazy, StrictMode, Suspense, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ApiProvider } from './api/context.tsx';
 import { httpApi } from './api/http.ts';
+import { dressForVenues, watchForInstall } from './api/install.ts';
 import { watchForProblems } from './api/problems.ts';
 import { loadSettings, settings } from './api/settings.ts';
 import './fonts.css';
@@ -18,6 +19,8 @@ watchForProblems((problem) => void fetch(`${base}/v1/problems`, { method: 'POST'
 
 // Several small apps, one address. Nobody downloads the ones they do not use.
 const [, part, token = ''] = location.pathname.split('/');
+if (part === 'venue-app') dressForVenues();
+watchForInstall();
 const load = (): Promise<ComponentType> => {
   switch (part) {
     case 'venue-app': return import('./venue/VenueApp.tsx').then((m) => () => <m.VenueApp />);

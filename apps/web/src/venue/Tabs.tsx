@@ -15,6 +15,7 @@ import { Bars } from '../ui/Bars.tsx';
 import { Icon } from '../ui/Icon.tsx';
 import { Button, Chip, Empty, Field, IconButton, Loading, Segmented, Stepper, Switch, useRun, useSay } from '../ui/kit.tsx';
 import { useOfferDates, WEEK } from '../ui/hours.ts';
+import { Install } from '../ui/Install.tsx';
 import { NotifySwitch } from '../ui/Notify.tsx';
 import { shrink } from '../ui/picture.ts';
 import { QrCode } from '../ui/QrCode.tsx';
@@ -352,7 +353,7 @@ export function SettingsTab({ venue, market }: TabProps) {
       </section>
       <SpecialSection venue={venue} market={market} />
       <ClosedSection venue={venue} market={market} />
-      {real ? <section><NotifySwitch side="venue" /></section> : null}
+      {real ? <section><NotifySwitch side="venue" /><Install side="venue" /></section> : null}
       <section><h3>{t('contact.title')}</h3><p className="hint">{t('contact.text', { town: venue.town })}</p>
         <ContactFields value={s.contact ?? NO_CONTACT} market={market} onChange={(contact) => set({ contact })} /></section>
       <section><Field label={t('set.about')}>{(fid) => <textarea id={fid} rows={3} maxLength={300} dir="auto" value={s.about} onChange={(e) => set({ about: e.target.value })} />}</Field>

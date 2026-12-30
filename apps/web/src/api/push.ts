@@ -1,4 +1,5 @@
 import type { PushDevice, RealWorld } from '@sento/core';
+import { isApple } from './install.ts';
 import { settings } from './settings.ts';
 
 // Notifications while the app is closed. The browser asks its owner once, so we
@@ -28,7 +29,7 @@ function remember(choice: Choice): void {
 export function ability(): 'yes' | 'home' | 'no' {
   if (!settings.push) return 'no';
   if ('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window) return 'yes';
-  return /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ? 'home' : 'no';
+  return isApple() ? 'home' : 'no';
 }
 export const isOn = (side: Side): boolean => ability() === 'yes' && Notification.permission === 'granted' && chosen()[side];
 export const isBlocked = (): boolean => ability() === 'yes' && Notification.permission === 'denied';

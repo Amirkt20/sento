@@ -53,6 +53,7 @@ const PATHS = {
   calendar: <><rect x="4" y="5.6" width="16" height="14" rx="2.4" /><path d="M4 10.2h16M8.4 3.6v3.6M15.6 3.6v3.6" /></>,
   camera: <><path d="M4 8.2h3.4L9 5.8h6l1.6 2.4H20v10.6H4V8.2Z" /><circle cx="12" cy="13.2" r="3.3" /></>,
   link: <path d="M10 14a3.6 3.6 0 0 0 5.2.2l3-3a3.7 3.7 0 0 0-5.2-5.2l-1.2 1.2M14 10a3.6 3.6 0 0 0-5.2-.2l-3 3A3.7 3.7 0 0 0 11 18l1.2-1.2" />,
+  share: <path d="M12 14.6V3.4M8.2 7 12 3.2 15.8 7M8.4 10.4H5.6v10.2h12.8V10.4h-2.8" />,
   compass: <><circle cx="12" cy="12" r="8.6" /><path d="m15.4 8.6-2 4.8-4.8 2 2-4.8 4.8-2Z" /></>,
 } satisfies Record<string, ReactNode>;
 

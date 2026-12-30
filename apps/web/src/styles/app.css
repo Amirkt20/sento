@@ -86,6 +86,7 @@ main.scroller { position: relative; inset: auto; }
 .loading { display: grid; place-items: center; min-height: 180px; color: var(--ink-2); } .loading .spinner { width: 30px; height: 30px; }
 .empty { display: grid; justify-items: center; gap: 10px; padding: 44px 20px; text-align: center; } .empty p { color: var(--ink-2); max-width: 34ch; } .empty .button { margin-top: 8px; }
 .notice-box, .gate { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 18px; background: var(--raise); } .notice-box p, .gate p { flex: 1 1 180px; font-size: 15px; } .gate { margin: 0 16px 16px; }
+.install { margin-block: 16px; } .install img { border-radius: 13px; } .install > div { flex: 1 1 200px; display: grid; gap: 4px; } .install p { flex: none; } .install svg { vertical-align: -4px; }
 .good-note { display: flex; align-items: center; gap: 8px; color: var(--good); font-weight: 620; font-size: 15px; }
 
 /* ── Sheets and messages ──────────────────────────────────────────────────── */

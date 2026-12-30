@@ -1,0 +1,23 @@
+{
+  "id": "/venue-app",
+  "name": "Sento for venues",
+  "short_name": "Sento venue",
+  "description": "See who is coming tonight, draw your room, and close the bill with the deposit taken off.",
+  "lang": "en",
+  "categories": ["food", "business"],
+  "start_url": "/venue-app",
+  "scope": "/venue-app",
+  "display": "standalone",
+  "background_color": "#2a1030",
+  "theme_color": "#2a1030",
+  "icons": [
+    { "src": "/icon-venue.svg", "type": "image/svg+xml", "sizes": "any" },
+    { "src": "/icon-venue-192.png", "type": "image/png", "sizes": "192x192" },
+    { "src": "/icon-venue-512.png", "type": "image/png", "sizes": "512x512", "purpose": "any" },
+    { "src": "/icon-venue-maskable.png", "type": "image/png", "sizes": "512x512", "purpose": "maskable" }
+  ],
+  "screenshots": [
+    { "src": "/screens/floor.jpg", "type": "image/jpeg", "sizes": "1600x1000", "form_factor": "wide", "label": "The evening on one screen" },
+    { "src": "/screens/plan.jpg", "type": "image/jpeg", "sizes": "1600x1000", "form_factor": "wide", "label": "Draw your room, table by table" }
+  ]
+}

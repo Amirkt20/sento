@@ -21,6 +21,8 @@ Both take whatever is pushed to `main`.
   once or every Thursday. On the evening itself they see who is coming, late or at the door, write down who rings, seat
   walk-ins, give guests another table and close the bill with the deposit taken off. The money goes to their bank
   account, and the bookkeeper gets a file.
+- **On a phone** it installs like any other app and sends notifications, without an app store. The tablet of a venue gets
+  an app of its own, which opens on the floor.
 - **Whoever runs the site** lets new places in, reads what people report, can take a place offline, and sees how the
   whole site is doing: guests, bookings per week, no-shows, deposits and what it earns.
 
