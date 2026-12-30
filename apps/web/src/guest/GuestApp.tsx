@@ -1,6 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { GuestProfile } from '@sento/core';
-import { useApi, useMarket, useReservations, useSession } from '../api/context.tsx';
+import { useApi, useMarket, useReservations, useSession, useVenue } from '../api/context.tsx';
 import { useText } from '../i18n/index.tsx';
 import { Icon, type IconName } from '../ui/Icon.tsx';
 import { AppFrame, Button, Empty, Loading } from '../ui/kit.tsx';
@@ -79,16 +79,45 @@ function Main({ profile, onLook, onNight }: GuestAppProps & { profile: GuestProf
   );
 }
 
+/**
+ * Somebody with a link to one place: from its website, from a code on the door,
+ * from a friend. They may look around first. We ask who they are when they want
+ * a table, and then they come back to this page.
+ */
+function Visitor({ id, onJoin }: { id: string; onJoin: () => void }) {
+  const t = useText();
+  const venue = useVenue(id);
+  const nav = useMemo(() => ({ route: { name: 'venue' as const, id }, go: onJoin, swap: onJoin, back: onJoin }), [id, onJoin]);
+  if (venue.isPending) return <Themed className="center"><Loading /></Themed>;
+  // A bar has to know how old somebody is before they see anything.
+  if (venue.isError || venue.data.entryAge > 0) return <Themed className="is-welcome"><Welcome /></Themed>;
+  return (
+    <Themed className="visitor">
+      <NavContext.Provider value={nav}>
+        <header><Wordmark size={26} /><p>{t('visitor.about')}</p><button type="button" className="text-link" onClick={onJoin}>{t('visitor.in')}</button></header>
+        <main><div className="scroller"><VenueScreen id={id} profile={null} onJoin={onJoin} /></div></main>
+      </NavContext.Provider>
+    </Themed>
+  );
+}
+
 export function GuestApp({ onLook, onNight }: GuestAppProps) {
   const t = useText();
   const session = useSession();
   const profile = session.data?.profile;
   const market = useMarket(profile?.marketId ?? 'nl');
   const [night, setNight] = useState(false);
+  const [joining, setJoining] = useState(false);
+  const api = useApi();
   useEffect(() => onNight?.(night), [night, onNight]);
   if (session.isError) return <Themed className="center"><Empty title={t('error.load')} action={<Button onClick={() => session.refetch()}>{t('kit.again')}</Button>} /></Themed>;
   if (session.isPending || !market) return <Themed className="center"><Loading /></Themed>;
-  if (!profile) return <Themed className="is-welcome"><Welcome /></Themed>;
+  if (!profile) {
+    const [, what, id] = location.pathname.split('/');
+    return api.mode === 'live' && what === 'venue' && id && !joining
+      ? <PlanProvider market={market}><Visitor id={id} onJoin={() => setJoining(true)} /></PlanProvider>
+      : <Themed className="is-welcome"><Welcome /></Themed>;
+  }
   if (!profile.onboarded) return <Themed className="is-onboarding" night={night}><Onboarding profile={profile} market={market} onMode={setNight} /></Themed>;
   return <PlanProvider key={market.id} market={market}><Main profile={profile} onLook={onLook} onNight={onNight} /></PlanProvider>;
 }

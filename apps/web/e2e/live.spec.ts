@@ -263,6 +263,49 @@ test('an owner opens a new bar, the operator lets it in, a colleague joins, and 
   expect([...owner.problems, ...colleague.problems, ...boss.problems]).toEqual([]);
 });
 
+test('somebody with a link looks around first, and finds their table again after signing up', async ({ browser }) => {
+  const { page, problems } = await newPage(browser);
+  await page.goto('/venue/eu_rookrund');
+  await expect(page.getByRole('heading', { level: 1, name: 'Rook & Rund' })).toBeVisible();
+  for (let i = 6; !await page.locator('.table[data-look="free"]').count(); i++) {
+    await page.locator('.day-strip button').nth(i).click();
+    await expect(page.locator('.plan-box:not([inert]) .floor-plan')).toBeVisible();
+  }
+  const free = page.locator('.table[data-look="free"]').first();
+  const label = (await free.getAttribute('data-table'))!;
+  await free.click();
+  const day = await page.locator('.day-strip [aria-pressed="true"]').textContent();
+  await page.getByRole('button', { name: 'Sign up for this table' }).click();
+  await page.getByRole('button', { name: 'Sign up with email' }).click();
+  await page.getByLabel('Your name').fill('Vera Visitor');
+  await page.getByLabel('Email').fill(`vera.${unique()}@example.com`);
+  await page.getByLabel('Password').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Create account' }).click();
+  const next = page.getByRole('button', { name: 'Continue' });
+  await page.getByRole('combobox').fill('Amsterdam');
+  await suggestion(page).click();
+  await next.click();
+  await page.locator('input[type=date]').fill('1994-03-02');
+  await next.click();
+  await page.getByRole('button', { name: 'Steak' }).click();
+  await next.click();
+  await next.click();
+  await page.getByRole('button', { name: 'Show me tables' }).click();
+  // Straight back to the same evening and the same table.
+  await expect(page.locator('.pick-bar')).toContainText(`Table ${label}`);
+  expect(await page.locator('.day-strip [aria-pressed="true"]').textContent()).toBe(day);
+  await page.getByRole('button', { name: /^Hold it for/ }).click();
+  await page.getByRole('button', { name: /^Pay/ }).click();
+  await expect(page.locator('.ticket-status')).toHaveText('Confirmed');
+
+  // A bar first has to know how old they are.
+  const { page: stranger } = await newPage(browser);
+  await stranger.goto('/venue/eu_avondrood');
+  await expect(stranger.getByRole('button', { name: 'Sign up with email' })).toBeVisible();
+  await expect(stranger.getByText('Avondrood')).toHaveCount(0);
+  expect(problems).toEqual([]);
+});
+
 test('losing the connection for a while loses nothing', async ({ browser }) => {
   const { page } = await guest(browser);
   await visit(page, 'Osteria Zevenbrug', 4);

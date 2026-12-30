@@ -93,7 +93,19 @@ export interface Viewing {
   service?: ServiceKey;
 }
 
-function TablePicker({ venue, at: startAt, onLook }: { venue: VenuePage; at?: number; onLook?: (look: Viewing) => void }) {
+/** What somebody had chosen before they had to sign up. It waits for them in this tab. */
+interface Choice { venue: string; date: string; party: number; at: number; table: string }
+const CHOICE = 'sento.choice';
+const choiceFor = (venue: string): Choice | null => {
+  try {
+    const kept = JSON.parse(sessionStorage.getItem(CHOICE) ?? 'null') as Choice | null;
+    return kept?.venue === venue && kept.at > Date.now() ? kept : null;
+  } catch {
+    return null;
+  }
+};
+
+function TablePicker({ venue, at: startAt, onLook, onJoin }: { venue: VenuePage; at?: number; onLook?: (look: Viewing) => void; onJoin?: () => void }) {
   const t = useText();
   const f = useFormats();
   const nav = useNav();
@@ -101,11 +113,12 @@ function TablePicker({ venue, at: startAt, onLook }: { venue: VenuePage; at?: nu
   const say = useSay();
   const words = useTableWords();
   const { market } = venue;
-  const [date, setDate] = useState(() => (startAt ? businessDate(startAt, market.timeZone) : plan.date));
-  const [party, setParty] = useState(plan.party);
-  const [wanted, setWanted] = useState<number | null>(startAt ?? null);
+  const [before] = useState(() => (startAt || onJoin ? null : choiceFor(venue.id)));
+  const [date, setDate] = useState(() => before?.date ?? (startAt ? businessDate(startAt, market.timeZone) : plan.date));
+  const [party, setParty] = useState(before?.party ?? plan.party);
+  const [wanted, setWanted] = useState<number | null>(before?.at ?? startAt ?? null);
   const [floorIndex, setFloorIndex] = useState(0);
-  const [tableId, setTableId] = useState<string | null>(null);
+  const [tableId, setTableId] = useState<string | null>(before?.table ?? null);
   const [showSound, setShowSound] = useState(false);
   const [busy, run] = useRun();
   const day = useFloorDay(venue.id, date);
@@ -160,6 +173,15 @@ function TablePicker({ venue, at: startAt, onLook }: { venue: VenuePage; at?: nu
     }) ?? null
     : null;
 
+  useEffect(() => {
+    if (before) sessionStorage.removeItem(CHOICE);
+  }, [before]);
+  const join = onJoin && (() => {
+    try {
+      if (table && chosen) sessionStorage.setItem(CHOICE, JSON.stringify({ venue: venue.id, date, party, at: chosen.at, table: table.id } satisfies Choice));
+    } catch { /* then they choose it again */ }
+    onJoin();
+  });
   const book = () => run(async () => {
     const r = await hold.mutateAsync({ venueId: venue.id, tableId: table!.id, startsAt: new Date(chosen!.at).toISOString(), party });
     plan.set({ party, date });
@@ -222,7 +244,7 @@ function TablePicker({ venue, at: startAt, onLook }: { venue: VenuePage; at?: nu
           )}
           {suggestion === null && service ? (
             <div className="notice-box"><p>{t('picker.full', { n: party })}</p>
-              <Button kind="soft" icon="bell" busy={wait.isPending} onClick={() => wait.mutate({ venueId: venue.id, date, service, party }, { onSuccess: () => say(t('picker.waiting', { n: BRAND.waitlistHoldMinutes }), 'good') })}>{t('picker.wait')}</Button>
+              <Button kind="soft" icon="bell" busy={wait.isPending} onClick={join ?? (() => wait.mutate({ venueId: venue.id, date, service, party }, { onSuccess: () => say(t('picker.waiting', { n: BRAND.waitlistHoldMinutes }), 'good') }))}>{t('picker.wait')}</Button>
             </div>
           ) : null}
           {suggestion === null && wait.isSuccess ? <NotifyOffer side="guest">{t('push.for_wait')}</NotifyOffer> : null}
@@ -238,7 +260,7 @@ function TablePicker({ venue, at: startAt, onLook }: { venue: VenuePage; at?: nu
                 : state === 'too_big' ? <p>{t('table.too_big', { n: table.minParty })}</p>
                   : <p>{t(state === 'held' ? 'table.held' : 'table.taken')} {nextFree ? t('table.free_at', { time: f.time(nextFree.at, market) }) : ''}</p>}
           </div>
-          {state === 'free' ? <Button busy={busy} onClick={book}>{deposit ? t('table.hold', { price: f.money(deposit, market.currency) }) : t('table.book')}</Button>
+          {state === 'free' ? <Button busy={busy} onClick={join ?? book}>{join ? t('table.join') : deposit ? t('table.hold', { price: f.money(deposit, market.currency) }) : t('table.book')}</Button>
             : nextFree ? <Button kind="soft" onClick={() => setWanted(nextFree.at)}>{t('table.go_to', { time: f.time(nextFree.at, market) })}</Button> : null}
         </div>
       ) : null}
@@ -249,7 +271,8 @@ function TablePicker({ venue, at: startAt, onLook }: { venue: VenuePage; at?: nu
   );
 }
 
-export function VenueScreen({ id, at, profile, onLook }: { id: string; at?: number; profile: GuestProfile; onLook?: (look: Viewing) => void }) {
+/** Without a profile it is for somebody who has a link and no account yet. They see all of it, and `onJoin` is for when they want a table. */
+export function VenueScreen({ id, at, profile, onLook, onJoin }: { id: string; at?: number; profile: GuestProfile | null; onLook?: (look: Viewing) => void; onJoin?: () => void }) {
   const t = useText();
   const f = useFormats();
   const nav = useNav();
@@ -277,16 +300,16 @@ export function VenueScreen({ id, at, profile, onLook }: { id: string; at?: numb
         <h1>{v.name}</h1>
         <p className="venue-line">{t('card.where', { what: kindLine(v, t, f), area: f.parts(v.area, v.town) })}</p>
         {v.sample ? <p className="sample-note"><Icon name="bell" size={17} />{t('venue.sample')}</p> : null}
-        <div className="card-facts"><Rating value={v.rating} count={v.ratingCount} /><Way metres={distanceMetres(profile.home, v.location)} /><span><Icon name="wallet" size={17} />{t('card.each', { price: f.money(v.averagePerGuest, v.market.currency) })}</span>
+        <div className="card-facts"><Rating value={v.rating} count={v.ratingCount} />{profile ? <Way metres={distanceMetres(profile.home, v.location)} /> : null}<span><Icon name="wallet" size={17} />{t('card.each', { price: f.money(v.averagePerGuest, v.market.currency) })}</span>
           {v.entryAge > 0 ? <span><Icon name="lock" size={16} />{t('card.from_age', { age: v.entryAge })}</span> : null}</div>
         {v.about ? <p className="about" dir="auto">{v.about}</p> : null}
       </div>
       {v.offers.map((o) => <div key={o.id} className="offer wide" data-kind={o.kind}><small><Icon name={o.kind === 'event' ? 'ticket' : 'gift'} size={15} />{f.parts(t(o.kind === 'event' ? 'offer.event' : 'offer.offer'), f.list(o.services.map((s) => t(`service.${s}`))))}</small>{o.photo ? <img src={api.photoUrl(o.photo)} width={o.photo.width} height={o.photo.height} alt="" /> : null}<b dir="auto">{o.title}</b><span dir="auto">{o.body}</span></div>)}</div>
       {v.photos.length ? <ul className="photos" aria-label={t('venue.photos')}>{v.photos.map((p, i) => <li key={p.id}><img src={api.photoUrl(p)} width={p.width} height={p.height} alt={t('photo.alt', { n: i + 1, name: v.name })} loading="lazy" /></li>)}</ul> : null}
-      <TablePicker venue={v} at={at} onLook={onLook} />
+      <TablePicker venue={v} at={at} onLook={onLook} onJoin={onJoin} />
       <div className="venue-rest"><section className="venue-block"><h2>{t('menu.title')}</h2>
         {v.access !== 'ok' && v.servesAlcohol && v.access !== 'not_sold' ? <p className="hint">{t('menu.no_alcohol_shown')}</p> : null}
-        <Menu menu={v.menu} diets={profile.diets} currency={v.market.currency} /></section>
+        <Menu menu={v.menu} diets={profile?.diets ?? []} currency={v.market.currency} /></section>
       <section className="venue-block"><h2>{t('venue.good')}</h2>
         <ul className="ticks">{v.features.map((x) => <li key={x}><Icon name="check" size={17} />{t(`feature.${x}`)}</li>)}{v.diets.map((x) => <li key={x}><Icon name="check" size={17} />{t(`diet.${x}`)}</li>)}</ul></section>
       <section className="venue-block"><h2>{t('venue.hours')}</h2>
