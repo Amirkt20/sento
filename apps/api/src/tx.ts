@@ -2,7 +2,7 @@ import type pg from 'pg';
 import type { LiveEvent, Minor, Notice } from '@sento/core';
 import { newId, regionOf, type Db } from './db.ts';
 
-export type JobKind = 'refund' | 'refund_failed' | 'transfer' | 'chase' | 'notify' | 'push' | 'news' | 'remind' | 'new_venue' | 'verdict' | 'report' | 'judged';
+export type JobKind = 'refund' | 'refund_failed' | 'transfer' | 'chase' | 'notify' | 'push' | 'news' | 'remind' | 'new_venue' | 'verdict' | 'report' | 'judged' | 'offer';
 export type Account = 'processor' | 'deposits' | 'fees' | `venue:${string}`;
 
 export const channelFor = {
@@ -48,11 +48,12 @@ export class Tx implements Db {
   }
 
   /** Tell a guest something: in the app at once, and through the job queue by email and on their phone. */
-  notify(userId: string, kind: Notice['kind'], about: { venueId: string; venueName: string; reservationId: string | null }, now: number): void {
-    const notice: Notice = { id: newId(`${regionOf(about.venueId)}_n`), kind, at: new Date(now).toISOString(), ...about };
-    this.notices.push({ id: notice.id, user_id: userId, kind, venue_id: about.venueId, venue_name: about.venueName, reservation_id: about.reservationId, created_at: notice.at });
+  notify(userId: string, kind: Notice['kind'], about: { venueId: string; venueName: string; reservationId: string | null; title?: string }, now: number): void {
+    const notice: Notice = { id: newId(`${regionOf(about.venueId)}_n`), kind, at: new Date(now).toISOString(), title: null, ...about };
+    this.notices.push({ id: notice.id, user_id: userId, kind, venue_id: about.venueId, venue_name: about.venueName, reservation_id: about.reservationId, created_at: notice.at, title: notice.title });
     this.emit(channelFor.user(userId), { type: 'notice', notice });
-    this.enqueue('notify', { userId, notice });
+    // Nobody asked for emails about offers.
+    if (kind !== 'offer') this.enqueue('notify', { userId, notice });
     // They are looking at the app when they book or change something, so their phone need not say it as well.
     if (kind !== 'confirmed' && kind !== 'changed') this.enqueue('push', { userId, notice });
   }
@@ -90,8 +91,8 @@ export class Tx implements Db {
        ), live AS (
          INSERT INTO outbox (channel, event) SELECT * FROM jsonb_to_recordset($2) AS x(channel text, event jsonb)
        ), told AS (
-         INSERT INTO notices (id, user_id, kind, venue_id, venue_name, reservation_id, created_at)
-         SELECT * FROM jsonb_to_recordset($3) AS x(id text, user_id text, kind text, venue_id text, venue_name text, reservation_id text, created_at timestamptz)
+         INSERT INTO notices (id, user_id, kind, venue_id, venue_name, reservation_id, created_at, title)
+         SELECT * FROM jsonb_to_recordset($3) AS x(id text, user_id text, kind text, venue_id text, venue_name text, reservation_id text, created_at timestamptz, title text)
        )
        INSERT INTO jobs (kind, payload, run_at) SELECT * FROM jsonb_to_recordset($4) AS x(kind text, payload jsonb, run_at timestamptz)`,
       lists.map((l) => JSON.stringify(l)));

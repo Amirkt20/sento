@@ -172,6 +172,7 @@ export function OffersTab({ venue, market }: TabProps) {
   const save = useAction((a, o: Offer) => a.saveOffer(venue.id, o), TOUCH);
   const remove = useAction((a, oid: string) => a.removeOffer(venue.id, oid), TOUCH);
   const live = venue.offers.filter((o) => o.to >= today);
+  const reach = useInsights(venue.id).data?.followers;
   return (
     <div className="edit-page">
       {draft ? (
@@ -195,7 +196,7 @@ export function OffersTab({ venue, market }: TabProps) {
             : <PickPicture venueId={venue.id} label={t('offer.photo_add')} onPhotos={([photo]) => setDraft((d) => d && { ...d, photo: photo ?? null })} />}</div>
           <div className="two-buttons"><Button kind="line" onClick={() => setDraft(null)}>{t('kit.cancel')}</Button><Button type="submit" busy={busy} disabled={!draft.title.trim() || !draft.body.trim() || !draft.services.length}>{t('offer.publish')}</Button></div>
         </form>
-      ) : <Button icon="plus" onClick={() => setDraft(empty())}>{t('offer.new')}</Button>}
+      ) : <div className="stack"><Button icon="plus" onClick={() => setDraft(empty())}>{t('offer.new')}</Button><p className="hint">{reach ? t('offer.reach', { n: reach }) : t('offer.reach_none')}</p></div>}
       {live.length === 0 && !draft ? <Empty title={t('offer.none')}>{t('offer.none_text')}</Empty> : null}
       <ul className="offer-list">{live.map((o) => (
         <li key={o.id} className="offer wide" data-kind={o.kind}>

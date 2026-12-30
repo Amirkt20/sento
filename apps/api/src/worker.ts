@@ -30,7 +30,7 @@ class Later extends Error {
 }
 
 /** After this many tries it is let go. For a mail that takes about a day, because the pauses grow to an hour. A notification is about now. Money is never let go. */
-const TRIES: Partial<Record<JobKind, number>> = { notify: 35, new_venue: 35, verdict: 35, report: 35, judged: 35, refund_failed: 35, push: 6, news: 6 };
+const TRIES: Partial<Record<JobKind, number>> = { notify: 35, new_venue: 35, verdict: 35, report: 35, judged: 35, refund_failed: 35, push: 6, news: 6, offer: 20 };
 
 interface Round {
   /** Do not wait any longer: there is something to do. */
@@ -179,6 +179,11 @@ export class Worker {
         await this.s.push.tell(staff, 'venue', newsFor(what, r, await this.s.market(r.venue.marketId)), { ttl: soon ? 1800 : 86_400, urgent: soon });
         return;
       }
+      case 'offer': {
+        const wait = await this.s.saved.tell(pool, job.id, job.payload.venueId as string);
+        if (wait !== null) throw new Later('They have heard from this place today', wait);
+        return;
+      }
       case 'new_venue': {
         const to = this.s.config.OPERATOR_EMAIL;
         const venue = (await this.s.partners.waiting()).find((v) => v.id === job.payload.venueId);
@@ -247,6 +252,9 @@ export class Worker {
   }
 
   private async push({ userId, notice }: { userId: string; notice: Notice }): Promise<void> {
+    if (notice.kind === 'offer') {
+      return void await this.s.push.tell([userId], 'guest', { title: `New at ${notice.venueName}`, body: notice.title!, path: `/venue/${notice.venueId}`, tag: `${notice.venueId}-offer` }, { ttl: 12 * 3600, urgent: false });
+    }
     if (!notice.reservationId) return;
     const [r, now] = [await this.s.bookings.byId(notice.reservationId), this.s.now()];
     const letter = letterFor(notice.kind, r, await this.s.market(r.venue.marketId), this.sender, now);

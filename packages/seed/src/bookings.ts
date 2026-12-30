@@ -83,5 +83,5 @@ export function sampleInsights(venue: Venue, market: Market, today: string): Ven
     }
     covers.push({ date, guests });
   }
-  return { byTable, covers, kept, missed, depositsCredited, depositsKept };
+  return { byTable, covers, kept, missed, depositsCredited, depositsKept, followers: 20 + Math.floor(venue.ratingCount * (0.1 + rnd() * 0.2)) };
 }

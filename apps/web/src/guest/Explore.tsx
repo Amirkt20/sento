@@ -17,6 +17,7 @@ import { useNav } from './nav.ts';
 import { toggled } from './Onboarding.tsx';
 import { Friends, nameSpot, SpotPicker, type Spot } from './Places.tsx';
 import { usePlan } from './plan.tsx';
+import { SaveButton, useSaved } from './Saved.tsx';
 
 interface Filters {
   tastes: Taste[];
@@ -28,11 +29,13 @@ interface Filters {
   offersOnly: boolean;
   openOnly: boolean;
   sunny: boolean;
+  /** Only what this guest has saved, wherever it is. */
+  saved: boolean;
   /** In kilometres. Undefined lets the app decide, null is the whole country. */
   within: number | null | undefined;
   name: string;
 }
-const NO_FILTERS: Filters = { tastes: [], drinks: [], moods: [], diets: [], features: [], maxPrice: null, offersOnly: false, openOnly: false, sunny: false, within: undefined, name: '' };
+const NO_FILTERS: Filters = { tastes: [], drinks: [], moods: [], diets: [], features: [], maxPrice: null, offersOnly: false, openOnly: false, sunny: false, saved: false, within: undefined, name: '' };
 const SORTS: SortKey[] = ['match', 'near', 'rating_desc', 'rating_asc', 'price_asc', 'price_desc'];
 
 /** The guest's favourite plates on a cloth. Switching to bars pulls the cloth away. */
@@ -179,6 +182,7 @@ function Card({ card, index, people }: { card: VenueCard; index: number; people:
           {why ? <span className="why"><Icon name="heart" size={16} />{why}</span> : null}
         </span>
       </button>
+      <SaveButton id={card.id} name={card.name} />
       {card.openings.length ? (
         <div className="card-times" role="group" aria-label={t('card.times', { name: card.name })}>
           {card.openings.map((o) => <button key={o.at} type="button" onClick={() => open(o.at)}><b>{f.time(o.at, market)}</b><small>{t('card.free', { n: o.free })}</small></button>)}
@@ -232,7 +236,7 @@ export function Explore({ profile }: { profile: GuestProfile }) {
     ...(within === undefined ? {} : { within }),
     tastes: filters.tastes, drinks: filters.drinks, moods: filters.moods, diets: filters.diets, features: filters.features,
     ...(filters.maxPrice === null ? {} : { maxPrice: filters.maxPrice * 10 ** currencyDigits(plan.market.currency) }),
-    offersOnly: filters.offersOnly, openOnly: filters.openOnly, sunny: filters.sunny, name: filters.name,
+    offersOnly: filters.offersOnly, openOnly: filters.openOnly, sunny: filters.sunny, saved: filters.saved, name: filters.name,
   };
   const result = useDiscover(query);
   const towns = useOverview(profile.marketId, plan.kind, view === 'map');
@@ -242,6 +246,8 @@ export function Explore({ profile }: { profile: GuestProfile }) {
   const onThen = plan.date === plan.today ? t('explore.on_today') : plan.date === addDays(plan.today, 1) ? t('explore.on_tomorrow') : t('explore.on_day', { day: f.day(plan.date, plan.today) });
   const activeFilters = filters.tastes.length + filters.drinks.length + filters.moods.length + filters.diets.length + filters.features.length
     + Number(filters.maxPrice !== null) + Number(filters.offersOnly) + Number(filters.openOnly) + Number(filters.sunny) + Number(filters.within !== undefined) + Number(filters.name !== '');
+  const narrowed = activeFilters > 0 || filters.saved;
+  const saved = useSaved();
   const access = result.data?.access;
   const names = elsewhere ? [] : friends.map((x) => x.label);
   const here = elsewhere ? t('explore.around', { place: elsewhere.label }) : names.length ? t('place.middle', { names: f.list(names) }) : profile.homeLabel;
@@ -319,7 +325,7 @@ export function Explore({ profile }: { profile: GuestProfile }) {
         </button>
         <Segmented label={t('explore.kind')} value={plan.kind} onChange={(kind) => {
           plan.set({ kind, time: kind === 'bar' && minutesOf(plan.time) < 17 * 60 ? '21:00' : plan.time });
-          setFilters((v) => ({ ...NO_FILTERS, diets: v.diets }));
+          setFilters((v) => ({ ...NO_FILTERS, diets: v.diets, saved: v.saved }));
         }} options={[{ value: 'restaurant', label: t('explore.restaurants'), icon: 'plate' }, { value: 'bar', label: t('explore.bars'), icon: 'glass' }]} />
       </header>
 
@@ -335,6 +341,7 @@ export function Explore({ profile }: { profile: GuestProfile }) {
           <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>{SORTS.map((s) => <option key={s} value={s}>{t(`sort.${s}`)}</option>)}</select><Icon name="down" size={15} />
         </label>
         <Button kind="line" icon="sliders" onClick={() => setSheet('filter')}>{activeFilters ? t('explore.filters_on', { n: activeFilters }) : t('explore.filters')}</Button>
+        {saved?.length || filters.saved ? <IconButton icon="bookmark" label={t('explore.saved_only')} fill={filters.saved} aria-pressed={filters.saved} onClick={() => setFilters((v) => ({ ...v, saved: !v.saved }))} /> : null}
         <IconButton icon={view === 'list' ? 'map' : 'list'} label={view === 'list' ? t('explore.map') : t('explore.list')} onClick={() => (setView(view === 'list' ? 'map' : 'list'), setLook(null))} />
       </div>
 
@@ -344,7 +351,7 @@ export function Explore({ profile }: { profile: GuestProfile }) {
         <div className="map-box tall">
           <CountryMap home={profile.home} people={friends.map((x) => ({ at: x.at, name: x.label }))} selected={picked} onPick={setPicked} onLook={setLook}
             onTown={(town) => setElsewhere({ at: town.at, label: town.town, within: Math.round(alongRoads(9000)) })}
-            towns={activeFilters ? townCounts(cards.map(({ town, location }) => ({ town, location }))) : towns.data ?? []} focus={elsewhere?.within ? undefined : { points: closest }}
+            towns={narrowed ? townCounts(cards.map(({ town, location }) => ({ town, location }))) : towns.data ?? []} focus={elsewhere?.within ? undefined : { points: closest }}
             pins={cards.map((c) => ({ id: c.id, at: c.location, label: f.money(c.averagePerGuest, c.currency), title: c.name, dim: c.openings.length === 0 }))}>
             {strayed && look.metres < 40_000 ? <Button className="map-here" onClick={searchHere}>{t('map.here')}</Button> : null}
             {chosen ? (
@@ -357,11 +364,11 @@ export function Explore({ profile }: { profile: GuestProfile }) {
       ) : result.isPending ? <Loading /> : result.isError ? (
         <Empty title={t('error.load')} action={<Button onClick={() => result.refetch()}>{t('kit.again')}</Button>} />
       ) : cards.length === 0 ? (
-        <Empty title={t('explore.none')} action={activeFilters ? <Button kind="soft" onClick={clear}>{t('filter.clear')}</Button> : undefined}>{activeFilters ? t('explore.none_filters') : t('explore.none_text')}</Empty>
+        <Empty title={t(filters.saved ? 'explore.none_saved' : 'explore.none')} action={narrowed ? <Button kind="soft" onClick={clear}>{t(activeFilters ? 'filter.clear' : 'explore.all')}</Button> : undefined}>{t(filters.saved && !activeFilters ? 'explore.none_saved_text' : activeFilters ? 'explore.none_filters' : 'explore.none_text')}</Empty>
       ) : (
         <>
           {elsewhere && !elsewhere.within && cards.every((c) => c.ways[0]! > 6000) ? <p className="hint nearest">{t('explore.nearest', { place: elsewhere.label })}</p> : null}
-          {offers.length > 1 && !activeFilters ? (
+          {offers.length > 1 && !narrowed ? (
             <section className="offers" aria-label={onThen}>
               <h2>{onThen}</h2>
               <div className="rail">
@@ -373,7 +380,7 @@ export function Explore({ profile }: { profile: GuestProfile }) {
               </div>
             </section>
           ) : null}
-          <div className="list-title"><h2>{t(sort === 'match' ? 'explore.for_you' : `sort.${sort}`)}<small>{result.data?.within === null ? t('explore.country') : t('explore.within', { n: result.data!.within! / 1000 })}</small></h2>
+          <div className="list-title"><h2>{t(filters.saved ? 'explore.saved' : sort === 'match' ? 'explore.for_you' : `sort.${sort}`)}<small>{result.data?.within === null ? t('explore.country') : t('explore.within', { n: result.data!.within! / 1000 })}</small></h2>
             <Button kind="soft" icon="dice" onClick={lucky}>{t('explore.surprise')}</Button></div>
           <div className="cards" data-stale={result.isPlaceholderData || undefined}>{cards.map((c, i) => <Card key={c.id} card={c} index={i} people={c.ways.length > 1 ? names : []} />)}</div>
           {cards.some((c) => c.sample) ? <p className="fine sample">{t('demo.sample')}</p> : null}

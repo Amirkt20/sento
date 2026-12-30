@@ -117,6 +117,30 @@ test.describe('a guest', () => {
     expect(await towns(guest)).toContain('Groningen');
   });
 
+  test('saves a place, finds it from the other end of the country, and lets it go again', async ({ page }) => {
+    const { guest, problems } = await open(page);
+    await expect(guest.getByRole('button', { name: 'Only places I saved' })).toHaveCount(0);
+    await guest.getByRole('button', { name: 'Save Rook & Rund' }).click();
+    await expect(guest.getByRole('button', { name: 'Save Rook & Rund' })).toHaveAttribute('aria-pressed', 'true');
+    await ask(guest, 'Groningen');
+    await expect(guest.locator('.card', { hasText: 'Rook & Rund' })).toHaveCount(0);
+    await guest.getByRole('button', { name: 'Only places I saved' }).click();
+    await expect(guest.getByRole('heading', { name: 'Saved by you' })).toBeVisible();
+    await expect(guest.locator('.card')).toHaveCount(1);
+    await guest.locator('.card-main').click();
+    await expect(guest.getByRole('switch', { name: /^Tell me what is new here/ })).toBeChecked();
+    // It is kept, also when the page closes.
+    await page.reload();
+    await guest.getByRole('button', { name: 'Only places I saved' }).click();
+    await expect(guest.locator('.card')).toHaveCount(1);
+    await guest.getByRole('button', { name: 'Save Rook & Rund' }).click();
+    await expect(guest.getByText('Nothing saved here')).toBeVisible();
+    await guest.getByRole('button', { name: 'Show all places' }).click();
+    await expect(guest.locator('.card').nth(3)).toBeVisible();
+    await expect(guest.getByRole('button', { name: 'Only places I saved' })).toHaveCount(0);
+    expect(problems).toEqual([]);
+  });
+
   test('sees bars only when old enough, and always the ones without alcohol', async ({ page }) => {
     const { guest } = await open(page, { birthDate: '2010-06-01' }); // sixteen
     await guest.getByRole('button', { name: 'Bars' }).click();
@@ -176,6 +200,8 @@ test.describe('both sides', () => {
     await page.getByRole('button', { name: /^Skip to arrival/ }).click();
     await guest.getByRole('button', { name: 'I am here' }).click();
     await expect(table(venue, label)).toHaveAttribute('data-look', 'due');
+    await table(venue, label).click();
+    await expect(venue.locator('.host-booking', { hasText: 'Sam Rivers' })).toContainText('First time here');
     const code = (await guest.locator('.ticket-code b').textContent())!;
     await venue.getByLabel('Guest’s code').fill(code.toLowerCase());
     await venue.getByRole('button', { name: 'Check in' }).click();
@@ -406,6 +432,29 @@ test.describe('both sides', () => {
     await venue.getByRole('button', { name: 'Save changes' }).click();
     await guest.locator('.table[data-look="free"]').first().click();
     await expect(guest.getByRole('button', { name: 'Hold it for €50' })).toBeVisible();
+  });
+
+  test('whoever saved a place hears about a new offer there, and can say that this is enough', async ({ page }) => {
+    const { guest, venue, problems } = await tour(page);
+    await visit(guest, 'Rook & Rund');
+    await guest.getByRole('button', { name: 'Save Rook & Rund' }).click();
+    const publish = async (title: string) => {
+      await venue.getByRole('button', { name: 'New offer or event' }).click();
+      await venue.getByLabel('Title').fill(title);
+      await venue.getByLabel('What guests should know').fill('Sit down after nine and dessert is on us.');
+      await venue.getByRole('button', { name: 'Publish' }).click();
+    };
+    await venue.getByRole('button', { name: 'Offers' }).click();
+    await publish('Late table, free dessert');
+    await expect(guest.locator('.messages')).toContainText('New at Rook & Rund: Late table, free dessert');
+    await guest.getByRole('button', { name: 'Bookings' }).click();
+    await guest.getByRole('button', { name: 'New at Rook & Rund: Late table, free dessert' }).click();
+    await expect(guest.getByRole('heading', { level: 1, name: 'Rook & Rund' })).toBeVisible();
+    await guest.getByRole('switch', { name: /^Tell me what is new here/ }).click();
+    await publish('Oysters by the dozen');
+    await expect(guest.locator('.venue-screen').getByText('Oysters by the dozen')).toBeVisible();
+    await expect(guest.locator('.messages')).not.toContainText('Oysters');
+    expect(problems).toEqual([]);
   });
 
   test('the venue closes for two days: guests see why, and it decides about those who had booked', async ({ page }) => {

@@ -520,6 +520,7 @@ export class Bookings {
       await transaction(pool, async (tx) => {
         await tx.query(`UPDATE reservations SET guest_id = NULL, guest_name = '', note = '', diets = '{}', occasion = NULL, guests = '[]', invite = NULL WHERE guest_id = $1`, [user.id]);
         await tx.query('DELETE FROM notices WHERE user_id = $1', [user.id]);
+        await tx.query('DELETE FROM saved WHERE user_id = $1', [user.id]);
         await tx.query('DELETE FROM waitlist WHERE guest_id = $1', [user.id]);
         await tx.query('UPDATE reports SET user_id = NULL, email = NULL WHERE user_id = $1 OR email = $2', [user.id, user.email]);
         await tx.query('DELETE FROM venue_members WHERE user_id = $1', [user.id]);
@@ -563,13 +564,18 @@ export class Bookings {
     const pool = this.d.dbs.forId(venueId);
     const venue = await this.d.venues.get(venueId);
     const [{ rows }, waiting] = await Promise.all([
-      pool.query<Row>(
-        `SELECT ${COLUMNS} FROM reservations WHERE venue_id = $1 AND business_date = $2 AND status <> 'expired'
+      pool.query<Row & { visits: number | null }>(
+        `SELECT ${COLUMNS}, CASE WHEN guest_id IS NOT NULL AND status IN ('confirmed', 'seated')
+                THEN (SELECT count(*) FROM reservations b WHERE b.guest_id = r.guest_id AND b.venue_id = $1 AND b.status = 'completed' AND b.starts_at < r.starts_at) END AS visits
+           FROM reservations r WHERE venue_id = $1 AND business_date = $2 AND status <> 'expired'
             AND NOT (status = 'cancelled' AND source = 'app' AND deposit_status = 'none') ORDER BY starts_at, table_label`, [venueId, date]),
       pool.query<{ id: string; guestName: string; party: number; service: ServiceKey }>(
         'SELECT id, guest_name AS "guestName", party, service FROM waitlist WHERE venue_id = $1 AND business_date = $2 ORDER BY created_at', [venueId, date]),
     ]);
-    return { date, floors: venue.floors, reservations: rows.map((r) => forStaff(toReservation(r))), waiting: waiting.rows };
+    return {
+      date, floors: venue.floors, reservations: rows.map((r) => forStaff(toReservation(r))), waiting: waiting.rows,
+      visits: Object.fromEntries(rows.flatMap((r) => (r.visits === null ? [] : [[r.id, r.visits]]))),
+    };
   }
 
   async checkIn(venueId: string, codeOrId: string): Promise<Reservation> {
@@ -773,7 +779,7 @@ export class Bookings {
     const today = toLocal(this.d.now(), market.timeZone).date;
     const span = [venueId, addDays(today, -28), addDays(today, -1)];
     const pool = this.d.dbs.forId(venueId);
-    const [tables, days, totals] = await Promise.all([
+    const [tables, days, totals, followers] = await Promise.all([
       pool.query<{ table_id: string; n: number }>(
         `SELECT table_id, count(*) AS n FROM reservations WHERE venue_id = $1 AND business_date BETWEEN $2 AND $3 AND source = 'app' AND status = 'completed' GROUP BY table_id`, span),
       pool.query<{ date: string; guests: number }>(
@@ -783,13 +789,14 @@ export class Bookings {
                 COALESCE(sum(deposit_amount) FILTER (WHERE deposit_status = 'credited'), 0)::bigint AS credited,
                 COALESCE(sum(deposit_amount) FILTER (WHERE deposit_status = 'kept'), 0)::bigint AS lost
            FROM reservations WHERE venue_id = $1 AND business_date BETWEEN $2 AND $3 AND source = 'app'`, span),
+      pool.query<{ n: number }>('SELECT count(*) AS n FROM saved WHERE venue_id = $1 AND news', [venueId]),
     ]);
     const guests = new Map(days.rows.map((d) => [d.date, Number(d.guests)]));
     const t = totals.rows[0]!;
     return {
       byTable: Object.fromEntries(tables.rows.map((r) => [r.table_id, r.n])),
       covers: Array.from({ length: 28 }, (_, i) => addDays(today, i - 28)).map((date) => ({ date, guests: guests.get(date) ?? 0 })),
-      kept: t.kept, missed: t.missed, depositsCredited: t.credited, depositsKept: t.lost,
+      kept: t.kept, missed: t.missed, depositsCredited: t.credited, depositsKept: t.lost, followers: followers.rows[0]!.n,
     };
   }
 

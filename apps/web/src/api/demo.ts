@@ -3,7 +3,7 @@ import {
   entryAge, fits, hearsOfMove, HOST, isActive, LATE_STEP_MINUTES, mayList, MINUTE, openings, openVenue, overlaps, owedAfterRebooking, planByHand, planCancel, planChange, planHold,
   seatingFor, SentoError, settleBill, stay, tableOf, tablesOf, termsAfterMove, termsOf, toListed, toLocal, townCounts, venuePage, viewerOf, windowAt, windowsOn, withoutDiets,
   type Answer, type ChangeInput, type Claim, type Closure, type DiscoverQuery, type Floor, type FloorDay, type GuestProfile, type GuestReservation, type HandBooking, type HoldInput, type Invitation, type LiveEvent,
-  type Market, type MenuSection, type Minor, type NewVenue, type Notice, type Offer, type Opening, type PayInput, type Photo, type Reservation, type SentoApi, type ServiceKey, type Session, type SpecialDay,
+  type Market, type MenuSection, type Minor, type NewVenue, type Notice, type Offer, type Opening, type PayInput, type Photo, type Reservation, type SavedPlace, type SentoApi, type ServiceKey, type Session, type SpecialDay,
   type Venue, type VenueDay, type VenueInsights, type VenueKind, type VenueSettings, type WaitInput,
 } from '@sento/core';
 import { MARKETS, marketById, sampleInsights, sampleReservations, sampleVenues, seeded } from '@sento/seed';
@@ -33,6 +33,8 @@ interface Saved {
   waiting: Waiting[];
   /** Which booking each link for friends belongs to. */
   invites: Record<string, string>;
+  /** The latest first. */
+  places: SavedPlace[];
 }
 
 const newProfile = (name: string, email: string): GuestProfile => ({
@@ -53,6 +55,7 @@ export class DemoWorld {
   private notices: Notice[] = [];
   private waiting: Waiting[] = [];
   private invites: Record<string, string> = {};
+  private places: SavedPlace[] = [];
   private pictures = new Map<string, string>();
   private samples = new Map<string, Reservation[]>();
   private listeners = new Set<(e: LiveEvent) => void>();
@@ -112,6 +115,7 @@ export class DemoWorld {
     this.notices = saved.notices ?? [];
     this.waiting = saved.waiting ?? [];
     this.invites = saved.invites ?? {};
+    this.places = saved.places ?? [];
     try {
       this.pictures = new Map(JSON.parse(this.storage?.getItem(PICTURES) ?? '[]') as [string, string][]);
     } catch { /* no pictures then */ }
@@ -122,7 +126,7 @@ export class DemoWorld {
     const data: Saved = {
       offset: this.offset, signedIn: this.signedIn, profile: this.profile, bookings: [...this.bookings.values()],
       venues: [...this.edited].map((id) => this.venues.get(id)!), notices: this.notices.slice(0, 30), waiting: this.waiting,
-      invites: this.invites,
+      invites: this.invites, places: this.places,
     };
     try {
       this.storage?.setItem(STORE, JSON.stringify(data));
@@ -217,10 +221,11 @@ export class DemoWorld {
   }
 
   private tell(kind: Notice['kind'], r: Reservation): void {
-    if (r.guestId !== GUEST) return;
-    const notice: Notice = {
-      id: newId('n'), kind, at: new Date(this.now()).toISOString(), venueId: r.venueId, venueName: this.venue(r.venueId).name, reservationId: r.id,
-    };
+    if (r.guestId === GUEST) this.notify(kind, r.venueId, r.id, null);
+  }
+
+  private notify(kind: Notice['kind'], venueId: string, reservationId: string | null, title: string | null): void {
+    const notice: Notice = { id: newId('n'), kind, at: new Date(this.now()).toISOString(), venueId, venueName: this.venue(venueId).name, reservationId, title };
     // A new array each time: the screens compare by reference to know something changed.
     this.notices = [notice, ...this.notices];
     this.save();
@@ -311,8 +316,18 @@ export class DemoWorld {
       this.profile = null;
       for (const r of [...this.bookings.values()]) if (r.guestId === GUEST) this.bookings.delete(r.id);
       this.notices = [];
+      this.places = [];
       this.save();
       this.emit({ type: 'session' });
+    },
+    savePlace: (venueId: string, news: boolean): void => {
+      const known = this.places.some((p) => p.venueId === venueId);
+      this.places = known ? this.places.map((p) => (p.venueId === venueId ? { venueId, news } : p)) : [{ venueId, news }, ...this.places];
+      this.save();
+    },
+    dropPlace: (venueId: string): void => {
+      this.places = this.places.filter((p) => p.venueId !== venueId);
+      this.save();
     },
     saveProfile: (patch: Partial<GuestProfile>): Session => {
       this.profile = { ...(this.profile ?? newProfile('Guest', '')), ...patch };
@@ -326,7 +341,8 @@ export class DemoWorld {
         const { services, special, closed, floors } = this.venue(id);
         return openings({ services, special, closed, tables: tablesOf(floors), claims: this.claims(id, query.date), timeZone: market.timeZone, date: query.date, party: query.party, now });
       };
-      const nearby = { venues: [...this.venues.values()].map(toListed), openings: (id: string) => known.get(id) ?? known.set(id, day(id)).get(id)! };
+      const mine = query.saved ? new Set(this.places.map((p) => p.venueId)) : null;
+      const nearby = { venues: [...this.venues.values()].filter((v) => !mine || mine.has(v.id)).map(toListed), openings: (id: string) => known.get(id) ?? known.set(id, day(id)).get(id)! };
       return discoverAround({ market, viewer: viewerOf(this.profile), query, now }, () => nearby);
     },
     overview: (marketId: string, kind: VenueKind) => {
@@ -411,6 +427,7 @@ export class DemoWorld {
       this.emit({ type: 'floor', venueId: input.venueId });
     },
     notices: (): Notice[] => this.notices,
+    saved: (): SavedPlace[] => this.places,
     invite: (id: string): GuestReservation => {
       const r = this.mine(id);
       if (!canAnswer(r, this.now())) throw new SentoError('not_allowed_now');
@@ -460,14 +477,19 @@ export class DemoWorld {
       venues: [...this.venues.values()].map((v) => ({ id: v.id, name: v.name, role: 'owner' as const, state: 'open' as const })), operator: false,
     }),
     admin: (id: string): Venue => this.venue(id),
-    day: (venueId: string, date: string): VenueDay => ({
-      date, floors: this.venue(venueId).floors,
-      reservations: this.onDay(venueId, date).filter((r) => r.status !== 'expired' && !(r.status === 'cancelled' && r.guestId === GUEST && r.depositStatus === 'none')),
-      waiting: this.waiting.filter((w) => w.venueId === venueId && w.date === date),
-    }),
+    day: (venueId: string, date: string): VenueDay => {
+      const reservations = this.onDay(venueId, date).filter((r) => r.status !== 'expired' && !(r.status === 'cancelled' && r.guestId === GUEST && r.depositStatus === 'none'));
+      const before = [...this.bookings.values()].filter((r) => r.venueId === venueId && r.guestId === GUEST && r.status === 'completed');
+      return {
+        date, floors: this.venue(venueId).floors, reservations, waiting: this.waiting.filter((w) => w.venueId === venueId && w.date === date),
+        // The invented guests have been here as often as their name says.
+        visits: Object.fromEntries(reservations.filter((r) => r.source === 'app' && isActive(r.status) && r.status !== 'held').map((r) => [r.id, r.guestId === GUEST
+          ? before.filter((b) => b.startsAt < r.startsAt).length : Math.max(0, Math.floor(seeded(`${venueId}|${r.guestName}`)() * 8) - 3)])),
+      };
+    },
     checkIn: (venueId: string, codeOrId: string): Reservation => {
       const wanted = codeOrId.trim().toUpperCase();
-      const today = toLocal(this.now(), marketById(this.venue(venueId).marketId).timeZone).date;
+      const today = businessDate(this.now(), marketById(this.venue(venueId).marketId).timeZone);
       const r = [today, addDays(today, 1)].flatMap((d) => this.onDay(venueId, d)).find((x) => x.id === codeOrId || x.code === wanted);
       if (!r) throw new SentoError('wrong_code', 'No booking with that code tonight');
       if (!canMove(r.status, 'seated')) throw new SentoError('not_allowed_now');
@@ -576,7 +598,11 @@ export class DemoWorld {
     saveMenu: (id: string, menu: MenuSection[]): Venue => this.change(id, { menu }),
     saveOffer: (id: string, offer: Offer): Venue => {
       const { offers } = this.venue(id);
-      return this.change(id, { offers: offers.some((o) => o.id === offer.id) ? offers.map((o) => (o.id === offer.id ? offer : o)) : [offer, ...offers] });
+      const known = offers.some((o) => o.id === offer.id);
+      const venue = this.change(id, { offers: known ? offers.map((o) => (o.id === offer.id ? offer : o)) : [offer, ...offers] });
+      // The real server waits a few minutes, and never tells more than once a day.
+      if (!known && this.places.some((p) => p.venueId === id && p.news)) this.notify('offer', id, null, offer.title);
+      return venue;
     },
     removeOffer: (id: string, offerId: string): Venue => this.change(id, { offers: this.venue(id).offers.filter((o) => o.id !== offerId) }),
     saveSettings: (id: string, settings: VenueSettings): Venue => this.change(id, settings),
@@ -625,8 +651,10 @@ export class DemoWorld {
     insights: (id: string): VenueInsights => {
       const venue = this.venue(id);
       const market = marketById(venue.marketId);
-      if (venue.id.includes('_new')) return { byTable: {}, covers: [], kept: 0, missed: 0, depositsCredited: 0, depositsKept: 0 };
-      return sampleInsights(venue, market, toLocal(this.now(), market.timeZone).date);
+      const own = this.places.filter((p) => p.venueId === id && p.news).length;
+      if (venue.id.includes('_new')) return { byTable: {}, covers: [], kept: 0, missed: 0, depositsCredited: 0, depositsKept: 0, followers: own };
+      const sample = sampleInsights(venue, market, toLocal(this.now(), market.timeZone).date);
+      return { ...sample, followers: sample.followers + own };
     },
   };
 }
@@ -675,6 +703,9 @@ export function demoApi(world: DemoWorld, side: 'guest' | 'venue'): SentoApi {
     reservations: async () => guest.reservations(),
     joinWaitlist: async (input) => guest.wait(input),
     notices: async () => guest.notices(),
+    saved: async () => guest.saved(),
+    savePlace: async (id, news) => guest.savePlace(id, news),
+    dropPlace: async (id) => guest.dropPlace(id),
     invite: async (id) => guest.invite(id),
     invitation: async (token) => guest.invitation(token, friend),
     answer: async (token, a) => guest.answer(token, friend, a),

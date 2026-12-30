@@ -123,6 +123,16 @@ server only writes to the addresses of the browsers' own services: an address co
 outside, and must not become a way to knock on doors inside. A notification knows when it
 stops mattering. A table that is held for ten minutes is no news after eleven.
 
+## What is new at a place
+
+Whoever saves a place hears about its new offers and events, unless they switch that off. A popular bar can have a
+hundred thousand of them, so this is a chain of small jobs, five hundred guests at a time. Each one marks itself as done in the
+same transaction that writes its messages, so a server that stops halfway leaves nobody out and tells nobody twice.
+
+A few rules keep it welcome: it waits five minutes, for second thoughts and spelling. A place speaks once a day at most,
+and whatever else it publishes until then goes into the same message. Nothing goes out between nine at night and ten in the
+morning, and never by email, because nobody asked for that.
+
 ## Finding a table quickly
 
 The list of places depends on who asks, but most of the work behind it does not.

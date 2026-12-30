@@ -36,7 +36,16 @@ export interface DiscoverQuery {
   sunny?: boolean;
   /** Only places with a table at the chosen time. */
   openOnly?: boolean;
+  /** Only places that this guest has saved, wherever they are. */
+  saved?: boolean;
   name?: string;
+}
+
+/** A place that a guest wants to find again. */
+export interface SavedPlace {
+  venueId: string;
+  /** Whether they hear about new offers and events there. */
+  news: boolean;
 }
 
 export interface VenueCard {
@@ -165,6 +174,8 @@ export interface Notice {
   venueId: string;
   venueName: string;
   reservationId: string | null;
+  /** What is new at a place that they saved: an offer, an event, or a few of them. */
+  title: string | null;
 }
 
 export interface Session {
@@ -182,12 +193,16 @@ export interface VenueDay {
   floors: Floor[];
   reservations: Reservation[];
   waiting: { id: string; guestName: string; party: number; service: ServiceKey }[];
+  /** For guests with an account who are coming or there, by booking: how often they have eaten here before. */
+  visits: Record<string, number>;
 }
 
 export interface VenueInsights {
   /** Seated parties per table over the last four weeks. */
   byTable: Record<string, number>;
   covers: { date: string; guests: number }[];
+  /** Guests who saved this place and want to hear what is new there. */
+  followers: number;
   kept: number;
   missed: number;
   depositsCredited: Minor;
@@ -401,6 +416,11 @@ export interface SentoApi {
   reservations(): Promise<GuestReservation[]>;
   joinWaitlist(input: WaitInput): Promise<void>;
   notices(): Promise<Notice[]>;
+  /** The places that this guest wants to find again, the latest first. */
+  saved(): Promise<SavedPlace[]>;
+  /** With `news` they hear about new offers and events there. */
+  savePlace(venueId: string, news: boolean): Promise<void>;
+  dropPlace(venueId: string): Promise<void>;
 
   /** Makes the link for friends, or gives the one there is. */
   invite(reservationId: string): Promise<GuestReservation>;

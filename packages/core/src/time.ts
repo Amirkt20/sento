@@ -147,6 +147,12 @@ export function windowAt(hours: Hours, instant: number, timeZone: string): Servi
   return null;
 }
 
+/** When a phone may buzz for something that can wait: by day at once, and otherwise at ten the next morning. */
+export function politeTime(instant: number, timeZone: string): number {
+  const { date, time } = toLocal(instant, timeZone);
+  return time >= '09:00' && time < '21:00' ? instant : toInstant(time < '09:00' ? date : addDays(date, 1), '10:00', timeZone);
+}
+
 /** The evening a booking belongs to. A table taken at 00:30 is part of the night before. */
 export function businessDate(instant: number | string, timeZone: string): string {
   const ms = typeof instant === 'number' ? instant : Date.parse(instant);

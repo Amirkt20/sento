@@ -235,6 +235,7 @@ export function BookingScreen({ id, profile }: { id: string; profile: GuestProfi
 
 /** They have just done this themselves, so there is nothing to tell. */
 const OWN_DOING: Notice['kind'][] = ['confirmed', 'changed'];
+const noticeText = (t: ReturnType<typeof useText>, n: Notice) => t(`notice.${n.kind as 'offer'}`, { venue: n.venueName, what: n.title ?? '' });
 
 export function Bookings() {
   const t = useText();
@@ -266,7 +267,8 @@ export function Bookings() {
   return (
     <div className="screen">
       <h1>{t('tabs.bookings')}</h1>
-      {news.length ? <ul className="news">{news.map((n) => <li key={n.id}><Icon name="bell" size={18} /><span>{t(`notice.${n.kind as 'table_opened'}`, { venue: n.venueName })}</span></li>)}</ul> : null}
+      {news.length ? <ul className="news">{news.map((n) => <li key={n.id}><Icon name={n.kind === 'offer' ? 'gift' : 'bell'} size={18} />{n.kind === 'offer'
+        ? <button type="button" onClick={() => nav.go({ name: 'venue', id: n.venueId })}>{noticeText(t, n)}</button> : <span>{noticeText(t, n)}</span>}</li>)}</ul> : null}
       {coming.length === 0 ? <Empty title={t('bookings.none')} action={<Button onClick={() => nav.go({ name: 'explore' })}>{t('bookings.find')}</Button>}>{t('bookings.none_text')}</Empty> : <ul className="rows">{coming.map(row)}</ul>}
       {past.length ? <><h2>{t('bookings.past')}</h2><ul className="rows past">{past.map(row)}</ul></> : null}
       {past.length ? <p className="hint">{f.number(past.filter((r) => r.status === 'completed').length)} {t('bookings.kept')}</p> : null}
@@ -289,7 +291,7 @@ export function NoticeToasts() {
     for (const n of notices.data) {
       if (seen.current.has(n.id)) continue;
       seen.current.add(n.id);
-      if (!OWN_DOING.includes(n.kind)) say(t(`notice.${n.kind as 'table_opened'}`, { venue: n.venueName }), n.kind === 'deposit_kept' ? 'plain' : 'good');
+      if (!OWN_DOING.includes(n.kind)) say(noticeText(t, n), n.kind === 'deposit_kept' ? 'plain' : 'good');
     }
   }, [notices.data, say, t]);
   return null;

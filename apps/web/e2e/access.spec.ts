@@ -53,7 +53,12 @@ test('every screen of a guest has names, headings and enough contrast', async ({
   await guest.getByRole('button', { name: 'Bars' }).click();
   await guest.locator('.card', { hasText: 'Avondrood' }).locator('.card-main').click();
   await expect(guest.locator('.floor-plan')).toBeVisible();
+  await guest.getByRole('button', { name: 'Save Avondrood' }).click();
   await fine(page, 'A bar, in the dark');
+  await guest.getByRole('button', { name: 'Back' }).click();
+  await guest.getByRole('button', { name: 'Only places I saved' }).click();
+  await expect(guest.locator('.card')).toHaveCount(1);
+  await fine(page, 'Saved places');
 });
 
 test('every step of a booking has names, headings and enough contrast', async ({ page }) => {

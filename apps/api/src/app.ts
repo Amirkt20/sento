@@ -249,7 +249,7 @@ export async function makeApp(s: Services, mailer: Mailer): Promise<FastifyInsta
       const regions = await users.regionsOf(user.id);
       const notices = await Promise.all(regions.map((r) => s.dbs.region(r).query('SELECT kind, venue_name, created_at FROM notices WHERE user_id = $1 ORDER BY created_at', [user.id])));
       return reply.header('content-disposition', `attachment; filename="${BRAND.slug}-my-data.json"`)
-        .send({ account: user, reservations: await bookings.list(user), notices: notices.flatMap((n) => n.rows), devices: await s.push.of(user.id), reports: await s.reports.of(user) });
+        .send({ account: user, reservations: await bookings.list(user), notices: notices.flatMap((n) => n.rows), devices: await s.push.of(user.id), reports: await s.reports.of(user), saved: await s.saved.list(user.id) });
     });
     v1.put('/me/device', { schema: { tags: ['guest'], body: S.device, description: 'Where to reach this browser while the app is closed, and about what. With neither of the two it is forgotten.' } }, async (request, reply) => {
       if (await s.push.save((await me(request)).id, request.body)) void s.push.greet(request.body).catch((error: unknown) => request.log.warn(error));
@@ -275,7 +275,8 @@ export async function makeApp(s: Services, mailer: Mailer): Promise<FastifyInsta
       const [market, user] = await Promise.all([s.market(query.marketId), request.userId ? loadUser(request.userId) : null]);
       const [viewer, now] = [viewerOf(user?.profile ?? null), s.now()];
       const access = alcoholAccess(viewer.birthDate, market, toLocal(now, market.timeZone).date);
-      return discoverAround({ market, viewer, query, now }, venues.around(market, query, access, now));
+      const mine = query.saved ? (user ? await s.saved.list(user.id) : []).map((x) => x.venueId) : null;
+      return discoverAround({ market, viewer, query, now }, mine ? () => venues.these(mine, market, query, now) : venues.around(market, query, access, now));
     });
     v1.get('/markets/:id/overview', { schema: { tags: ['guest'], params: z.object({ id: S.id }), querystring: S.overview, description: 'How many places each town has.' } }, async (request) => {
       const [market, user] = await Promise.all([s.market(request.params.id), request.userId ? loadUser(request.userId) : null]);
@@ -321,6 +322,15 @@ export async function makeApp(s: Services, mailer: Mailer): Promise<FastifyInsta
         await s.reports.add(request.params.id, request.userId ? await me(request) : null, request.body);
         return reply.code(204).send();
       });
+    v1.get('/saved', { schema: { tags: ['guest'], description: 'The places that this guest wants to find again.' } }, async (request) => s.saved.list((await me(request)).id));
+    v1.put('/saved/:id', { schema: { tags: ['guest'], ...one, body: S.save, description: 'Keeps a place. With `news` the guest hears about new offers and events there.' } }, async (request, reply) => {
+      await s.saved.save(await me(request), request.params.id, request.body.news);
+      return reply.code(204).send();
+    });
+    v1.delete('/saved/:id', { schema: { tags: ['guest'], ...one } }, async (request, reply) => {
+      await s.saved.drop(await me(request), request.params.id);
+      return reply.code(204).send();
+    });
     v1.post('/waitlist', { schema: { tags: ['guest'], body: S.wait } }, async (request, reply) => {
       await bookings.wait(await me(request), request.body);
       return reply.code(204).send();
@@ -328,7 +338,7 @@ export async function makeApp(s: Services, mailer: Mailer): Promise<FastifyInsta
     v1.get('/notices', { schema: { tags: ['guest'] } }, async (request): Promise<Notice[]> => {
       const user = await me(request);
       const parts = await s.dbs.reachable(await users.regionsOf(user.id), (db) => db.query<Omit<Notice, 'at'> & { at: Date }>(
-        `SELECT id, kind, created_at AS at, venue_id AS "venueId", venue_name AS "venueName", reservation_id AS "reservationId"
+        `SELECT id, kind, created_at AS at, venue_id AS "venueId", venue_name AS "venueName", reservation_id AS "reservationId", title
            FROM notices WHERE user_id = $1 ORDER BY created_at DESC LIMIT 30`, [user.id]));
       return parts.flatMap((p) => p.rows.map((n) => ({ ...n, at: n.at.toISOString() }))).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 30);
     });

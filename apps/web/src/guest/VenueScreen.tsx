@@ -18,6 +18,7 @@ import { DayStrip, kindLine, Rating, Way } from './Explore.tsx';
 import { ReportLink } from './Report.tsx';
 import { useNav } from './nav.ts';
 import { usePlan } from './plan.tsx';
+import { NewsSwitch, SaveButton } from './Saved.tsx';
 
 const spread = (id: string) => [...id].reduce((h, c) => (h * 33 + c.charCodeAt(0)) % 997, 5);
 
@@ -340,13 +341,14 @@ export function VenueScreen({ id, at, profile, onLook, onJoin }: { id: string; a
   const clock = (time: string) => f.time(Date.UTC(2026, 0, 1, 0, minutesOf(time)), { timeZone: 'UTC' });
   return (
     <div className="screen venue-screen">
-      <div className="venue-art"><VenueTable look={v.look} variant={v.name.length} /><IconButton icon="back" label={t('kit.back')} onClick={nav.back} /></div>
+      <div className="venue-art"><VenueTable look={v.look} variant={v.name.length} /><IconButton icon="back" label={t('kit.back')} onClick={nav.back} />{profile ? <SaveButton id={v.id} name={v.name} /> : null}</div>
       <div className="venue-intro"><div className="venue-head">
         <h1>{v.name}</h1>
         <p className="venue-line">{t('card.where', { what: kindLine(v, t, f), area: f.parts(v.area, v.town) })}</p>
         {v.sample ? <p className="sample-note"><Icon name="bell" size={17} />{t('venue.sample')}</p> : null}
         <div className="card-facts"><Rating value={v.rating} count={v.ratingCount} />{profile ? <Way metres={distanceMetres(profile.home, v.location)} /> : null}<span><Icon name="wallet" size={17} />{t('card.each', { price: f.money(v.averagePerGuest, v.market.currency) })}</span>
           {v.entryAge > 0 ? <span><Icon name="lock" size={16} />{t('card.from_age', { age: v.entryAge })}</span> : null}</div>
+        {profile ? <NewsSwitch id={v.id} /> : null}
         {v.about ? <p className="about" dir="auto">{v.about}</p> : null}
       </div>
       {v.offers.map((o) => <div key={o.id} className="offer wide" data-kind={o.kind}><small><Icon name={o.kind === 'event' ? 'ticket' : 'gift'} size={15} />{f.parts(t(o.kind === 'event' ? 'offer.event' : 'offer.offer'), f.list(o.services.map((s) => t(`service.${s}`))))}</small>{o.photo ? <img src={api.photoUrl(o.photo)} width={o.photo.width} height={o.photo.height} alt="" /> : null}<b dir="auto">{o.title}</b><span dir="auto">{o.body}</span></div>)}</div>

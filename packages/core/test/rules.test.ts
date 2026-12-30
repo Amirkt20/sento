@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ageOn, alcoholAccess, ambienceOf, arrivals, averageRating, bookingCode, calendarFile, canJoin, canMove, cancelOutcome, checkFloors, hoursMakeSense,
   collide, depositFor, distanceMetres, drinkingAge, entryAge, fits, formatMoney, graceEnds, houseSides, inSun, isRegistration, menuFor,
-  middleOf, nearestOpenings, openings, overlaps, placeBook, readWish, score, seatsOf, serviceWindow, settleBill, sortRanked, splitBill,
+  middleOf, nearestOpenings, openings, overlaps, placeBook, politeTime, readWish, score, seatsOf, serviceWindow, settleBill, sortRanked, splitBill,
   splitPlace, stay, steadyRating, suggestAverage, sunAt, sunSpell, tableState, toInstant, toLocal, travel, windowAt, windowsOn,
   type Claim, type DepositPolicy, type Floor, type FloorTable, type ServiceHours,
 } from '../src/index.ts';
@@ -61,6 +61,15 @@ describe('time', () => {
   it('knows that half past midnight belongs to last night', () => {
     const at = toInstant('2027-01-02', '00:30', AMS);
     expect(windowAt({ services: [dinner, late] }, at, AMS)?.date).toBe('2027-01-01');
+  });
+  it('lets a phone buzz by day, and otherwise the next morning', () => {
+    const polite = (time: string, date = '2027-01-08') => (({ date: on, time: at }) => `${on} ${at}`)(toLocal(politeTime(toInstant(date, time, AMS), AMS), AMS));
+    expect(polite('09:00')).toBe('2027-01-08 09:00');
+    expect(polite('20:59')).toBe('2027-01-08 20:59');
+    expect(polite('21:00')).toBe('2027-01-09 10:00');
+    expect(polite('00:30')).toBe('2027-01-08 10:00');
+    // The night in which the clocks change.
+    expect(polite('23:00', '2027-03-27')).toBe('2027-03-28 10:00');
   });
 });
 

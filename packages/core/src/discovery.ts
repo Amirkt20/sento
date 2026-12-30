@@ -100,11 +100,11 @@ export function discover(args: Nearby & { market: Market; viewer: Viewer; query:
   return { access, within, total: ranked.length, cards };
 }
 
-/** Looks close by first and further away only when that is not enough, so a village gets a list too. */
+/** Looks close by first and further away only when that is not enough, so a village gets a list too. Places that somebody saved count wherever they are. */
 export async function discoverAround(
   args: { market: Market; viewer: Viewer; query: DiscoverQuery; now: number }, load: (within: number | null) => Promise<Nearby> | Nearby,
 ): Promise<DiscoverResult> {
-  const rings = args.query.within === undefined ? RINGS : [args.query.within];
+  const rings = args.query.saved ? [null] : args.query.within === undefined ? RINGS : [args.query.within];
   let found: DiscoverResult | null = null;
   for (const within of rings) {
     found = discover({ ...args, ...await load(within), within });

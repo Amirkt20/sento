@@ -143,6 +143,16 @@ export class Venues {
         some([...query.features ?? [], ...(query.sunny ? ['terrace' as const] : [])]), query.maxPrice ?? null, name ? `%${name.replace(/[%_\\]/g, '\\$&')}%` : null,
         query.kind === 'bar' && access !== 'ok', query.offersOnly ?? false,
       ]);
+    return this.gather(rows, market, query, now);
+  }
+
+  /** The places that somebody saved, however far apart. */
+  async these(ids: readonly string[], market: Market, query: DiscoverQuery, now: number): Promise<Nearby> {
+    const { rows } = await this.dbs.region(market.region).query<{ id: string; hex: string }>(`SELECT id, hex FROM venues WHERE state = 'open' AND id = ANY($1)`, [ids]);
+    return this.gather(rows, market, query, now);
+  }
+
+  private async gather(rows: readonly { id: string; hex: string }[], market: Market, query: DiscoverQuery, now: number): Promise<Nearby> {
     const wanted = new Set(rows.map((r) => r.id));
     const cells = await this.listed(market.region, [...new Set(rows.map((r) => r.hex))]);
     const all = new Map([...cells.values()].flat().filter((l) => wanted.has(l.venue.id)).map((l) => [l.venue.id, l]));

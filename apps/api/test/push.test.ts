@@ -125,6 +125,22 @@ describe('a phone in a pocket', () => {
     expect(message!.path).toMatch(/^\/checkout\/eu_/);
   });
 
+  it('tells a guest about a new offer and about another table, and opens the right page', async () => {
+    const [guest, owner] = [await w.join('Isa'), await makeOwner(w)];
+    const pocket = await phone(guest, 'guest');
+    await guest.call('PUT', '/saved/eu_rookrund', { news: true });
+    const r = await w.book(guest, { tableId: 'eu_rookrund_t4', party: 4, startsAt: evening('19:00', '2027-01-16') });
+    await owner.call('POST', `/partner/venues/eu_rookrund/reservations/${r.id}/move`, { tableId: 'eu_rookrund_t5' });
+    await w.tick();
+    expect(pocket.read()).toMatchObject([{ title: 'Rook & Rund: you have table 5', body: 'Saturday 16 January at 19:00. Everything else stays the same.', path: `/booking/${r.id}`, urgency: 'high' }]);
+    carried = [];
+    await owner.call('PUT', '/partner/venues/eu_rookrund/offers', { id: 'o_1', kind: 'event', title: 'Wine evening', body: 'Six glasses.', from: '2027-01-22', to: '2027-01-22', services: ['dinner'], photo: null });
+    w.clock.now += 6 * 60_000;
+    await w.tick();
+    await w.tick();
+    expect(pocket.read()).toMatchObject([{ title: 'New at Rook & Rund', body: 'Wine evening', path: '/venue/eu_rookrund', tag: 'eu_rookrund-offer', urgency: 'normal', ttl: 43_200 }]);
+  });
+
   it('says nothing when it is too late to matter', async () => {
     const guest = await w.join('Lou');
     const pocket = await phone(guest, 'guest');

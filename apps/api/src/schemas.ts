@@ -49,7 +49,7 @@ export const discover = z.object({
   sort: z.enum(['match', 'near', 'rating_desc', 'rating_asc', 'price_asc', 'price_desc']),
   tastes: tastes.optional(), drinks: drinks.optional(), moods: moods.optional(), diets: diets.optional(),
   features: list(z.enum(VENUE_FEATURES), VENUE_FEATURES.length).optional(),
-  maxPrice: money.optional(), offersOnly: z.boolean().optional(), openOnly: z.boolean().optional(), sunny: z.boolean().optional(), name: text(80).optional(),
+  maxPrice: money.optional(), offersOnly: z.boolean().optional(), openOnly: z.boolean().optional(), sunny: z.boolean().optional(), saved: z.boolean().optional(), name: text(80).optional(),
 }) satisfies z.ZodType<DiscoverQuery>;
 
 export const problem = z.object({ message: z.string().min(1).max(300), stack: z.string().max(3000), path: z.string().max(200) }) satisfies z.ZodType<Problem>;
@@ -58,6 +58,7 @@ export const change = z.object({ tableId: id, startsAt: z.iso.datetime({ offset:
 export const hold = change.extend({ venueId: id }) satisfies z.ZodType<HoldInput>;
 export const byHand = change.extend({ name: text(80).default(''), phone: text(30).default(''), note: text(300).default('') }) satisfies z.ZodType<HandBooking>;
 export const elsewhere = z.object({ tableId: id });
+export const save = z.object({ news: z.boolean() });
 export const pay = z.object({
   paymentMethod: z.string().max(200).optional(),
   occasion: z.enum(['birthday', 'anniversary', 'business', 'date']).nullable().optional(),

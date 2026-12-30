@@ -577,6 +577,22 @@ describe('the evening, from the other side of the bar', () => {
     expect(JSON.stringify(floor.body)).not.toContain('Noor');
   });
 
+  it('knows who has eaten here before, and how often', async () => {
+    const [regular, fresh, owner] = [await w.join(), await w.join(), await makeOwner(w)];
+    for (const date of ['2027-01-08', '2027-01-09']) {
+      const r = await w.book(regular, { startsAt: evening('18:00', date) });
+      w.clock.to(evening('18:00', date));
+      await owner.call('POST', '/partner/venues/eu_rookrund/check-in', { code: r.code });
+      expect((await owner.call('POST', `/partner/venues/eu_rookrund/reservations/${r.id}/bill`, { total: 9000 })).status).toBe(200);
+    }
+    // One that they cancelled does not count.
+    const gone = await w.book(regular, { startsAt: evening('19:00', '2027-01-14') });
+    await regular.call('POST', `/reservations/${gone.id}/cancel`);
+    const [third, first] = [await w.book(regular, { startsAt: evening('19:00', '2027-01-15') }), await w.book(fresh, { startsAt: evening('21:00', '2027-01-15') })];
+    const day = (await owner.call<VenueDay>('GET', '/partner/venues/eu_rookrund/day?date=2027-01-15')).body;
+    expect(day.visits).toEqual({ [third.id]: 2, [first.id]: 0 });
+  });
+
   it('only checks in bookings for today, with the right code', async () => {
     const [guest, owner] = [await w.join(), await makeOwner(w)];
     const tomorrow = await w.book(guest, { startsAt: evening('19:00', '2027-01-09') });

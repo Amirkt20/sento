@@ -222,6 +222,25 @@ test('the venue gives a guest another table, and their phone shows it while they
   expect([...problems, ...host.problems]).toEqual([]);
 });
 
+test('a saved place is still there the next time, and so is whether they want to hear from it', async ({ browser }) => {
+  const { page, problems } = await guest(browser, 'Sara Saves');
+  await page.getByRole('button', { name: 'Save Rook & Rund' }).click();
+  await page.reload();
+  await page.getByRole('button', { name: 'Only places I saved' }).click();
+  await expect(page.locator('.card')).toHaveCount(1);
+  await page.locator('.card-main').click();
+  const news = page.getByRole('switch', { name: /^Tell me what is new here/ });
+  await expect(news).toBeChecked();
+  const [stored] = await Promise.all([page.waitForResponse((r) => r.url().includes('/saved/') && r.request().method() === 'PUT'), news.click()]);
+  expect(stored.status()).toBe(204);
+  await page.reload();
+  await expect(news).not.toBeChecked();
+  const [gone] = await Promise.all([page.waitForResponse((r) => r.url().includes('/saved/') && r.request().method() === 'DELETE'), page.getByRole('button', { name: 'Save Rook & Rund' }).click()]);
+  expect(gone.status()).toBe(204);
+  await expect(news).toHaveCount(0);
+  expect(problems).toEqual([]);
+});
+
 test('friends answer without an account, and the host’s phone shows it at once', async ({ browser }) => {
   const host = await guest(browser, 'Hanna Host');
   await visit(host.page, 'Rook & Rund', 5);

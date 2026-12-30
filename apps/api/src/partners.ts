@@ -5,7 +5,8 @@ import {
 import { newId, regionOf, type Databases, type Db } from './db.ts';
 import { accountFor, type PaymentProvider } from './payments.ts';
 import type { Photos } from './photos.ts';
-import { channelFor, transaction } from './tx.ts';
+import type { Saved } from './saved.ts';
+import { channelFor, transaction, type Tx } from './tx.ts';
 import type { User, Users } from './users.ts';
 import type { Venues } from './venues.ts';
 
@@ -19,6 +20,7 @@ export interface PartnerDeps {
   photos: Photos;
   users: Users;
   payments: PaymentProvider;
+  saved: Saved;
   market: (id: string) => Promise<Market>;
   now: () => number;
 }
@@ -59,7 +61,7 @@ export class Partners {
   }
 
   /** Changes the parts of a venue that live in one document, then tells everyone who has it open. */
-  private async edit(venueId: string, change: (venue: Venue, db: Db) => Promise<Partial<Venue>> | Partial<Venue>): Promise<Venue> {
+  private async edit(venueId: string, change: (venue: Venue, db: Tx) => Promise<Partial<Venue>> | Partial<Venue>): Promise<Venue> {
     const venue = await transaction(this.d.dbs.forId(venueId), async (db) => {
       // Two managers saving at once: the second waits, then builds on the first one's version.
       await db.query('SELECT 1 FROM venues WHERE id = $1 FOR UPDATE', [venueId]);
@@ -78,10 +80,13 @@ export class Partners {
     return this.edit(venueId, () => ({ menu }));
   }
 
+  /** Whoever saved this place hears about a new one. */
   saveOffer(venueId: string, sent: Offer): Promise<Venue> {
-    return this.edit(venueId, async ({ offers }, db) => {
+    return this.edit(venueId, async (venue, db) => {
+      const { offers } = venue;
       const [photo] = sent.photo ? await this.d.photos.of(db, venueId, [sent.photo.id]) : [];
       const offer: Offer = { ...sent, photo: photo ?? null };
+      if (!offers.some((o) => o.id === offer.id)) await this.d.saved.announce(db, venue, offer.id);
       return { offers: offers.some((o) => o.id === offer.id) ? offers.map((o) => (o.id === offer.id ? offer : o)) : [offer, ...offers].slice(0, 50) };
     });
   }
