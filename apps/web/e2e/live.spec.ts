@@ -687,6 +687,31 @@ test('notifications: offered once there is a booking, shown by the phone, and go
   expect(problems).toEqual([]);
 });
 
+test('nine people book two tables that go together, and with six they keep one of them', async ({ browser }) => {
+  const { page, problems } = await guest(browser, 'Gina Group');
+  await visit(page, 'Rook & Rund', 6);
+  await page.locator('.picker-party').getByRole('button', { name: 'More' }).click({ clickCount: 7 });
+  // Whichever of the coming evenings still has both.
+  for (let day = 6; !(await page.locator('.table[data-look="free"]').count()) && day < 13; day++) {
+    await page.locator('.day-strip button').nth(day).click();
+    await page.waitForTimeout(400);
+  }
+  await page.locator('.table[data-look="free"]').first().click();
+  await expect(page.locator('.pick-bar')).toContainText('Table 11+12');
+  await page.getByRole('button', { name: /^Hold it for/ }).click();
+  await page.getByRole('button', { name: /^Pay/ }).click();
+  await expect(page.locator('.ticket-status')).toHaveText('Confirmed', { timeout: 10_000 });
+  await expect(page.locator('.ticket')).toContainText('11+12');
+  // Three of them cannot come. The same booking goes to one table.
+  await page.getByRole('button', { name: 'Change time, table or people' }).click();
+  await page.locator('.picker-party').getByRole('button', { name: 'Less' }).click({ clickCount: 3 });
+  await page.locator('.table[data-table="12"]').click();
+  await expect(page.locator('.pick-bar')).toContainText('Table 12');
+  await page.getByRole('button', { name: 'Change to this' }).click();
+  await expect(page.locator('.ticket')).not.toContainText('11+12');
+  expect(problems).toEqual([]);
+});
+
 test('installs like any other app, and the tablet of a venue gets one of its own', async ({ browser }) => {
   // Everything that a phone looks at before it offers to install.
   const { page, problems } = await newPage(browser, { width: 1100, height: 800 });
