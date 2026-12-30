@@ -17,6 +17,7 @@ export * from './places.ts';
 export * from './rules.ts';
 export * from './contracts.ts';
 export * from './contact.ts';
+export * from './menu.ts';
 export * from './venue.ts';
 export * from './invitation.ts';
 export * from './booking.ts';

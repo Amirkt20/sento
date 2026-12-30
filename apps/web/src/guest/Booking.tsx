@@ -195,6 +195,7 @@ export function BookingScreen({ id, profile }: { id: string; profile: GuestProfi
   const start = Date.parse(r.startsAt);
   const { lat, lng } = r.venue.location;
   const key = r.status === 'confirmed' && r.arrivedAt ? 'arrived' : r.status;
+  const over = r.status !== 'confirmed' && r.status !== 'seated';
   return (
     <div className="screen booking">
       <div className="booking-top"><IconButton icon="back" label={t('kit.back')} onClick={() => nav.go({ name: 'bookings' })} /></div>
@@ -235,6 +236,7 @@ export function BookingScreen({ id, profile }: { id: string; profile: GuestProfi
         <div className="review"><h2>{t('review.title', { name: r.venue.name })}</h2>
           <div className="stars" role="group" aria-label={t('review.stars')}>{[1, 2, 3, 4, 5].map((n) => <button key={n} type="button" aria-label={t('review.give', { n })} onClick={() => run(() => review.mutateAsync(n))}><Icon name="star" size={34} /></button>)}</div></div>
       ) : r.reviewed ? <p className="good-note"><Icon name="star" size={18} fill />{t('review.thanks')}</p> : null}
+      <Button wide kind="line" icon={over ? 'table' : 'list'} onClick={() => nav.go({ name: 'venue', id: r.venueId })}>{t(over ? 'booking.again' : 'booking.menu', { name: r.venue.name })}</Button>
       {leaving ? <CancelSheet r={r} market={market} onClose={() => setLeaving(false)} /> : null}
     </div>
   );

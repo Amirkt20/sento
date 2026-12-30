@@ -21,6 +21,7 @@ import { Books } from './Books.tsx';
 import { ContactFields, goodContact, NO_CONTACT } from './Contact.tsx';
 import { ClosedSection } from './Closed.tsx';
 import { goodHours, MealHours, SpecialSection } from './Hours.tsx';
+import { PasteMenu } from './PasteMenu.tsx';
 import { parseAmount } from './Tonight.tsx';
 
 interface TabProps {
@@ -32,7 +33,8 @@ const id = () => Math.random().toString(36).slice(2, 10);
 
 /** Typed as people type money; stored in cents. */
 function MoneyInput({ id: inputId, value, currency, onChange, label }: { id?: string; value: number; currency: string; onChange: (minor: number) => void; label?: string }) {
-  const show = (v: number) => (v / 10 ** currencyDigits(currency)).toString();
+  const digits = currencyDigits(currency);
+  const show = (v: number) => (v / 10 ** digits).toFixed(v % 10 ** digits ? digits : 0);
   const [text, setText] = useState(show(value));
   useEffect(() => setText((now) => (parseAmount(now, currency) === value ? now : show(value))), [value, currency]);
   return <span className="money-input"><i aria-hidden="true">{(0).toLocaleString('en', { style: 'currency', currency, currencyDisplay: 'narrowSymbol', maximumFractionDigits: 0 }).replace('0', '')}</i>
@@ -121,6 +123,7 @@ export function MenuTab({ venue, market }: TabProps) {
   const say = useSay();
   const [menu, setMenu] = useState<MenuSection[]>(venue.menu);
   const [average, setAverage] = useState(venue.averagePerGuest);
+  const [pasting, setPasting] = useState(false);
   const [busy, run] = useRun();
   const save = useAction(async (api, _: void) => {
     await api.saveMenu(venue.id, menu.map((s) => ({ ...s, items: s.items.filter((i) => i.name.trim()) })).filter((s) => s.title.trim() && s.items.length));
@@ -144,6 +147,7 @@ export function MenuTab({ venue, market }: TabProps) {
           {s.items.map((i) => (
             <DishRow key={i.id} name={i.name} fields={<><input value={i.name} maxLength={80} dir="auto" aria-label={t('menu.dish')} placeholder={t('menu.dish')} onChange={(e) => setItem(s, i.id, { name: e.target.value })} />
               <MoneyInput value={i.price} currency={market.currency} label={t('menu.price')} onChange={(price) => setItem(s, i.id, { price })} /></>}>
+              <input value={i.note ?? ''} maxLength={200} dir="auto" aria-label={t('menu.note')} placeholder={t('menu.note')} onChange={(e) => setItem(s, i.id, { note: e.target.value })} />
               <div className="chips">{DIETS.map((d) => <Chip key={d} on={i.diets.includes(d)} onClick={() => setItem(s, i.id, { diets: toggled(i.diets, d) })}>{t(`diet.${d}`)}</Chip>)}</div>
               <div className="pair"><span>{t('menu.alcohol')}</span><Stepper label={t('menu.alcohol')} step={0.5} min={0} max={70} value={i.abv ?? 0} show={(n) => t('menu.abv', { n: f.number(n) })} onChange={(abv) => setItem(s, i.id, { abv })} /></div>
               {isAlcoholic(i) ? <p className="hint">{t('menu.alcohol_hint')}</p> : null}
@@ -153,7 +157,13 @@ export function MenuTab({ venue, market }: TabProps) {
           <Button kind="text" icon="plus" onClick={() => setSection(s.id, { items: [...s.items, blank()] })}>{t('menu.add_dish')}</Button>
         </section>
       ))}
-      <Button kind="soft" icon="plus" onClick={() => setMenu([...menu, { id: `${venue.id}_s${id()}`, title: '', items: [blank()] }])}>{t('menu.add_section')}</Button>
+      <div className="two-buttons"><Button kind="soft" icon="plus" onClick={() => setMenu([...menu, { id: `${venue.id}_s${id()}`, title: '', items: [blank()] }])}>{t('menu.add_section')}</Button>
+        <Button kind="soft" icon="copy" onClick={() => setPasting(true)}>{t('menu.paste')}</Button></div>
+      {pasting ? <PasteMenu market={market} newId={() => `${venue.id}_m${id()}`} onClose={() => setPasting(false)} onDone={(sections) => {
+        setMenu([...menu, ...sections]);
+        setPasting(false);
+        say(t('menu.pasted'), 'good');
+      }} /> : null}
       <div className="save-bar" data-on={dirty || undefined}><Button busy={busy} disabled={!dirty} onClick={() => run(async () => {
         await save.mutateAsync();
         say(t('menu.saved'), 'good');

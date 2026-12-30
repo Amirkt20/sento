@@ -1,5 +1,6 @@
 import { expect, test, type Locator } from '@playwright/test';
 import { ask, book, emptyTable, EVENING, GUEST, open, table, tour, towns, visit, watch } from './preview.ts';
+import { fine } from './fine.ts';
 
 test.describe('a guest', () => {
   test('comes for the first time: where from, how old, what they like, and then places that match', async ({ page }) => {
@@ -707,6 +708,31 @@ test.describe('both sides', () => {
     await guest.locator('.card', { hasText: 'Rook & Rund' }).locator('.card-main').click();
     await expect(guest.getByRole('heading', { name: 'Opening hours' })).toBeVisible();
     await expect(guest.getByRole('heading', { name: 'Address and phone' })).toHaveCount(0);
+  });
+
+  test('an owner pastes a whole menu, looks it over, and guests read it', async ({ page }) => {
+    const { guest, venue, problems } = await tour(page);
+    await visit(guest, 'Rook & Rund');
+    await venue.getByRole('button', { name: 'Menu', exact: true }).click();
+    await venue.getByRole('button', { name: 'Paste your menu' }).click();
+    const sheet = venue.getByRole('dialog', { name: 'Paste your menu' });
+    await sheet.getByLabel('The text of your menu').fill('We are open every day');
+    await expect(sheet.getByText('We see no prices in this.')).toBeVisible();
+    await expect(sheet.getByRole('button', { name: 'Put it in the menu' })).toBeDisabled();
+    await sheet.getByLabel('The text of your menu').fill('Nagerechten\nTarte tatin € 9,50\nvanille-ijs, karamel\nSorbet (vg) 7,-\n\nBier van het vat\nPils 3,60');
+    await expect(sheet.getByText('3 dishes and drinks: Nagerechten and Bier van het vat.')).toBeVisible();
+    await expect(sheet.locator('.notice-box')).toContainText('Pils 5%');
+    await fine(page, 'A pasted menu', '.tablet');
+    await sheet.getByRole('button', { name: 'Put it in the menu' }).click();
+    // Nothing is online until they have saved it.
+    await expect(guest.locator('.menu')).not.toContainText('Tarte tatin');
+    await venue.getByRole('button', { name: 'Save menu' }).click();
+    const dish = guest.locator('.menu li', { hasText: 'Tarte tatin' });
+    await expect(dish).toContainText('vanille-ijs, karamel');
+    await expect(dish).toContainText('€9.50');
+    await expect(guest.locator('.menu li', { hasText: 'Sorbet' })).toContainText('vegan');
+    await expect(guest.locator('.menu li', { hasText: 'Pils' })).toContainText('5%');
+    expect(problems).toEqual([]);
   });
 
   test('no table for eight: join the list, and get the one that opens', async ({ page }) => {
