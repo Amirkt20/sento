@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { addDays, type RealWorld } from '@sento/core';
 import { useFormats, useText } from '../i18n/index.tsx';
 import { Bars } from '../ui/Bars.tsx';
-import { Button, Empty, Loading } from '../ui/kit.tsx';
+import { Failed, Loading } from '../ui/kit.tsx';
 
 /** How the whole site is doing, for whoever runs it. */
 export function Numbers({ real }: { real: RealWorld }) {
@@ -10,7 +10,7 @@ export function Numbers({ real }: { real: RealWorld }) {
   const f = useFormats();
   const q = useQuery({ queryKey: ['numbers'], queryFn: () => real.numbers(), refetchInterval: 600_000 });
   if (q.isPending) return <Loading />;
-  if (q.isLoadingError) return <Empty title={t('error.load')} action={<Button onClick={() => q.refetch()}>{t('kit.again')}</Button>} />;
+  if (q.isLoadingError) return <Failed again={q.refetch} />;
   const n = q.data;
   const sum = (weeks: typeof n.weeks) => weeks.reduce((a, w) => a + w.bookings, 0);
   const [recent, all] = [sum(n.weeks.slice(-4)), sum(n.weeks)];

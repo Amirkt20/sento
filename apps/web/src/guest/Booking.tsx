@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   addressOf, BRAND, calendarFile, canArrive, canChange, canSayLate, canSayWhen, dialOf, freeCancelUntil, graceEnds, planCancel, routeTo, settleBill, toLocal,
   type GuestProfile, type GuestReservation, type Market, type Notice, type Occasion, type PayInput,
@@ -7,7 +7,7 @@ import { useAction, useApi, useMarkets, useNotices, useNow, useReservations } fr
 import { useFormats, useText } from '../i18n/index.tsx';
 import { useTitle } from '../ui/arrive.ts';
 import { Icon } from '../ui/Icon.tsx';
-import { Button, Empty, IconButton, Loading, Sheet, Switch, useRun, useSay } from '../ui/kit.tsx';
+import { Button, Empty, Failed, IconButton, Loading, Sheet, Switch, useRun, useSay } from '../ui/kit.tsx';
 import { Mark } from '../ui/Logo.tsx';
 import { NotifyOffer } from '../ui/Notify.tsx';
 import { QrCode } from '../ui/QrCode.tsx';
@@ -18,11 +18,12 @@ import { useNav } from './nav.ts';
 import { OnMyWay } from './OnMyWay.tsx';
 import { GoDutch, Invite } from './Party.tsx';
 
-export function useBooking(id: string): { r: GuestReservation | undefined; market: Market | undefined; pending: boolean } {
+/** `wait`: what to show until the bookings are there. Only after that is a booking that is not among them really gone. */
+export function useBooking(id: string): { r: GuestReservation | undefined; market: Market | undefined; wait: ReactNode } {
   const list = useReservations();
   const r = list.data?.find((x) => x.id === id);
   const market = useMarkets().data?.find((c) => c.id === r?.venue.marketId);
-  return { r, market, pending: list.isPending };
+  return { r, market, wait: list.isPending ? <Loading /> : list.isLoadingError ? <Failed again={list.refetch} /> : null };
 }
 
 /** The bill the guest will see, with the deposit already taken off. */
@@ -59,7 +60,7 @@ export function Checkout({ id, profile, refused = false }: { id: string; profile
   const api = useApi();
   const now = useNow();
   const when = useWhenText();
-  const { r, market, pending } = useBooking(id);
+  const { r, market, wait } = useBooking(id);
   const [busy, run] = useRun();
   const [occasion, setOccasion] = useState<Occasion | null>(null);
   const [share, setShare] = useState(diets.length > 0);
@@ -76,7 +77,7 @@ export function Checkout({ id, profile, refused = false }: { id: string; profile
     if (done) nav.swap({ name: 'booking', id });
   }, [done, id, nav.swap]);
 
-  if (pending || done) return <Loading />;
+  if (wait || done) return wait ?? <Loading />;
   const left = r?.holdExpiresAt ? Math.min(total, Math.max(0, Math.ceil((Date.parse(r.holdExpiresAt) - now) / 1000))) : 0;
   if (!r || !market || r.status !== 'held' || left === 0) {
     return <div className="screen"><Empty title={t('checkout.gone')} action={<Button onClick={nav.back}>{t('checkout.pick_again')}</Button>}>{t('checkout.gone_text')}</Empty></div>;
@@ -183,7 +184,7 @@ export function BookingScreen({ id, profile }: { id: string; profile: GuestProfi
   const api = useApi();
   const now = useNow();
   const when = useWhenText();
-  const { r, market, pending } = useBooking(id);
+  const { r, market, wait } = useBooking(id);
   const [busy, run] = useRun();
   const [leaving, setLeaving] = useState(false);
   const [setsOff, setSetsOff] = useState(false);
@@ -191,7 +192,7 @@ export function BookingScreen({ id, profile }: { id: string; profile: GuestProfi
   const arrive = useAction((a, input: string) => a.arrived(input), ['reservations', 'day']);
   const review = useAction((a, stars: number) => a.review(id, stars), ['reservations', 'discover', 'venue']);
   useTitle(r ? f.parts(r.venue.name, t(`status.${r.status}`)) : undefined);
-  if (pending) return <Loading />;
+  if (wait) return wait;
   if (r?.status === 'held') return api.mode === 'live' && fromBank() === 'succeeded' ? <div className="screen"><Empty title={t('checkout.bank')} action={<Loading />} /></div> : <Checkout id={id} profile={profile} refused={fromBank() === 'failed'} />;
   if (!r || !market) return <div className="screen"><Empty title={t('booking.missing')} action={<Button onClick={() => nav.go({ name: 'bookings' })}>{t('tabs.bookings')}</Button>} /></div>;
   const start = Date.parse(r.startsAt);
@@ -262,6 +263,7 @@ export function Bookings() {
   const when = useWhenText();
   useTitle(t('tabs.bookings'));
   if (list.isPending) return <Loading />;
+  if (list.isLoadingError) return <Failed again={list.refetch} />;
   const now = api.now();
   const all = (list.data ?? []).filter((r) => r.status !== 'held' || Date.parse(r.holdExpiresAt!) > now);
   const coming = all.filter((r) => ['held', 'confirmed', 'seated'].includes(r.status)).reverse();

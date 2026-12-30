@@ -543,6 +543,7 @@ test.describe('both sides', () => {
     const { guest } = await tour(page);
     await visit(guest, 'Rook & Rund');
     await guest.locator('.day-strip button').nth(4).click();
+    await expect(guest.locator('.plan-box:not([inert]) .floor-plan')).toBeVisible();
     await guest.locator('.table[data-look="free"]').first().click();
     await guest.getByRole('button', { name: /^Hold it for/ }).click();
     await guest.getByRole('button', { name: /^Pay/ }).click();
@@ -735,6 +736,7 @@ test.describe('both sides', () => {
     await visit(guest, 'Rook & Rund');
     await guest.getByLabel('Another day').fill('2027-02-20');
     await expect(guest.locator('.day-strip [aria-pressed="true"]')).toHaveText('Feb 20');
+    await expect(guest.locator('.plan-box:not([inert]) .floor-plan')).toBeVisible();
     await guest.locator('.table[data-look="free"]').first().click();
     await guest.getByRole('button', { name: /^Hold it for/ }).click();
     await guest.getByRole('button', { name: /^Pay/ }).click();

@@ -13,7 +13,7 @@ import { CopyButton } from '../guest/Party.tsx';
 import { useFormats, useText } from '../i18n/index.tsx';
 import { Bars } from '../ui/Bars.tsx';
 import { Icon } from '../ui/Icon.tsx';
-import { Button, Chip, Empty, Field, IconButton, Loading, Segmented, Stepper, Switch, useRun, useSay } from '../ui/kit.tsx';
+import { Button, Chip, Empty, Failed, Field, IconButton, Loading, Segmented, Stepper, Switch, useRun, useSay } from '../ui/kit.tsx';
 import { useOfferDates, WEEK } from '../ui/hours.ts';
 import { Install } from '../ui/Install.tsx';
 import { NotifySwitch } from '../ui/Notify.tsx';
@@ -228,7 +228,7 @@ export function OffersTab({ venue, market }: TabProps) {
             : <PickPicture venueId={venue.id} label={t('offer.photo_add')} onPhotos={([photo]) => setDraft((d) => d && { ...d, photo: photo ?? null })} />}</div>
           <div className="two-buttons"><Button kind="line" onClick={() => setDraft(null)}>{t('kit.cancel')}</Button><Button type="submit" busy={busy} disabled={!draft.title.trim() || !draft.body.trim() || !draft.services.length || never}>{t('offer.publish')}</Button></div>
         </form>
-      ) : <div className="stack"><Button icon="plus" onClick={() => setDraft(empty())}>{t('offer.new')}</Button><p className="hint">{reach ? t('offer.reach', { n: reach }) : t('offer.reach_none')}</p></div>}
+      ) : <div className="stack"><Button icon="plus" onClick={() => setDraft(empty())}>{t('offer.new')}</Button><p className="hint">{reach === undefined ? null : reach ? t('offer.reach', { n: reach }) : t('offer.reach_none')}</p></div>}
       {live.length === 0 && !draft ? <Empty title={t('offer.none')}>{t('offer.none_text')}</Empty> : null}
       <ul className="offer-list">{live.map((o) => (
         <li key={o.id} className="offer wide" data-kind={o.kind}>
@@ -384,6 +384,7 @@ export function InsightsTab({ venue, market }: TabProps) {
   const { mode } = useApi();
   const q = useInsights(venue.id);
   if (q.isPending) return <Loading />;
+  if (q.isLoadingError) return <Failed again={q.refetch} />;
   const d = q.data;
   if (!d || d.kept + d.missed === 0) return <Empty title={t('insights.none')}>{t('insights.none_text')}</Empty>;
   const most = Math.max(1, ...Object.values(d.byTable));

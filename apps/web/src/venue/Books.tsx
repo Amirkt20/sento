@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { statementFile, toLocal, type Market, type RealWorld, type Venue } from '@sento/core';
 import { useApi } from '../api/context.tsx';
 import { useFormats, useText } from '../i18n/index.tsx';
-import { Button, Field, Loading } from '../ui/kit.tsx';
+import { Button, Failed, Field, Loading } from '../ui/kit.tsx';
 
 const HEAD = ['day', 'time', 'code', 'table', 'people', 'what', 'bill', 'deposit', 'at_table', 'fee', 'yours', 'paid'] as const;
 
@@ -25,7 +25,7 @@ export function Books({ venue, market, real }: { venue: Venue; market: Market; r
   return (
     <section><h3>{t('books.title')}</h3><p className="hint">{t('books.text')}</p>
       <Field label={t('books.month')}>{(id) => <select id={id} value={month} onChange={(e) => setMonth(e.target.value)}>{months.map((m) => <option key={m} value={m}>{f.longMonth(m)}</option>)}</select>}</Field>
-      {statement.isPending ? <Loading /> : lines.length ? (
+      {statement.isPending ? <Loading /> : statement.isLoadingError ? <Failed again={statement.refetch} /> : lines.length ? (
         <><p role="status"><b>{f.money(lines.reduce((sum, l) => sum + l.deposit - l.fee, 0), statement.data!.currency)}</b> {t('books.sum', { n: lines.length })}</p>
           <div><Button kind="line" icon="list" onClick={save}>{t('books.save')}</Button></div></>
       ) : <p className="hint" role="status">{t('books.none')}</p>}

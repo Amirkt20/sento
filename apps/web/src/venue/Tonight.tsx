@@ -10,7 +10,7 @@ import type { Viewing } from '../guest/VenueScreen.tsx';
 import { useFormats, useText } from '../i18n/index.tsx';
 import { reveal } from '../ui/calm.ts';
 import { Icon } from '../ui/Icon.tsx';
-import { Button, Chip, Empty, Field, Loading, Segmented, Sheet, useRun, useSay } from '../ui/kit.tsx';
+import { Button, Chip, Empty, Failed, Field, Loading, Segmented, Sheet, useRun, useSay } from '../ui/kit.tsx';
 import { NotifyOffer } from '../ui/Notify.tsx';
 import { ByHand, takenAt, timesLeft } from './ByHand.tsx';
 import { ClosedDay, CloseThisDay } from './Closed.tsx';
@@ -150,6 +150,8 @@ export function Tonight({ venue, market, mayClose, focus }: { venue: Venue; mark
     if (focus?.service) setService(focus.service);
   }, [focus?.date, focus?.service]);
 
+  // Until the new day has loaded this still shows the last one. Dim it, and let nobody think that these guests come then.
+  const stale = day.isPlaceholderData;
   const floors = day.data?.floors ?? venue.floors;
   const floor = floors[floorIndex] ?? floors[0]!;
   const bookings = day.data?.reservations ?? [];
@@ -274,17 +276,17 @@ export function Tonight({ venue, market, mayClose, focus }: { venue: Venue; mark
         {windows.length > 1 && current ? <Segmented<ServiceKey> label={t('picker.service')} value={current} onChange={(s) => (setService(s), show(null))} options={windows.map((w) => ({ value: w.key, label: t(`service.${w.key}`) }))} /> : null}
       </div>
       <NotifyOffer side="venue">{t('push.for_venue')}</NotifyOffer>
-      {shut ? <ClosedDay key={date} venue={venue} market={market} date={date} days={shut} left={booked} calls={calls} /> : null}
+      {shut && !stale && !day.isLoadingError ? <ClosedDay key={date} venue={venue} market={market} date={date} days={shut} left={booked} calls={calls} /> : null}
       {writing && table && current ? (
         <ByHand venue={venue} market={market} places={placesAt(table)} day={f.day(date, today)} before={writing === 'new' ? undefined : writing} onClose={() => setWriting(null)}
           comingAt={(from) => coming(from, writing === 'new' ? undefined : writing.id)} timesAt={(x) => timesLeft(venue, market, date, current, takenAt(x, bookings, venue, market, writing === 'new' ? undefined : writing.id), now)} />
       ) : null}
-      {shut && !booked && !calls ? null : !current ? <Empty title={t('picker.closed')} /> : day.isPending ? <Loading /> : (
+      {day.isLoadingError ? <Failed again={day.refetch} /> : shut && stale ? <Loading /> : shut && !booked && !calls ? null : !current ? <Empty title={t('picker.closed')} /> : day.isPending ? <Loading /> : (
         <>
-          <dl className="figures">
+          <dl className="figures" inert={stale}>
             <div><dd>{f.number(guests)}</dd><dt>{t('host.guests')}</dt></div><div><dd>{f.number(free)}</dd><dt>{t('host.free_tables')}</dt></div><div><dd>{f.money(deposits, market.currency)}</dd><dt>{t('host.deposits')}</dt></div>
           </dl>
-          <div className="tonight-body">
+          <div className="tonight-body" inert={stale}>
             <div className="tonight-plan" ref={plan}>
               {floors.length > 1 ? <div className="chips">{floors.map((x, i) => <Chip key={x.id} on={i === floorIndex} onClick={() => setFloorIndex(i)}>{x.name}</Chip>)}</div> : null}
               {moving ? <div className="notice-box" role="group" aria-labelledby={noteId} tabIndex={-1} ref={note}><p id={noteId}>{t('host.moving', { name: nameOf(moving) })}</p><Button kind="line" onClick={() => setMovingId(null)}>{t('kit.cancel')}</Button></div> : null}

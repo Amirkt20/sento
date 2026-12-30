@@ -15,7 +15,7 @@ import { useLanguage } from '../i18n/index.tsx';
 import { doorAt, type Door } from '../map/address.ts';
 import { useArrive, useTitle } from '../ui/arrive.ts';
 import { Icon, type IconName } from '../ui/Icon.tsx';
-import { AppFrame, Button, Chip, Empty, Field, Loading, Segmented, Switch, useRun, useSay } from '../ui/kit.tsx';
+import { AppFrame, Button, Chip, Empty, Failed, Field, Loading, Segmented, Switch, useRun, useSay } from '../ui/kit.tsx';
 import { useLinks } from '../ui/links.tsx';
 import { Mark } from '../ui/Logo.tsx';
 import { Lost } from '../ui/Lost.tsx';
@@ -133,7 +133,7 @@ function Console({ venueId, role, tab, focus }: { venueId: string; role: VenueRo
   const { t } = useLanguage();
   const venue = useVenueAdmin(venueId);
   const markets = useMarkets().data;
-  if (venue.isLoadingError) return <Empty title={t('error.load')} action={<Button onClick={() => venue.refetch()}>{t('kit.again')}</Button>} />;
+  if (venue.isLoadingError) return <Failed again={venue.refetch} />;
   const v = venue.data;
   const market = markets?.find((c) => c.id === v?.marketId);
   if (!v || !market) return <Loading />;
@@ -184,7 +184,7 @@ export function VenueApp({ follow }: { follow?: Viewing | null }) {
   const page: Page = wanted === 'new' || (operator && !isTab(wanted)) || tabs.some((x) => x.name === wanted) ? wanted : 'tonight';
   useTitle(page === 'new' ? t('new.title') : page === 'check' ? t('check.tab') : page === 'numbers' ? t('numbers.tab') : current ? f.parts(t(`host.tab_${page}`), current.name) : undefined);
   if (api.mode === 'live' && session.data === null) return <AppFrame className="guest is-welcome" mode="day"><Welcome host /></AppFrame>;
-  if (session.isLoadingError) return <AppFrame className="host center" mode="day"><Empty title={t('error.load')} action={<Button onClick={() => session.refetch()}>{t('kit.again')}</Button>} /></AppFrame>;
+  if (session.isLoadingError) return <AppFrame className="host center" mode="day"><Failed again={session.refetch} /></AppFrame>;
   const several = markets.length > 1;
   const options = (list: typeof venues) => list.map((v) => <option key={v.id} value={v.id}>{v.name}</option>);
   return (

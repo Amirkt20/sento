@@ -4,7 +4,7 @@ import { useApi, useMarket, useReservations, useSession, useSessionAction, useVe
 import { useText } from '../i18n/index.tsx';
 import { useArrive } from '../ui/arrive.ts';
 import { Icon, type IconName } from '../ui/Icon.tsx';
-import { AppFrame, Button, Empty, Loading } from '../ui/kit.tsx';
+import { AppFrame, Button, Empty, Failed, Loading } from '../ui/kit.tsx';
 import { Wordmark } from '../ui/Logo.tsx';
 import { Lost } from '../ui/Lost.tsx';
 import { Safe } from '../ui/Safe.tsx';
@@ -186,7 +186,7 @@ export function GuestApp({ onLook, onNight }: GuestAppProps) {
   useEffect(() => {
     if (profile?.onboarded) keepSpot(null);
   }, [profile?.onboarded]);
-  if (session.isLoadingError) return <Themed className="center"><Empty title={t('error.load')} action={<Button onClick={() => session.refetch()}>{t('kit.again')}</Button>} /></Themed>;
+  if (session.isLoadingError) return <Themed className="center"><Failed again={session.refetch} /></Themed>;
   if (session.isPending || !market) return <Themed className="center"><Loading /></Themed>;
   const look = () => {
     // An address that is only for somebody with an account says nothing to a visitor.

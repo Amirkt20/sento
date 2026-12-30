@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import {
-  addressOf, DIETS, HOST, routeTo, seatsOf, splitBill, tableOf,
+  addressOf, DIETS, HOST, routeTo, seatsOf, SentoError, splitBill, tableOf,
   type Answer, type FloorTable, type GuestReservation, type Invitation, type TableGuest,
 } from '@sento/core';
 import { useAction, useApi, useInvitation, useMarkets } from '../api/context.tsx';
@@ -8,7 +8,7 @@ import { VenueTable } from '../art/Tabletop.tsx';
 import { TableArt } from '../floor/FloorPlan.tsx';
 import { useFormats, useText } from '../i18n/index.tsx';
 import { Icon } from '../ui/Icon.tsx';
-import { AppFrame, Button, Chip, Empty, Field, Loading, Stepper, useExplain, useRun, useSay } from '../ui/kit.tsx';
+import { AppFrame, Button, Chip, Empty, Failed, Field, Loading, Stepper, useExplain, useRun, useSay } from '../ui/kit.tsx';
 import { LegalLinks, useLinks } from '../ui/links.tsx';
 import { toLocalDay } from './plan.tsx';
 import { toggled } from './Onboarding.tsx';
@@ -109,7 +109,7 @@ export function Join({ token }: { token: string }) {
   const i = invitation.data;
   return (
     <AppFrame className="guest join" mode={i?.venue.kind === 'bar' ? 'night' : 'day'}>
-      <main><div className="scroller">{i ? <JoinTable key={i.mine?.id ?? 'new'} token={token} i={i} /> : (
+      <main><div className="scroller">{i ? <JoinTable key={i.mine?.id ?? 'new'} token={token} i={i} /> : !(invitation.error instanceof SentoError && invitation.error.code === 'not_found') ? <Failed again={invitation.refetch} /> : (
         <Empty title={t('join.missing')} action={<a className="button main" href={links.guest}><span>{t('join.own')}</span></a>}>{t('join.missing_text')}</Empty>
       )}</div></main>
     </AppFrame>

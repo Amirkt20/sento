@@ -2,7 +2,7 @@ import { canChange, isFree, tableOf, type GuestProfile, type GuestReservation } 
 import { useNow, useVenue } from '../api/context.tsx';
 import { useFormats, useText } from '../i18n/index.tsx';
 import { useTitle } from '../ui/arrive.ts';
-import { Button, Empty, IconButton, Loading } from '../ui/kit.tsx';
+import { Button, Empty, Failed, IconButton, Loading } from '../ui/kit.tsx';
 import { useBooking, useWhenText } from './Booking.tsx';
 import { useNav } from './nav.ts';
 import { TablePicker, type Viewing } from './VenueScreen.tsx';
@@ -17,7 +17,7 @@ function Change({ r, profile, onLook }: { r: GuestReservation; profile: GuestPro
   const back = () => nav.swap({ name: 'booking', id: r.id });
   useTitle(t('change.title'));
   if (venue.isPending) return <Loading />;
-  if (venue.isLoadingError) return <Empty title={t('error.load')} action={<Button onClick={() => venue.refetch()}>{t('kit.again')}</Button>} />;
+  if (venue.isLoadingError) return <Failed again={venue.refetch} />;
   const { market } = venue.data;
   const free = isFree(r.venue, r, now);
   return (
@@ -39,8 +39,8 @@ function Change({ r, profile, onLook }: { r: GuestReservation; profile: GuestPro
 export function ChangeScreen({ id, ...more }: { id: string; profile: GuestProfile; onLook?: (look: Viewing) => void }) {
   const t = useText();
   const nav = useNav();
-  const { r, pending } = useBooking(id);
-  if (pending) return <Loading />;
+  const { r, wait } = useBooking(id);
+  if (wait) return wait;
   if (!r) return <div className="screen"><Empty title={t('booking.missing')} action={<Button onClick={() => nav.go({ name: 'bookings' })}>{t('tabs.bookings')}</Button>} /></div>;
   return <Change r={r} {...more} />;
 }

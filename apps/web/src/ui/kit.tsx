@@ -228,3 +228,9 @@ export function Loading() {
 export function Empty({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
   return <div className="empty"><h3>{title}</h3>{children ? <p>{children}</p> : null}{action}</div>;
 }
+
+/** It did not come through. No screen may say then that there is nothing: somebody would believe it. */
+export function Failed({ again }: { again: () => unknown }) {
+  const t = useText();
+  return <Empty title={t('error.load')} action={<Button onClick={() => void again()}>{t('kit.again')}</Button>} />;
+}

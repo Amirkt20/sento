@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { addressOf, type RealWorld, type ReportedVenue, type ReportVerdict, type VenueToReview } from '@sento/core';
 import { useLanguage } from '../i18n/index.tsx';
 import { CountryMap } from '../map/CountryMap.tsx';
-import { Button, Empty, Field, Loading, Sheet, useRun, useSay } from '../ui/kit.tsx';
+import { Button, Empty, Failed, Field, Loading, Sheet, useRun, useSay } from '../ui/kit.tsx';
 
 const KEY = ['to-check'];
 const REPORTS = ['reported'];
@@ -79,6 +79,7 @@ export function ToCheck({ real }: { real: RealWorld }) {
   const list = useQuery({ queryKey: KEY, queryFn: () => real.newVenues(), refetchInterval: 60_000 });
   const reported = useQuery({ queryKey: REPORTS, queryFn: () => real.reported(), refetchInterval: 60_000 });
   if (list.isPending || reported.isPending) return <Loading />;
+  if (list.isLoadingError || reported.isLoadingError) return <Failed again={() => Promise.all([list.refetch(), reported.refetch()])} />;
   if (!list.data?.length && !reported.data?.length) return <Empty title={t('check.none')}>{t('check.none_text')}</Empty>;
   return (
     <div className="edit-page">

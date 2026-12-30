@@ -249,7 +249,12 @@ test('friends answer without an account, and the host’s phone shows it at once
   await expect(host.page.getByText('1 of 2 are coming')).toBeVisible();
   const link = (await host.page.getByRole('link', { name: 'See what they see' }).getAttribute('href'))!;
   const friend = await newPage(browser);
+  // In a train, the first time does not come through. That is no reason to say that the booking is gone.
+  await friend.page.context().route(/\/v1\/join\//, (route) => route.abort());
   await friend.page.goto(link);
+  await expect(friend.page.getByRole('heading', { name: 'This did not load' })).toBeVisible({ timeout: 10_000 });
+  await friend.page.context().unroute(/\/v1\/join\//);
+  await friend.page.getByRole('button', { name: 'Try again' }).click();
   await expect(friend.page.getByRole('heading', { name: 'Hanna saved you a chair' })).toBeVisible();
   await friend.page.getByLabel('Your name').fill('Fien');
   await friend.page.locator('.seat[data-state="free"]').first().click();
@@ -580,6 +585,7 @@ test('the evening goes on paper: only the list, with what the kitchen has to kno
   await page.locator('.host-venue select').selectOption({ label: 'Rook & Rund' });
   // Six days on, so that no other test is there.
   await page.locator('.day-strip button').nth(6).click();
+  await expect(page.locator('.plan-box:not([inert]) .floor-plan')).toBeVisible();
   await page.locator('.segmented').getByRole('button', { name: 'Dinner' }).click();
   const free = page.locator('.table[data-look="free"]').first();
   const label = (await free.getAttribute('data-table'))!;
@@ -766,7 +772,7 @@ test('nine people book two tables that go together, and with six they keep one o
   // Whichever of the coming evenings still has both.
   for (let day = 6; !(await page.locator('.table[data-look="free"]').count()) && day < 13; day++) {
     await page.locator('.day-strip button').nth(day).click();
-    await page.waitForTimeout(400);
+    await expect(page.locator('.plan-box:not([inert]) .floor-plan')).toBeVisible();
   }
   await page.locator('.table[data-look="free"]').first().click();
   await expect(page.locator('.pick-bar')).toContainText('Table 11+12');
@@ -913,6 +919,29 @@ test('without internet the booking still opens for the door, and everything goes
   expect(problems).toEqual([]);
 });
 
+test('what did not load is never called nothing', async ({ browser }) => {
+  const { page, problems } = await guest(browser, 'Tessa Tunnel', undefined, undefined, async (p) => void await p.context().route(/\/v1\/reservations$/, (route) => route.abort()));
+  const failed = page.getByRole('heading', { name: 'This did not load' });
+  await page.getByRole('button', { name: 'Bookings' }).click();
+  await expect(failed).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText('No table waiting for you')).toHaveCount(0);
+  await page.context().unroute(/\/v1\/reservations$/);
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByText('No table waiting for you')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Explore' }).click();
+  await visit(page, 'Rook & Rund', 1);
+  await page.context().setOffline(true);
+  await page.locator('.day-strip button').nth(8).click();
+  // Until then it is still the plan of the other day, and nobody can press it.
+  await expect(page.locator('.plan-box')).toHaveAttribute('inert', '');
+  await expect(failed).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText('Too late for that day')).toHaveCount(0);
+  await page.context().setOffline(false);
+  await expect(page.locator('.plan-box:not([inert]) .floor-plan')).toBeVisible({ timeout: 15_000 });
+  expect(problems).toEqual([]);
+});
+
 test('the wifi of a restaurant fails in the evening: the tablet still says who is coming', async ({ browser }) => {
   const { page, problems } = await newPage(browser, { width: 1100, height: 820 });
   await signIn(page, OPERATOR, '/venue-app');
@@ -931,6 +960,16 @@ test('the wifi of a restaurant fails in the evening: the tablet still says who i
   await expect(page.locator('.lost')).toContainText('No connection.');
   expect(await list.locator('.table[data-look="taken"]').count()).toBe(before);
   await fine(page, 'The evening without internet');
+  // Another day is not on this tablet. It says that, and not that nobody comes.
+  const failed = list.getByRole('heading', { name: 'This did not load' });
+  await list.locator('.day-strip button').nth(4).click();
+  await expect(list.locator('.tonight-body')).toHaveAttribute('inert', '');
+  await expect(failed).toBeVisible({ timeout: 10_000 });
+  await expect(list).not.toContainText('Nobody yet');
+  await page.getByRole('button', { name: 'Insights' }).click();
+  await expect(failed).toBeVisible({ timeout: 10_000 });
+  await page.getByRole('button', { name: 'Floor', exact: true }).click();
+  await expect(list.locator('.tonight-body:not([inert]) .table').first()).toBeVisible();
   await page.context().setOffline(false);
   await expect(page.locator('.lost')).toBeEmpty({ timeout: 15_000 });
   await expect(list.locator('.table').first()).toBeVisible();

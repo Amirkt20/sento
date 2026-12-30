@@ -12,7 +12,7 @@ import { useTitle } from '../ui/arrive.ts';
 import { glide, reveal } from '../ui/calm.ts';
 import { useDaysText, useHoursText, useOfferDates } from '../ui/hours.ts';
 import { Icon } from '../ui/Icon.tsx';
-import { Button, Chip, Empty, IconButton, Loading, Segmented, Stepper, useExplain, useRun, useSay } from '../ui/kit.tsx';
+import { Button, Chip, Empty, Failed, IconButton, Loading, Segmented, Stepper, useExplain, useRun, useSay } from '../ui/kit.tsx';
 import { NotifyOffer } from '../ui/Notify.tsx';
 import { Reach } from './Reach.tsx';
 import { DayStrip, kindLine, Rating, Way } from './Explore.tsx';
@@ -280,7 +280,7 @@ export function TablePicker({ venue, at: startAt, onLook, onJoin, change }: { ve
             setWanted(first?.at ?? null);
           }} />
       ) : null}
-      {day.isPending ? <Loading /> : all.length === 0 ? <Empty title={t(late ? 'picker.late' : 'picker.closed')} action={ring ? <a className="button line" href={`tel:${dialOf(ring.phone, market.country) ?? ring.phone}`}><Icon name="phone" size={18} /><span>{t('booking.call', { name: venue.name })}</span></a> : null}>{why ? <><span dir="auto">{why}</span><br /></> : null}{t(ring ? 'picker.late_ring' : 'picker.closed_text')}</Empty> : (
+      {day.isPending ? <Loading /> : day.isLoadingError ? <Failed again={day.refetch} /> : all.length === 0 ? <Empty title={t(late ? 'picker.late' : 'picker.closed')} action={ring ? <a className="button line" href={`tel:${dialOf(ring.phone, market.country) ?? ring.phone}`}><Icon name="phone" size={18} /><span>{t('booking.call', { name: venue.name })}</span></a> : null}>{why ? <><span dir="auto">{why}</span><br /></> : null}{t(ring ? 'picker.late_ring' : 'picker.closed_text')}</Empty> : (
         <>
           <div className="time-strip" ref={strip} role="group" aria-label={t('when.time')} inert={stale}>
             {times.map((o) => (

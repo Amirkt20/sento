@@ -12,7 +12,7 @@ import { places } from '../map/atlas.ts';
 import { CountryMap, type Look } from '../map/CountryMap.tsx';
 import { glide } from '../ui/calm.ts';
 import { Icon } from '../ui/Icon.tsx';
-import { Button, Chip, Empty, IconButton, Loading, Segmented, Sheet, Stepper, Switch, useSay } from '../ui/kit.tsx';
+import { Button, Chip, Empty, Failed, IconButton, Loading, Segmented, Sheet, Stepper, Switch, useSay } from '../ui/kit.tsx';
 import { useNav } from './nav.ts';
 import { toggled } from './Onboarding.tsx';
 import { Friends, nameSpot, SpotPicker, type Spot } from './Places.tsx';
@@ -364,7 +364,7 @@ export function Explore({ profile, visitor }: { profile: GuestProfile; visitor?:
           </CountryMap>
         </div>
       ) : result.isPending ? <Loading /> : result.isLoadingError ? (
-        <Empty title={t('error.load')} action={<Button onClick={() => result.refetch()}>{t('kit.again')}</Button>} />
+        <Failed again={result.refetch} />
       ) : cards.length === 0 ? (
         <Empty title={t(filters.saved ? 'explore.none_saved' : 'explore.none')} action={narrowed ? <Button kind="soft" onClick={clear}>{t(activeFilters ? 'filter.clear' : 'explore.all')}</Button> : undefined}>{t(filters.saved && !activeFilters ? 'explore.none_saved_text' : activeFilters ? 'explore.none_filters' : 'explore.none_text')}</Empty>
       ) : (

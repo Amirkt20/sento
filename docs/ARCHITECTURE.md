@@ -158,6 +158,9 @@ top says how old they are.
 - **What it shows** is kept by `src/api/kept.ts`: the last answer to five questions, in the browser of that person. Signing
   out removes it, and so does somebody else signing in. The guests of a venue are gone from its tablet after a day and a half.
 - **What is not kept** is anything that others can change meanwhile, first of all which tables are free.
+- **What did not load is never shown as nothing.** "Nobody has booked" and "we do not know" are different answers, and a
+  restaurant would send its cook home over the first one. So a screen says that something did not load, with a button to
+  try again. While another day loads, the old one stays dimmed and cannot be pressed.
 - **Nothing can be changed** without internet. Two waiters with a tablet each would seat two parties at one table, and the
   app says "No connection" instead of putting it right later.
 - **A dead line** often stays open without a word. The server says something every 25 seconds, so after 40 seconds of
