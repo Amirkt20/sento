@@ -202,6 +202,9 @@ launch.
 - **Notifications in native apps.** The web app has them. On an iPhone that takes a place on
   the home screen first; an app from the store would use Apple's and Google's own services.
 - **Confirming an email address.** Forgotten passwords are handled; proving an address at sign-up is not.
+- **Shared links on the large set-up.** Where the server also sends the page, a chat shows the name of
+  the place or the invitation that a link leads to. Behind CloudFront the page is a plain file, so every
+  link shows the same picture.
 - **Other hours for one day.** A venue can close for a day or a holiday, but New Year's Eve with
   one sitting at six still means changing the hours and changing them back.
 - **Moderating** names, menus, offers and pictures after a venue has been let in.

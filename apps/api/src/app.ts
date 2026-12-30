@@ -11,6 +11,7 @@ import { alcoholAccess, BRAND, discoverAround, SentoError, toLocal, venuePage, v
 import { live } from './live.ts';
 import { siteOf, takesMoney } from './config.ts';
 import { reachesGuests, resetMail, senderOf, type Mailer } from './mail.ts';
+import { previewOf } from './preview.ts';
 import { once } from './once.ts';
 import { PHOTO_BYTES } from './photos.ts';
 import * as S from './schemas.ts';
@@ -74,10 +75,10 @@ export async function makeApp(s: Services, mailer: Mailer): Promise<FastifyInsta
     request.log.error(error);
     void reply.code(500).send({ error: { code: 'server', message: 'Something went wrong on our side', data: {} } });
   });
-  let page: Awaited<ReturnType<typeof web>> = () => false;
-  app.setNotFoundHandler((request, reply) => {
-    if ((request.method === 'GET' || request.method === 'HEAD') && page(request.url, request.headers.accept, reply)) return;
-    void reply.code(404).send({ error: { code: 'not_found', message: 'No such page', data: {} } });
+  let page: Awaited<ReturnType<typeof web>> = async () => false;
+  app.setNotFoundHandler(async (request, reply) => {
+    if ((request.method === 'GET' || request.method === 'HEAD') && await page(request.url, request.headers.accept, reply)) return reply;
+    return reply.code(404).send({ error: { code: 'not_found', message: 'No such page', data: {} } });
   });
 
   await app.register(helmet, { contentSecurityPolicy: { directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] } } });
@@ -98,7 +99,7 @@ export async function makeApp(s: Services, mailer: Mailer): Promise<FastifyInsta
     void reply.header('content-encoding', encoding).removeHeader('content-length');
     return encoding === 'br' ? brotliCompressSync(payload, { params: { [constants.BROTLI_PARAM_QUALITY]: 1 } }) : gzipSync(payload, { level: 1 });
   });
-  if (config.WEB_DIR) page = await web(app, config.WEB_DIR, { samples: config.SAMPLE_VENUES });
+  if (config.WEB_DIR) page = await web(app, config.WEB_DIR, { samples: config.SAMPLE_VENUES, origin: siteOf(config), about: (path) => previewOf(s, path) });
   await app.register(swagger, {
     openapi: {
       openapi: '3.1.0',

@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Answer, GuestReservation, Invitation, VenueDay } from '@sento/core';
+import { previewOf } from '../src/preview.ts';
 import { evening, FRIDAY, makeOwner, makeWorld, request, tableFor, type World } from './world.ts';
 
 let w: World;
@@ -30,6 +31,8 @@ describe('a link for friends', () => {
     const seen = await look(link);
     expect(seen.body).toMatchObject({ host: 'Sam', party: 4, open: true, venue: { name: 'Rook & Rund', town: 'Amsterdam' }, table: { id: r.tableId }, people: [{ id: 'host', name: 'Sam', coming: true }], mine: null });
     expect(JSON.stringify(seen.body)).not.toMatch(/deposit|code|email|diets|guestId/);
+    // The same in the group chat, before anybody opens it.
+    expect(await previewOf(w.s, `/join/${link}`)).toEqual({ title: 'Sam invites you to Rook & Rund', text: 'Friday 8 January at 19:00, Oude Pijp, Amsterdam. Say whether you are coming, and pick your chair.' });
   });
 
   it('lets them answer without an account, take a chair, and change their mind', async () => {

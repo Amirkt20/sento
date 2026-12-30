@@ -62,7 +62,7 @@ function words({ title, ticket: t, body, button, note, why }: Letter, sender: Se
 }
 
 /** Names come from guests and venues, and a mail is a page like any other. */
-const esc = (text: string): string => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+export const esc = (text: string): string => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 const [CANDLE, AUBERGINE, POMEGRANATE] = ['#ffb04f', '#2a1030', '#c8193c'];
 const DISPLAY = `font-family:Gabarito,'Trebuchet MS','Segoe UI',sans-serif;font-weight:800;`;

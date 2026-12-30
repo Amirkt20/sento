@@ -43,10 +43,14 @@ export function Chairs({ table, people, mine, onPick }: { table: FloorTable; peo
 }
 
 /** Copies when it may, and otherwise shows the text to copy by hand. */
+/** On a phone the link goes straight to a chat. Everywhere else it is copied. */
 export function CopyButton({ text, label, done }: { text: string; label: string; done: string }) {
   const say = useSay();
   const t = useText();
   const [byHand, setByHand] = useState(false);
+  if (typeof navigator.share === 'function' && matchMedia('(pointer: coarse)').matches) {
+    return <Button wide kind="soft" icon="link" onClick={() => void navigator.share({ url: text }).catch(() => {})}>{t('invite.share')}</Button>;
+  }
   return (
     <>
       <Button wide kind="soft" icon="link" onClick={() => navigator.clipboard?.writeText(text).then(() => say(done, 'good'), () => setByHand(true)) ?? setByHand(true)}>{label}</Button>

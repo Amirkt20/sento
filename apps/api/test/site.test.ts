@@ -30,7 +30,8 @@ beforeAll(async () => {
   await admin.query(`CREATE DATABASE ${name}`);
   folder = await mkdtemp(join(tmpdir(), 'sento-web-'));
   await mkdir(join(folder, 'assets'));
-  await writeFile(join(folder, 'index.html'), '<!doctype html><title>Sento</title><div id="root"></div>');
+  const og = (name: string, value: string) => `<meta property="og:${name}" content="${value}" />`;
+  await writeFile(join(folder, 'index.html'), `<!doctype html><title>Sento</title>${og('title', 'Sit where you want')}${og('description', 'Any table')}${og('image', '/share.png')}<div id="root"></div>`);
   await writeFile(join(folder, 'assets/app-abc123.js'), 'console.log("hello")');
   await writeFile(join(folder, 'assets/app-abc123.js.gz'), gzipSync('console.log("hello")'));
   await writeFile(join(folder, 'assets/text-abc123.woff2'), 'letters');
@@ -109,6 +110,21 @@ describe('one program and one database', () => {
     expect(session.operator).toBe(true);
     expect(session.venues.length).toBeGreaterThan(70);
   }, 40_000);
+
+  it('say in a chat what a shared link leads to', async () => {
+    const seen = async (path: string, accept = '*/*') => {
+      const r = await fetch(base + path, { headers: { accept, 'accept-encoding': 'identity' } });
+      const html = await r.text();
+      return [r.status, ...['title', 'description', 'image'].map((x) => new RegExp(`og:${x}" content="([^"]*)"`).exec(html)?.[1])];
+    };
+    // The picture needs its whole address, or a chat leaves it out.
+    const picture = expect.stringMatching(/^http:\/\/\S+\/share\.png$/) as string;
+    expect(await seen('/')).toEqual([200, 'Sit where you want', 'Any table', picture]);
+    expect(await seen('/venue/eu_rookrund')).toEqual([200, 'Rook &#38; Rund', 'Oude Pijp, Amsterdam. Choose your own table. A sample place, to show how it works.', picture]);
+    // A place that is not there, or not open yet, is not given away.
+    for (const path of ['/venue/eu_nothing', '/venue/nonsense', '/join/eu_nothing', '/join/%22%3E%3Cb%3E']) expect([path, ...await seen(path)]).toEqual([path, 200, 'Sit where you want', 'Any table', picture]);
+    expect((await seen('/wp-admin'))[0]).toBe(404);
+  });
 });
 
 describe('settings', () => {

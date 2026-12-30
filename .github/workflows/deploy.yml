@@ -67,6 +67,8 @@ jobs:
           npm ci
           npm run build -w @sento/web
           bucket="$(tofu -chdir=infra/terraform output -raw web_bucket)"
+          # A chat that shows a link only takes a picture with its whole address.
+          sed -i 's|property="og:image" content="/|property="og:image" content="https://${{ vars.DOMAIN }}/|' apps/web/dist/index.html
           # CloudFront makes small copies itself.
           find apps/web/dist \( -name '*.br' -o -name '*.gz' \) -delete
           # New files first, the page that names them last. Old files stay for people who still have the old page open.

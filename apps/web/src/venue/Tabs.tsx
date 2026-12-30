@@ -9,11 +9,13 @@ import { FloorEditor } from '../floor/FloorEditor.tsx';
 import { FloorPlan } from '../floor/FloorPlan.tsx';
 import { Receipt } from '../guest/Booking.tsx';
 import { toggled } from '../guest/Onboarding.tsx';
+import { CopyButton } from '../guest/Party.tsx';
 import { useFormats, useText } from '../i18n/index.tsx';
 import { Icon } from '../ui/Icon.tsx';
 import { Button, Chip, Empty, Field, IconButton, Loading, Segmented, Stepper, Switch, useRun, useSay } from '../ui/kit.tsx';
 import { NotifySwitch } from '../ui/Notify.tsx';
 import { shrink } from '../ui/picture.ts';
+import { QrCode } from '../ui/QrCode.tsx';
 import { ClosedSection } from './Closed.tsx';
 import { parseAmount } from './Tonight.tsx';
 
@@ -194,6 +196,25 @@ export function OffersTab({ venue, market }: TabProps) {
   );
 }
 
+/** Where a venue sends its own guests: from its website, from Instagram, from a code on the door. */
+function OwnPage({ venue }: { venue: Venue }) {
+  const t = useText();
+  const box = useRef<HTMLDivElement>(null);
+  const url = `${location.origin}/venue/${venue.id}`;
+  const save = () => {
+    const file = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(box.current!.querySelector('svg')!)], { type: 'image/svg+xml' }));
+    Object.assign(document.createElement('a'), { href: file, download: `${venue.name}.svg` }).click();
+    setTimeout(() => URL.revokeObjectURL(file), 1000);
+  };
+  return (
+    <section><h3>{t('page.title')}</h3><p className="hint">{t('page.text')}</p>
+      <div className="own-page" ref={box}><QrCode value={url} label={t('page.qr')} />
+        <div><a className="text-link" href={url} target="_blank" rel="noreferrer">{url.replace(/^https?:\/\//, '')}</a><p className="hint">{t('page.print')}</p><Button kind="text" onClick={save}>{t('page.save')}</Button></div></div>
+      <CopyButton text={url} label={t('invite.copy')} done={t('page.copied')} />
+    </section>
+  );
+}
+
 const ROLES: VenueRole[] = ['host', 'manager', 'owner'];
 
 /** Money and people, for owners on a real server. */
@@ -310,6 +331,7 @@ export function SettingsTab({ venue, market }: TabProps) {
         <h3>{t('set.features')}</h3><div className="chips">{VENUE_FEATURES.map((x) => <Chip key={x} on={s.features.includes(x)} onClick={() => set({ features: toggled(s.features, x) })}>{t(`feature.${x}`)}</Chip>)}</div>
         <h3>{t('set.diets')}</h3><div className="chips">{DIETS.map((x) => <Chip key={x} on={s.diets.includes(x)} onClick={() => set({ diets: toggled(s.diets, x) })}>{t(`diet.${x}`)}</Chip>)}</div></section>
       <PhotosSection venue={venue} />
+      {real ? <OwnPage venue={venue} /> : null}
       {real ? <OwnerSections venue={venue} real={real} /> : null}
       <div className="save-bar" data-on={s !== start || undefined}><Button busy={busy} disabled={s === start} onClick={() => run(async () => {
         await save.mutateAsync(s);

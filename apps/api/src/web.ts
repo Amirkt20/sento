@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import files from '@fastify/static';
 import type { FastifyInstance, FastifyReply } from 'fastify';
+import { esc } from './letter.ts';
 
 /** What the page may load and from where. The same list as at the edge: a test compares it with infra/terraform/modules/edge. */
 export const PAGE_POLICY = [
@@ -23,11 +24,21 @@ const PAGE_HEADERS = {
   'cross-origin-resource-policy': 'same-origin',
 };
 
+/** What a chat shows of a link that somebody shares. */
+export interface Preview {
+  title: string;
+  text: string;
+  /** A path on this site. */
+  picture?: string | undefined;
+}
+
 /**
  * The web app, served by the API itself. For a site that is one program and one
  * database. On a large one the same files stand on a CDN and this stays off.
  */
-export async function web(app: FastifyInstance, folder: string, { samples }: { samples: boolean }): Promise<(url: string, accept: string | undefined, reply: FastifyReply) => boolean> {
+export async function web(
+  app: FastifyInstance, folder: string, { samples, origin, about }: { samples: boolean; origin: string; about: (path: string) => Promise<Preview | null> },
+): Promise<(url: string, accept: string | undefined, reply: FastifyReply) => Promise<boolean>> {
   const root = resolve(folder);
   // Nobody should find an invented restaurant with a search engine.
   const headers = { ...PAGE_HEADERS, ...(samples ? { 'x-robots-tag': 'noindex' } : {}) };
@@ -42,13 +53,19 @@ export async function web(app: FastifyInstance, folder: string, { samples }: { s
       if (name.endsWith('.woff2')) void reply.header('access-control-allow-origin', '*');
     },
   });
-  const page = readFileSync(resolve(root, 'index.html'));
-  const tag = `"${createHash('sha256').update(page).digest('base64url').slice(0, 16)}"`;
+  // A chat only takes a picture with its whole address.
+  const page = readFileSync(resolve(root, 'index.html'), 'utf8').replace('property="og:image" content="/', `property="og:image" content="${esc(origin)}/`);
+  const filled = ({ title, text, picture }: Preview): string => [['og:title', title], ['og:description', text], ...(picture ? [['og:image', origin + picture]] : [])]
+    .reduce((html, [name, value]) => html.replace(new RegExp(`(property="${name}" content=")[^"]*`), (_, start: string) => start + esc(value!)), page);
   // One page, many addresses: /booking/eu_..., /venue-app and so on. The app reads the address itself.
-  return (url, accept, reply) => {
+  return async (url, accept, reply) => {
     const path = url.split('?')[0]!;
-    if (path.startsWith('/v1/') || path.split('/').pop()!.includes('.') || !(accept ?? '').includes('text/html')) return false;
-    void reply.code(200).headers({ ...headers, 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', etag: tag }).send(page);
+    if (path.startsWith('/v1/') || path.split('/').pop()!.includes('.')) return false;
+    // A chat that looks up a link to show what it is does not say that it wants a page. Browsers do.
+    if (!(accept ?? '').includes('text/html') && !/^\/((venue|join)\/[^/]+)?$/.test(path)) return false;
+    const preview = await about(path).catch(() => null);
+    const html = preview ? filled(preview) : page;
+    void reply.code(200).headers({ ...headers, 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', etag: `"${createHash('sha256').update(html).digest('base64url').slice(0, 16)}"` }).send(html);
     return true;
   };
 }

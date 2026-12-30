@@ -224,6 +224,7 @@ test('an owner opens a new bar, the operator lets it in, a colleague joins, and 
 
   // A picture, through the real upload.
   await owner.page.getByRole('button', { name: 'Settings' }).click();
+  await expect(owner.page.locator('.own-page').getByRole('link')).toHaveAttribute('href', /^http:\/\/localhost:4000\/venue\/eu_/);
   const png = await owner.page.evaluate(async () => {
     const c = Object.assign(document.createElement('canvas'), { width: 2400, height: 1600 });
     const g = c.getContext('2d')!;

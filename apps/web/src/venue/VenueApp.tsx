@@ -25,7 +25,7 @@ const EDITORS: VenueRole[] = ['manager', 'owner'];
 /** `for` is who may open it. The server checks the same thing; this only keeps closed doors out of sight. */
 const TABS: { name: Tab; icon: IconName; for: VenueRole[] }[] = [
   { name: 'tonight', icon: 'table', for: ['host', 'manager', 'owner'] }, { name: 'plan', icon: 'edit', for: EDITORS }, { name: 'menu', icon: 'list', for: EDITORS },
-  { name: 'offers', icon: 'gift', for: EDITORS }, { name: 'settings', icon: 'wallet', for: ['owner'] }, { name: 'insights', icon: 'chart', for: EDITORS },
+  { name: 'offers', icon: 'gift', for: EDITORS }, { name: 'settings', icon: 'gear', for: ['owner'] }, { name: 'insights', icon: 'chart', for: EDITORS },
 ];
 
 function RoomThumb({ floor }: { floor: Floor }) {
