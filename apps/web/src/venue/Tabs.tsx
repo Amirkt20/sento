@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  addDays, currencyDigits, depositFor, DIETS, isAlcoholic, PHOTO_LIMIT, SentoError, SERVICE_KEYS, suggestAverage, toLocal, VENUE_FEATURES,
+  addDays, currencyDigits, depositFor, DIETS, isAlcoholic, nextDay, offersAhead, PHOTO_LIMIT, SentoError, SERVICE_KEYS, suggestAverage, toLocal, VENUE_FEATURES,
   type Market, type MenuItem, type MenuSection, type Offer, type Photo, type RealWorld, type ServiceHours, type ServiceKey, type Venue, type VenueRole, type VenueSettings,
 } from '@sento/core';
 import { useAction, useApi, useInsights } from '../api/context.tsx';
@@ -13,6 +13,7 @@ import { CopyButton } from '../guest/Party.tsx';
 import { useFormats, useText } from '../i18n/index.tsx';
 import { Icon } from '../ui/Icon.tsx';
 import { Button, Chip, Empty, Field, IconButton, Loading, Segmented, Stepper, Switch, useRun, useSay } from '../ui/kit.tsx';
+import { useOfferDates, WEEK } from '../ui/hours.ts';
 import { NotifySwitch } from '../ui/Notify.tsx';
 import { shrink } from '../ui/picture.ts';
 import { QrCode } from '../ui/QrCode.tsx';
@@ -172,7 +173,11 @@ export function OffersTab({ venue, market }: TabProps) {
   const [busy, run] = useRun();
   const save = useAction((a, o: Offer) => a.saveOffer(venue.id, o), TOUCH);
   const remove = useAction((a, oid: string) => a.removeOffer(venue.id, oid), TOUCH);
-  const live = venue.offers.filter((o) => o.to >= today);
+  const live = offersAhead(venue.offers, today);
+  const dates = useOfferDates();
+  /** Weekdays only mean something when there is more than one day to choose from. */
+  const tidy = ({ days, ...o }: Offer): Offer => (days?.length && days.length < 7 && o.from < o.to ? { ...o, days } : o);
+  const never = draft !== null && nextDay(tidy(draft), draft.from) === null;
   const reach = useInsights(venue.id).data?.followers;
   return (
     <div className="edit-page">
@@ -180,7 +185,7 @@ export function OffersTab({ venue, market }: TabProps) {
         <form className="offer-form" onSubmit={(e) => {
           e.preventDefault();
           void run(async () => {
-            await save.mutateAsync(draft);
+            await save.mutateAsync(tidy(draft));
             setDraft(null);
             say(t('offer.live'), 'good');
           });
@@ -192,16 +197,24 @@ export function OffersTab({ venue, market }: TabProps) {
             <Field label={t('offer.from')}>{(fid) => <input id={fid} type="date" required min={today} value={draft.from} onChange={(e) => setDraft({ ...draft, from: e.target.value, to: e.target.value > draft.to ? e.target.value : draft.to })} />}</Field>
             <Field label={t('offer.to')}>{(fid) => <input id={fid} type="date" required min={draft.from} value={draft.to} onChange={(e) => setDraft({ ...draft, to: e.target.value })} />}</Field>
           </div>
-          <div className="chips">{services.map((s) => <Chip key={s} on={draft.services.includes(s)} onClick={() => setDraft({ ...draft, services: toggled(draft.services, s) })}>{t(`service.${s}`)}</Chip>)}</div>
+          {draft.from < draft.to ? (
+            <div className="field"><b>{t('offer.days')}</b>
+              <div className="weekdays" role="group" aria-label={t('offer.days')}>{WEEK.map((d) => (
+                <button key={d} type="button" aria-pressed={draft.days?.includes(d) ?? false} aria-label={f.weekday(d, 'long')} onClick={() => setDraft({ ...draft, days: toggled(draft.days ?? [], d) })}>{f.weekday(d, 'short')}</button>
+              ))}</div>
+              <p className={never ? 'error' : 'hint'} role={never ? 'alert' : undefined}>{never ? t('offer.never') : draft.days?.length ? t('offer.reads', { when: dates(tidy(draft), today) }) : t('offer.days_hint')}</p></div>
+          ) : null}
+          <div className="field"><b>{t('offer.meals')}</b>
+            <div className="chips" role="group" aria-label={t('offer.meals')}>{services.map((s) => <Chip key={s} on={draft.services.includes(s)} onClick={() => setDraft({ ...draft, services: toggled(draft.services, s) })}>{t(`service.${s}`)}</Chip>)}</div></div>
           <div className="offer-photo">{draft.photo ? <><img src={api.photoUrl(draft.photo)} width={draft.photo.width} height={draft.photo.height} alt={t('offer.photo')} /><Button kind="text" icon="trash" onClick={() => setDraft({ ...draft, photo: null })}>{t('offer.photo_remove')}</Button></>
             : <PickPicture venueId={venue.id} label={t('offer.photo_add')} onPhotos={([photo]) => setDraft((d) => d && { ...d, photo: photo ?? null })} />}</div>
-          <div className="two-buttons"><Button kind="line" onClick={() => setDraft(null)}>{t('kit.cancel')}</Button><Button type="submit" busy={busy} disabled={!draft.title.trim() || !draft.body.trim() || !draft.services.length}>{t('offer.publish')}</Button></div>
+          <div className="two-buttons"><Button kind="line" onClick={() => setDraft(null)}>{t('kit.cancel')}</Button><Button type="submit" busy={busy} disabled={!draft.title.trim() || !draft.body.trim() || !draft.services.length || never}>{t('offer.publish')}</Button></div>
         </form>
       ) : <div className="stack"><Button icon="plus" onClick={() => setDraft(empty())}>{t('offer.new')}</Button><p className="hint">{reach ? t('offer.reach', { n: reach }) : t('offer.reach_none')}</p></div>}
       {live.length === 0 && !draft ? <Empty title={t('offer.none')}>{t('offer.none_text')}</Empty> : null}
       <ul className="offer-list">{live.map((o) => (
         <li key={o.id} className="offer wide" data-kind={o.kind}>
-          <small><Icon name={o.kind === 'event' ? 'ticket' : 'gift'} size={15} />{f.parts(o.from === o.to ? f.day(o.from, today) : t('offer.range', { from: f.day(o.from, today), to: f.day(o.to, today) }), f.list(o.services.map((s) => t(`service.${s}`))))}</small>
+          <small><Icon name={o.kind === 'event' ? 'ticket' : 'gift'} size={15} />{f.parts(dates(o, today), f.list(o.services.map((s) => t(`service.${s}`))))}</small>
           {o.photo ? <img src={api.photoUrl(o.photo)} width={o.photo.width} height={o.photo.height} alt="" /> : null}<b dir="auto">{o.title}</b><span dir="auto">{o.body}</span>
           <div className="offer-tools"><IconButton icon="edit" label={t('offer.edit')} onClick={() => setDraft(o)} /><IconButton icon="trash" label={t('offer.remove')} onClick={() => remove.mutate(o.id)} /></div>
         </li>

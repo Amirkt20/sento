@@ -137,8 +137,12 @@ export async function keepSamplesFresh(s: Services): Promise<void> {
       }
       await insertAll(db, market, bookingsOf(venue, market, today, SAMPLE_DAYS.daysAhead + 1, s.now()));
       await forgetOld(db, venue.id, addDays(today, -SAMPLE_DAYS.daysBack));
+      // What somebody published here themselves stays as it is.
       const fresh = new Map(venue.offers.map((o) => [o.id, o]));
-      const offers = rows[0].offers.map((o) => (o.to < today && fresh.has(o.id) ? { ...o, from: fresh.get(o.id)!.from, to: fresh.get(o.id)!.to } : o));
+      const before = (o: Offer) => /_o\d$/.test(o.id); // from when no offer could come back every week
+      const offers = rows[0].offers.some(before)
+        ? [...rows[0].offers.filter((o) => !before(o)), ...venue.offers]
+        : rows[0].offers.map((o) => (o.to < today && fresh.has(o.id) ? { ...fresh.get(o.id)!, photo: o.photo ?? null } : o));
       if (JSON.stringify(offers) !== JSON.stringify(rows[0].offers)) await db.query(`UPDATE venues SET doc = jsonb_set(doc, '{offers}', $2) WHERE id = $1`, [venue.id, JSON.stringify(offers)]);
       db.emit(channelFor.venue(venue.id), { type: 'venue', venueId: venue.id });
     });

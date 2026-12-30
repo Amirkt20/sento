@@ -1,6 +1,19 @@
 import type { Drink, Mood, Offer, ServiceKey, Surface, Taste, Venue, VenueFeature, VenueKind } from '@sento/core';
 import type { TemplateName } from './floors.ts';
 
+/** An offer or event that starts and ends so many days from now. With `week` it comes back on those days, 0 is Sunday. */
+export interface SampleOffer {
+  kind: Offer['kind'];
+  title: string;
+  body: string;
+  days: [from: number, to: number];
+  week?: number[];
+  services: ServiceKey[];
+}
+/** For what a place does all year round. */
+export const ALWAYS: SampleOffer['days'] = [0, 120];
+export const WORKDAYS = [1, 2, 3, 4, 5];
+
 /** A sample place in a few lines. The rest follows from these: hours, deposit, menu and the drawing on its card. */
 export interface Sketch {
   id: string;
@@ -25,7 +38,7 @@ export interface Sketch {
   /** One long evening with one menu. */
   tasting?: boolean;
   dry?: boolean;
-  offer?: { kind: Offer['kind']; title: string; body: string; days: [from: number, to: number]; services: ServiceKey[] };
+  offer?: SampleOffer;
 }
 
 // Invented, all of them: none of these restaurants or bars exists. The
@@ -60,12 +73,12 @@ export const SKETCHES: Sketch[] = [
     about: 'The rice table as a grandmother in Bandung would lay it: eighteen dishes, and she counts.',
     tastes: ['rijsttafel'], drinks: ['beer', 'wine', 'zero'], features: ['step_free', 'kids', 'private_room', 'terrace'],
     avg: 42, tier: 'smart', stars: [4.8, 1754], room: 'long_room', surface: 'tile', north: 20,
-    offer: { kind: 'event', title: 'Sunday rice table', body: 'All eighteen dishes, served from one o’clock, at one long table.', days: [1, 1], services: ['lunch'] } },
+    offer: { kind: 'event', title: 'Sunday rice table', body: 'All eighteen dishes, served from one o’clock, at one long table.', days: ALWAYS, week: [0], services: ['lunch'] } },
   { id: 'eu_rossozeeheld', town: 'The Hague', area: 'Zeeheldenkwartier', at: [52.0832, 4.2951], name: 'Rosso Zeeheld',
     about: 'Red sauce, paper tablecloths, and a grandmother who is real and has opinions.',
     tastes: ['pasta', 'pizza'], drinks: ['wine', 'negroni'], features: ['kids', 'bikes'],
     avg: 34, stars: [4.5, 2120], room: 'bistro', surface: 'check',
-    offer: { kind: 'offer', title: 'Family table', body: 'Meatballs on the house for parties of six or more.', days: [0, 6], services: ['dinner'] } },
+    offer: { kind: 'offer', title: 'Family table', body: 'Meatballs on the house for parties of six or more.', days: ALWAYS, week: [0, 1, 2, 3], services: ['dinner'] } },
   { id: 'eu_stadsmoes', town: 'The Hague', area: 'Archipelbuurt', at: [52.0943, 4.3028], name: 'Stadsmoes',
     about: 'Vegetables from plots you can see from the tram. Soup at lunch, five courses at night.',
     tastes: ['garden', 'brunch'], drinks: ['wine', 'zero'], features: ['terrace', 'step_free', 'dogs'],
@@ -106,7 +119,7 @@ export const SKETCHES: Sketch[] = [
     about: 'Wines that made themselves, more or less. Ask for the cloudy one.',
     drinks: ['wine', 'sparkling', 'zero'], moods: ['wine_bar', 'quiet'], features: ['terrace', 'step_free', 'dogs'],
     avg: 29, tier: 'smart', stars: [4.7, 744], room: 'lounge', surface: 'walnut', north: 10,
-    offer: { kind: 'event', title: 'Growers’ Tuesday', body: 'Six wines, one farm, and the farmer. Starts at seven.', days: [2, 2], services: ['late'] } },
+    offer: { kind: 'event', title: 'Growers’ Tuesday', body: 'Six wines, one farm, and the farmer. Starts at seven.', days: ALWAYS, week: [2], services: ['late'] } },
   { id: 'eu_sora', town: 'Eindhoven', area: 'Strijp S', at: [51.4474, 5.4593], name: 'Sora',
     about: 'Seventeen courses across one long counter. The chef faces you the whole time.',
     tastes: ['sushi', 'seafood'], drinks: ['sake', 'sparkling'], features: ['open_kitchen'],
@@ -143,12 +156,12 @@ export const SKETCHES: Sketch[] = [
     about: 'Beside the oldest bridge in the country. Trout from the hills, mussels from the sea.',
     tastes: ['seafood', 'dutch'], drinks: ['wine', 'beer'], features: ['terrace', 'waterside', 'view', 'step_free'],
     avg: 45, tier: 'smart', stars: [4.7, 1284], room: 'quay', surface: 'marble', north: 95,
-    offer: { kind: 'offer', title: 'Bridge lunch', body: 'Soup, fish and a glass of Limburg white or apple juice for €27.', days: [0, 6], services: ['lunch'] } },
+    offer: { kind: 'offer', title: 'Bridge lunch', body: 'Soup, fish and a glass of Limburg white or apple juice for €27.', days: ALWAYS, week: WORKDAYS, services: ['lunch'] } },
   { id: 'eu_mergel', town: 'Maastricht', area: 'Jekerkwartier', at: [50.8451, 5.6921], name: 'Mergel',
     about: 'Seven courses in a cellar cut from marlstone. The river Jeker runs behind the wall; you can hear it.',
     tastes: ['garden', 'steak', 'seafood'], drinks: ['wine', 'sparkling'], features: ['private_room', 'open_kitchen'],
     avg: 135, tier: 'fine', stars: [4.9, 421], room: 'fine', surface: 'marble', tasting: true,
-    offer: { kind: 'event', title: 'Asparagus, early', body: 'The first white asparagus of the year in four of the seven courses.', days: [0, 9], services: ['dinner'] } },
+    offer: { kind: 'event', title: 'Out of the caves', body: 'Mushrooms grown in the marlstone caves outside town, in four of the seven courses.', days: [0, 9], services: ['dinner'] } },
   { id: 'eu_zuurzoet', town: 'Maastricht', area: 'Binnenstad', at: [50.8496, 5.6927], name: 'Zuur & Zoet',
     about: 'Zoervleis, three days in vinegar and apple syrup. Your grandmother’s, if she came from here.',
     tastes: ['dutch', 'steak'], drinks: ['beer', 'wine'], features: ['terrace', 'kids', 'dogs'],
@@ -169,7 +182,7 @@ export const SKETCHES: Sketch[] = [
     about: 'A brown café that has seen six carnivals too many and is ready for the next one.',
     drinks: ['beer', 'jenever'], moods: ['pub', 'live_music'], features: ['dogs', 'live_music', 'terrace'],
     avg: 18, stars: [4.6, 1975], room: 'pub', surface: 'oak', north: 45,
-    offer: { kind: 'event', title: 'Accordion night', body: 'Bring your voice. The words are on the beer mats.', days: [3, 3], services: ['late'] } },
+    offer: { kind: 'event', title: 'Accordion night', body: 'Bring your voice. The words are on the beer mats.', days: ALWAYS, week: [4], services: ['late'] } },
   { id: 'eu_sjatoo', town: 'Maastricht', area: 'Wyck', at: [50.8492, 5.7022], name: 'Sjatoo', kind: 'bar',
     about: 'Two hundred bottles, half of them from slopes you can see from the roof.',
     drinks: ['wine', 'sparkling'], moods: ['wine_bar', 'quiet'], features: ['terrace', 'step_free', 'dogs'],
@@ -210,7 +223,7 @@ export const SKETCHES: Sketch[] = [
     about: 'Down eleven steps to a small stage and a room that knows when to be quiet.',
     drinks: ['whisky', 'wine', 'beer', 'zero'], moods: ['live_music', 'quiet'], features: ['live_music'],
     avg: 31, stars: [4.8, 957], room: 'cabaret', surface: 'walnut',
-    offer: { kind: 'event', title: 'Open bandstand', body: 'Bring a horn. Sign up at eight, first set at nine.', days: [1, 1], services: ['late'] } },
+    offer: { kind: 'event', title: 'Open bandstand', body: 'Bring a horn. Sign up at eight, first set at nine.', days: ALWAYS, week: [3], services: ['late'] } },
   { id: 'eu_stuwwal', town: 'Nijmegen', area: 'Bottendaal', at: [51.8395, 5.858], name: 'Stuwwal',
     about: 'On the only hill for miles, and proud of it. Everything is cooked over beech.',
     tastes: ['steak', 'garden'], drinks: ['wine', 'beer'], features: ['terrace', 'dogs', 'step_free'],

@@ -1,5 +1,5 @@
 import type pg from 'pg';
-import { MINUTE, politeTime, SentoError, toLocal, type Market, type Offer, type SavedPlace, type Venue, type VenueState } from '@sento/core';
+import { MINUTE, nextDay, politeTime, SentoError, toLocal, type Market, type Offer, type SavedPlace, type Venue, type VenueState } from '@sento/core';
 import { regionOf, type Databases } from './db.ts';
 import { transaction, type Tx } from './tx.ts';
 import type { User } from './users.ts';
@@ -67,7 +67,7 @@ export class Saved {
       await tx.query('UPDATE jobs SET done_at = now(), last_error = NULL WHERE id = $1', [jobId]);
       const today = toLocal(now, timeZone).date;
       // As it reads now, and only what is still to come.
-      const title = first ? v.offers.filter((o) => payload.offers.includes(o.id) && o.to >= today).map((o) => o.title).join(' + ') : payload.title;
+      const title = first ? v.offers.filter((o) => payload.offers.includes(o.id) && nextDay(o, today)).map((o) => o.title).join(' + ') : payload.title;
       if (!title || v.state !== 'open') return null;
       const { rows } = await tx.query<{ user_id: string }>('SELECT user_id FROM saved WHERE venue_id = $1 AND news AND user_id > $2 ORDER BY user_id LIMIT $3', [venueId, first ? '' : payload.after, AT_ONCE]);
       for (const { user_id } of rows) tx.notify(user_id, 'offer', { venueId, venueName: v.name, reservationId: null, title }, now);

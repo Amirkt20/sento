@@ -3,10 +3,11 @@ import { nearestOpenings, type Opening } from './availability.ts';
 import type { DiscoverQuery, DiscoverResult, TownCount, VenueCard, VenuePage } from './contracts.ts';
 import { depositFor } from './deposit.ts';
 import { asCrowFlies, distanceMetres, middleOf } from './geo.ts';
+import { offerOn, offersAhead } from './offers.ts';
 import { averageRating, score, sortRanked, type GuestTaste, type Reason } from './ranking.ts';
 import { hasSun, terracesOf, type Terrace } from './sun.ts';
 import { HOUR, toInstant, toLocal } from './time.ts';
-import type { GuestProfile, LatLng, Market, Offer, Venue } from './types.ts';
+import type { GuestProfile, LatLng, Market, Venue } from './types.ts';
 
 export type Viewer = GuestTaste & Pick<GuestProfile, 'birthDate'>;
 
@@ -16,10 +17,6 @@ export const ANYONE: Viewer = { tastes: [], drinks: [], moods: [], diets: [], bi
 export function viewerOf(profile: GuestProfile | null): Viewer {
   if (!profile) return ANYONE;
   return profile.drinksAlcohol === false ? { ...profile, drinks: ['zero'] } : profile;
-}
-
-export function offerOn(offers: readonly Offer[], date: string): Offer | null {
-  return offers.find((o) => o.from <= date && date <= o.to) ?? null;
 }
 
 /** What the list needs to know about a venue. The drawing and the menu are most of its weight, and nobody sees them here. */
@@ -66,6 +63,8 @@ export function discover(args: Nearby & { market: Market; viewer: Viewer; query:
   const name = query.name?.trim().toLowerCase();
   const from = query.from?.length ? query.from : [query.near];
   const sunny = (v: ListedVenue) => hasSun(v.terraces, v.location, wanted);
+  // A lunch deal says nothing to somebody who comes for dinner.
+  const special = (v: ListedVenue) => (v.offers.length ? offerOn(v.offers, query.date, nearestOpenings(openings(v.id), wanted, 1)[0]?.service) : null);
   const reach = within === null ? Infinity : asCrowFlies(within);
   // Somebody who asks for sushi tonight wants sushi, whatever they told us they like.
   const asked = <T>(now: readonly T[] | undefined, always: readonly T[]) => (now?.length ? now : always);
@@ -78,13 +77,13 @@ export function discover(args: Nearby & { market: Market; viewer: Viewer; query:
     .filter((v) => every(query.diets, v.diets) && every(query.features, v.features))
     .filter((v) => query.maxPrice === undefined || v.averagePerGuest <= query.maxPrice)
     .filter((v) => !name || [v.name, v.area, v.town].some((s) => s.toLowerCase().includes(name)))
-    .filter((v) => !query.offersOnly || offerOn(v.offers, query.date))
+    .filter((v) => !query.offersOnly || special(v))
     .filter((v) => distanceMetres(query.near, v.location) <= reach)
     .filter((v) => !query.sunny || sunny(v))
     .filter((v) => !query.openOnly || openings(v.id).some((o) => o.at === wanted && o.free > 0))
     .map((v) => score(v, taste, distanceMetres(query.near, v.location), {
       hasTable: openings(v.id).some((o) => o.free > 0 && Math.abs(o.at - wanted) <= HOUR),
-      offerToday: offerOn(v.offers, query.date) !== null,
+      offerToday: special(v) !== null,
     }));
 
   const cards = sortRanked(ranked, query.sort).slice(0, LIST_LIMIT).map(({ venue: v, reasons }): VenueCard => {
@@ -94,7 +93,7 @@ export function discover(args: Nearby & { market: Market; viewer: Viewer; query:
       features: v.features, tier: v.tier, averagePerGuest: v.averagePerGuest, currency: market.currency,
       rating: averageRating(v), ratingCount: v.ratingCount, look: v.look, ways: from.map((p) => distanceMetres(p, v.location)), sunny: sunny(v),
       deposit: depositFor(v.deposit, { party: query.party, service: at[0]?.service ?? 'dinner' }),
-      openings: at, closed: openings(v.id).length === 0, reasons: reasons.filter(news), offer: offerOn(v.offers, query.date), entryAge: entryAge(v, market), ...(v.sample ? { sample: true } : {}),
+      openings: at, closed: openings(v.id).length === 0, reasons: reasons.filter(news), offer: special(v), entryAge: entryAge(v, market), ...(v.sample ? { sample: true } : {}),
     };
   });
   return { access, within, total: ranked.length, cards };
@@ -139,6 +138,6 @@ export function venuePage(venue: Venue, market: Market, viewer: Viewer, now: num
   const { floors: _floors, ratingSum: _sum, ...rest } = venue;
   return {
     ...rest, market, access, rating: averageRating(venue), entryAge: entryAge(venue, market),
-    menu: menuFor(venue.menu, access), offers: venue.offers.filter((o) => o.to >= today),
+    menu: menuFor(venue.menu, access), offers: offersAhead(venue.offers, today),
   };
 }

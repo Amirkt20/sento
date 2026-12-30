@@ -1,8 +1,8 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ambienceOf, BRAND, businessDate, closedOn, depositFor, distanceMetres, freeCancelUntil, HOST, inSun, isAlcoholic, minutesOf, nearestOpenings, openings, overlaps, planChange, SentoError, stay, sunAt,
-  sunSpell, tablesOf, tableState, toInstant, toLocal, windowAt,
-  type ChangePlan, type Diet, type Floor, type FloorTable, type GuestProfile, type GuestReservation, type MenuSection, type Opening, type ServiceKey, type Sun, type VenuePage,
+  ambienceOf, BRAND, businessDate, closedOn, depositFor, distanceMetres, freeCancelUntil, HOST, inSun, isAlcoholic, mealFor, minutesOf, nearestOpenings, openings, overlaps,
+  planChange, SentoError, stay, sunAt, sunSpell, tablesOf, tableState, toInstant, toLocal, windowAt,
+  type ChangePlan, type Diet, type Floor, type FloorTable, type GuestProfile, type GuestReservation, type MenuSection, type Offer, type Opening, type ServiceKey, type Sun, type VenuePage,
 } from '@sento/core';
 import { useAction, useApi, useFloorDay, useNow, useVenue } from '../api/context.tsx';
 import { VenueTable } from '../art/Tabletop.tsx';
@@ -10,7 +10,7 @@ import { FloorPlan, type Look } from '../floor/FloorPlan.tsx';
 import { useFormats, useText } from '../i18n/index.tsx';
 import { useTitle } from '../ui/arrive.ts';
 import { glide, reveal } from '../ui/calm.ts';
-import { useHoursText } from '../ui/hours.ts';
+import { useDaysText, useHoursText, useOfferDates } from '../ui/hours.ts';
 import { Icon } from '../ui/Icon.tsx';
 import { Button, Chip, Empty, IconButton, Loading, Segmented, Stepper, useExplain, useRun, useSay } from '../ui/kit.tsx';
 import { NotifyOffer } from '../ui/Notify.tsx';
@@ -314,6 +314,22 @@ export function TablePicker({ venue, at: startAt, onLook, onJoin, change }: { ve
   );
 }
 
+/** An offer or event, when it is on, and a way to the tables of that evening. */
+function OfferBlock({ offer: o, venue: v, onTables }: { offer: Offer; venue: VenuePage; onTables: (at: number) => void }) {
+  const t = useText();
+  const f = useFormats();
+  const api = useApi();
+  const dates = useOfferDates();
+  const { timeZone } = v.market;
+  const first = mealFor(o, v, timeZone, api.now());
+  return (
+    <div className="offer wide" data-kind={o.kind}><small><Icon name={o.kind === 'event' ? 'ticket' : 'gift'} size={15} />{f.parts(t(o.kind === 'event' ? 'offer.event' : 'offer.offer'), f.list(o.services.map((s) => t(`service.${s}`))))}</small>
+      {o.photo ? <img src={api.photoUrl(o.photo)} width={o.photo.width} height={o.photo.height} alt="" /> : null}<b dir="auto">{o.title}</b><span dir="auto">{o.body}</span>
+      <p className="offer-when"><span><Icon name="calendar" size={17} />{dates(o, toLocal(api.now(), timeZone).date)}</span>
+        {first === null ? null : <button type="button" className="text-link" aria-label={t('offer.table_for', { title: o.title })} onClick={() => onTables(first)}>{t('offer.table')}</button>}</p></div>
+  );
+}
+
 /** Without a profile it is for somebody who has a link and no account yet. They see all of it, and `onJoin` is for when they want a table. */
 export function VenueScreen({ id, at, profile, onLook, onJoin }: { id: string; at?: number; profile: GuestProfile | null; onLook?: (look: Viewing) => void; onJoin?: () => void }) {
   const t = useText();
@@ -321,7 +337,18 @@ export function VenueScreen({ id, at, profile, onLook, onJoin }: { id: string; a
   const nav = useNav();
   const api = useApi();
   const hoursText = useHoursText();
+  const daysText = useDaysText();
   const venue = useVenue(id);
+  const screen = useRef<HTMLDivElement>(null);
+  /** The evening that somebody chose by pressing an event, and how many times they did that. */
+  const [evening, setEvening] = useState({ at, n: 0 });
+  useEffect(() => {
+    const heading = evening.n ? screen.current?.querySelector<HTMLElement>('.picker h2') : null;
+    if (!heading) return;
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+    heading.scrollIntoView({ behavior: glide() });
+  }, [evening]);
   useTitle(venue.data?.name);
   if (venue.isPending) return <Loading />;
   if (venue.isError) {
@@ -333,17 +360,9 @@ export function VenueScreen({ id, at, profile, onLook, onJoin }: { id: string; a
   const today = toLocal(api.now(), v.market.timeZone).date;
   const shut = (v.closed ?? []).filter((c) => c.to >= today).slice(0, 4);
   const special = (v.special ?? []).filter((s) => s.date >= today && !closedOn(v.closed, s.date)).slice(0, 4);
-  /** "Tue to Sun", or the days one by one when they do not follow each other. Nothing when it is all of them. */
-  const daysText = (days: number[]): string => {
-    const week = [1, 2, 3, 4, 5, 6, 0].filter((d) => days.includes(d));
-    const names = week.map((d) => f.weekday(d, 'short'));
-    if (week.length === 7) return '';
-    const inARow = week.length > 2 && week.every((d, i) => i === 0 || (d || 7) === (week[i - 1]! || 7) + 1);
-    return inARow ? t('offer.range', { from: names[0]!, to: names.at(-1)! }) : f.list(names);
-  };
   const clock = (time: string) => f.time(Date.UTC(2026, 0, 1, 0, minutesOf(time)), { timeZone: 'UTC' });
   return (
-    <div className="screen venue-screen">
+    <div className="screen venue-screen" ref={screen}>
       <div className="venue-art"><VenueTable look={v.look} variant={v.name.length} /><IconButton icon="back" label={t('kit.back')} onClick={nav.back} />{profile ? <SaveButton id={v.id} name={v.name} /> : null}</div>
       <div className="venue-intro"><div className="venue-head">
         <h1>{v.name}</h1>
@@ -354,9 +373,9 @@ export function VenueScreen({ id, at, profile, onLook, onJoin }: { id: string; a
         {profile ? <NewsSwitch id={v.id} /> : null}
         {v.about ? <p className="about" dir="auto">{v.about}</p> : null}
       </div>
-      {v.offers.map((o) => <div key={o.id} className="offer wide" data-kind={o.kind}><small><Icon name={o.kind === 'event' ? 'ticket' : 'gift'} size={15} />{f.parts(t(o.kind === 'event' ? 'offer.event' : 'offer.offer'), f.list(o.services.map((s) => t(`service.${s}`))))}</small>{o.photo ? <img src={api.photoUrl(o.photo)} width={o.photo.width} height={o.photo.height} alt="" /> : null}<b dir="auto">{o.title}</b><span dir="auto">{o.body}</span></div>)}</div>
+      {v.offers.map((o) => <OfferBlock key={o.id} offer={o} venue={v} onTables={(first) => setEvening({ at: first, n: evening.n + 1 })} />)}</div>
       {v.photos.length ? <ul className="photos" aria-label={t('venue.photos')}>{v.photos.map((p, i) => <li key={p.id}><img src={api.photoUrl(p)} width={p.width} height={p.height} alt={t('photo.alt', { n: i + 1, name: v.name })} loading="lazy" /></li>)}</ul> : null}
-      <TablePicker venue={v} at={at} onLook={onLook} onJoin={onJoin} />
+      <TablePicker key={evening.n} venue={v} at={evening.at} onLook={onLook} onJoin={onJoin} />
       <div className="venue-rest"><section className="venue-block"><h2>{t('menu.title')}</h2>
         {v.access !== 'ok' && v.servesAlcohol && v.access !== 'not_sold' ? <p className="hint">{t('menu.no_alcohol_shown')}</p> : null}
         <Menu menu={v.menu} diets={profile?.diets ?? []} currency={v.market.currency} /></section>

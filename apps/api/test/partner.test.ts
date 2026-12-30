@@ -144,6 +144,22 @@ describe('what guests see', () => {
     expect(JSON.stringify((await guest.call('GET', '/venues/eu_rookrund')).body)).not.toContain('Oysters');
   });
 
+  it('has an event that comes back every week on its own days, and with its own meal', async () => {
+    const [owner, guest] = [await makeOwner(w), await w.join()];
+    const strings: Offer = { id: 'o-strings', kind: 'event', title: 'Strings by the grill', body: 'Two violins.', from: FRIDAY, to: '2027-03-31', days: [2], services: ['dinner'] };
+    expect((await owner.call('PUT', url('/offers'), { ...strings, to: '2027-01-11' })).status).toBe(400); // there is no Tuesday in it
+    await owner.call('PUT', url('/offers'), strings);
+    const shown = async (date: string, time: string) =>
+      (await guest.call<DiscoverResult>('POST', '/discover', { marketId: 'nl', near: DAM, kind: 'restaurant', date, time, party: 2, sort: 'match', name: 'Rook' })).body.cards[0]!.offer?.title;
+    expect(await shown('2027-01-12', '19:30')).toBe(strings.title);
+    expect(await shown('2027-01-12', '12:30')).not.toBe(strings.title);
+    expect(await shown('2027-01-13', '19:30')).toBeUndefined();
+    // On the page of the place it is there every day, after what comes sooner.
+    const page = (await guest.call<VenuePage>('GET', '/venues/eu_rookrund')).body.offers;
+    expect(page.at(-1)).toMatchObject({ id: strings.id, days: [2] });
+    await owner.call('DELETE', url('/offers/o-strings'));
+  });
+
   it('follows the deposit the owner sets, without touching bookings already made', async () => {
     const [owner, guest] = [await makeOwner(w), await w.join()];
     const before = await w.book(guest, { startsAt: evening('19:00', '2027-01-22') });
@@ -337,6 +353,9 @@ describe('the sample data', () => {
 
       // A week later: those evenings have had their ending, new ones are filled, and the worker leaves them alone.
       const mine = await fresh.book(await fresh.join(), { startsAt: evening('19:00', '2027-01-20'), tableId: tableFor(await fresh.s.venues.get('eu_rookrund'), 2) });
+      // One of them still has an offer from an earlier version of the samples, and one of its own.
+      const own = { id: 'eu_rookrund_ok3j9x2ab', kind: 'offer', title: 'Our own', body: 'x', from: FRIDAY, to: FRIDAY, services: ['dinner'] };
+      await fresh.s.dbs.region('eu').query(`UPDATE venues SET doc = jsonb_set(doc, '{offers}', $1) WHERE id = 'eu_rookrund'`, [JSON.stringify([own, { ...own, id: 'eu_rookrund_o0', title: 'Older' }])]);
       fresh.clock.to(evening('15:00', '2027-01-17'));
       await fresh.tick();
       await keepSamplesFresh(fresh.s);
@@ -347,6 +366,9 @@ describe('the sample data', () => {
       expect(rows[0]!.ended).toBeGreaterThan(1000);
       expect((await fresh.read(mine.id)).status).toBe('confirmed');
       expect(Object.values(await fresh.accounts('eu')).reduce((a, b) => a + b, 0)).toBe(0);
+      const { offers } = await fresh.s.venues.get('eu_rookrund');
+      expect(offers.map((o) => o.title)).toEqual(['Our own', 'Butcher’s lunch', 'Carving night']);
+      expect(offers.slice(1).every((o) => o.days?.length && o.from === '2027-01-17')).toBe(true);
       // What is older than two weeks has made room, and only that.
       const oldest = await fresh.s.dbs.region('eu').query<{ day: string }>('SELECT min(business_date) AS day FROM reservations WHERE sample');
       expect(oldest.rows[0]!.day).toBe('2027-01-03');

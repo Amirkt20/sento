@@ -453,6 +453,39 @@ test.describe('both sides', () => {
     await expect(guest.getByRole('button', { name: 'Hold it for €50' })).toBeVisible();
   });
 
+  test('the venue has something on every Thursday: guests read when, and go to the tables of that evening', async ({ page }) => {
+    const { guest, venue, problems } = await tour(page);
+    await visit(guest, 'Rook & Rund');
+    await venue.getByRole('button', { name: 'Offers' }).click();
+    await venue.getByRole('button', { name: 'New offer or event' }).click();
+    await venue.getByRole('button', { name: 'Event' }).click();
+    await venue.getByLabel('Title').fill('Strings by the grill');
+    await venue.getByLabel('What guests should know').fill('Two violins, from eight.');
+    const days = venue.getByRole('group', { name: 'Only on these days' });
+    await expect(days).toHaveCount(0); // one day needs no days of the week
+    await venue.getByLabel('Until').fill('2027-01-11');
+    await days.getByRole('button', { name: 'Thursday' }).click();
+    await expect(venue.getByRole('alert')).toHaveText('Between these two dates there is no such day.');
+    await expect(venue.getByRole('button', { name: 'Publish' })).toBeDisabled();
+    await venue.getByLabel('Until').fill('2027-03-31');
+    await expect(venue.getByText('Guests read: “Every Thursday, until Wed 31 Mar”.')).toBeVisible();
+    await venue.getByRole('button', { name: 'Lunch' }).click(); // no: only with dinner
+    await venue.getByRole('button', { name: 'Publish' }).click();
+    await expect(venue.locator('.offer-list')).toContainText('Every Thursday, until Wed 31 Mar, Dinner');
+
+    const strings = guest.locator('.offer.wide', { hasText: 'Strings by the grill' });
+    await expect(strings).toContainText('Every Thursday, until Wed 31 Mar');
+    await strings.getByRole('button', { name: 'Choose a table: Strings by the grill' }).click();
+    await expect(guest.getByRole('heading', { name: 'Choose your table' })).toBeFocused();
+    await expect(guest.locator('.day-strip [aria-pressed="true"]')).toHaveText('Thu 14');
+    await expect(guest.locator('.picker .segmented [aria-pressed="true"]')).toHaveText('Dinner');
+
+    // Tonight is a Friday, so tonight's list does not mention it.
+    await guest.getByRole('button', { name: 'Back' }).click();
+    await expect(guest.locator('.card', { hasText: 'Rook & Rund' })).toContainText('Carving night');
+    expect(problems).toEqual([]);
+  });
+
   test('whoever saved a place hears about a new offer there, and can say that this is enough', async ({ page }) => {
     const { guest, venue, problems } = await tour(page);
     await visit(guest, 'Rook & Rund');

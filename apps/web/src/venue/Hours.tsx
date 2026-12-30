@@ -3,7 +3,7 @@ import { addDays, BOOK_DAYS, hoursMakeSense, hoursOn, toLocal, weekdayOf, type M
 import { useAction, useApi } from '../api/context.tsx';
 import { toggled } from '../guest/Onboarding.tsx';
 import { useFormats, useText } from '../i18n/index.tsx';
-import { useHoursText } from '../ui/hours.ts';
+import { useHoursText, WEEK } from '../ui/hours.ts';
 import { Button, Field, IconButton, Segmented, Switch, useRun, useSay } from '../ui/kit.tsx';
 
 const TOUCH = ['admin', 'venue', 'discover', 'floor', 'day'];
@@ -22,7 +22,7 @@ export function MealHours({ meal: x, week, onChange }: { meal: ServiceHours; wee
           {hoursMakeSense(x) ? null : <p className="error" role="alert">{t('set.hours_wrong')}</p>}
           {week ? (
             <>
-              <div className="weekdays" role="group" aria-label={t('set.days')}>{[1, 2, 3, 4, 5, 6, 0].map((d) => (
+              <div className="weekdays" role="group" aria-label={t('set.days')}>{WEEK.map((d) => (
                 <button key={d} type="button" aria-pressed={x.days.includes(d)} aria-label={f.weekday(d, 'long')} onClick={() => onChange({ days: toggled(x.days, d).sort() })}>{f.weekday(d, 'short')}</button>
               ))}</div>
               {x.days.length ? null : <p className="hint">{t('set.no_days')}</p>}

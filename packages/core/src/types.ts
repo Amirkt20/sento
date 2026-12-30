@@ -174,6 +174,8 @@ export interface Offer {
   /** Local calendar dates, inclusive. */
   from: string;
   to: string;
+  /** Only on these days of the week between them. 0 is Sunday. Left out or empty: every day. */
+  days?: number[];
   services: ServiceKey[];
   photo?: Photo | null;
 }

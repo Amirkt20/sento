@@ -1,5 +1,5 @@
 import {
-  DIETS, DRINKS, hoursMakeSense, MOODS, PHOTO_LIMIT, REPORT_REASONS, SERVICE_KEYS, TABLE_FEATURES, TASTES, VENUE_FEATURES,
+  DIETS, DRINKS, hoursMakeSense, MOODS, nextDay, PHOTO_LIMIT, REPORT_REASONS, SERVICE_KEYS, TABLE_FEATURES, TASTES, VENUE_FEATURES,
   type Answer, type ChangeInput, type Closure, type DiscoverQuery, type Floor, type GuestProfile, type HandBooking, type HoldInput, type MenuSection, type NewVenue, type Offer, type PayInput,
   type Problem, type PushDevice, type ReportInput, type SpecialDay, type VenueSettings, type WaitInput,
 } from '@sento/core';
@@ -22,6 +22,7 @@ const party = z.number().int().min(1).max(40);
 const latLng = z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) });
 const service = z.enum(SERVICE_KEYS);
 const list = <T extends z.ZodType>(item: T, max: number) => z.array(item).max(max);
+const weekdays = list(z.number().int().min(0).max(6), 7);
 const tastes = list(z.enum(TASTES), TASTES.length);
 const drinks = list(z.enum(DRINKS), DRINKS.length);
 const moods = list(z.enum(MOODS), MOODS.length);
@@ -105,13 +106,13 @@ const photo = z.object({ id, width: z.number().int().positive(), height: z.numbe
 export const photos = z.object({ photos: list(id, PHOTO_LIMIT) });
 
 export const offer = z.object({
-  id: anyId, kind: z.enum(['offer', 'event']), title: name, body: text(500), from: date, to: date, services: list(service, SERVICE_KEYS.length),
+  id: anyId, kind: z.enum(['offer', 'event']), title: name, body: text(500), from: date, to: date, days: weekdays.optional(), services: list(service, SERVICE_KEYS.length),
   photo: photo.nullable().optional(),
-}).refine((o) => o.from <= o.to, 'It ends before it starts') satisfies z.ZodType<Offer>;
+}).refine((o) => o.from <= o.to, 'It ends before it starts').refine((o) => nextDay(o, o.from), 'It is on none of these days') satisfies z.ZodType<Offer>;
 
 const hours = z.object({
   key: service, enabled: z.boolean(), opens: time, closes: time, lastSeating: time, turnMinutes: z.number().int().min(0).max(600),
-  days: z.array(z.number().int().min(0).max(6)).max(7),
+  days: weekdays,
 }).refine((h) => !h.enabled || hoursMakeSense(h), 'The times do not follow each other');
 const meals = z.array(hours).min(1).max(SERVICE_KEYS.length).refine((all) => new Set(all.map((x) => x.key)).size === all.length, 'The same meal is listed twice');
 export const settings = z.object({

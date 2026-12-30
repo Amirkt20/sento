@@ -1,13 +1,13 @@
 import {
   addDays, fromMajor,
-  type DepositPolicy, type Diet, type Drink, type MenuSection, type Mood, type Offer, type ServiceHours, type ServiceKey,
+  type DepositPolicy, type Diet, type Drink, type MenuSection, type Mood, type ServiceHours, type ServiceKey,
   type Taste, type Venue, type VenueFeature, type VenueKind, type VenueLook,
 } from '@sento/core';
 import { seeded } from './bookings.ts';
 import { makeFloors, type TemplateName } from './floors.ts';
 import { writeMenu } from './kitchen.ts';
 import { marketById } from './markets.ts';
-import { SKETCHES, type Sketch } from './netherlands.ts';
+import { ALWAYS, SKETCHES, WORKDAYS, type SampleOffer, type Sketch } from './netherlands.ts';
 
 // Every place below is invented. None of these restaurants or bars exists.
 
@@ -73,7 +73,7 @@ interface Spec {
   /** Which way the top of the plan looks. */
   north?: number;
   menu: string;
-  offers?: { kind: Offer['kind']; title: string; body: string; days: [from: number, to: number]; services: ServiceKey[] }[];
+  offers?: SampleOffer[];
 }
 
 const SPECS: Spec[] = [
@@ -101,7 +101,8 @@ const SPECS: Spec[] = [
       House red, Rhône | 7 | vg | 13.5
       Smoked negroni | 13 | vg | 24
       Verjus spritz | 7 | vg`,
-    offers: [{ kind: 'offer', title: 'Butcher’s lunch', body: 'Bavette, chips and a glass of red or verjus for €29.', days: [0, 5], services: ['lunch'] }],
+    offers: [{ kind: 'offer', title: 'Butcher’s lunch', body: 'Bavette, chips and a glass of red or verjus for €29.', days: ALWAYS, week: WORKDAYS, services: ['lunch'] },
+      { kind: 'event', title: 'Carving night', body: 'A whole rib of beef, carved at your table. Until there is none left.', days: ALWAYS, week: [4, 5, 6], services: ['dinner'] }],
   },
   {
     id: 'eu_zevenbrug', town: 'Amsterdam', name: 'Osteria Zevenbrug', area: 'Grachtengordel-Zuid', at: [52.3641, 4.8958],
@@ -126,7 +127,7 @@ const SPECS: Spec[] = [
       Franciacorta | 11 | vg | 12.5
       Barbera d’Asti | 8 | vg | 14
       Blood orange soda | 5 | vg`,
-    offers: [{ kind: 'event', title: 'Hands-on pasta night', body: 'Roll your own tagliatelle with the chef, then eat it. Seats at tables 5 and 7.', days: [2, 2], services: ['dinner'] }],
+    offers: [{ kind: 'event', title: 'Hands-on pasta night', body: 'Roll your own tagliatelle with the chef, then eat it. Seats at tables 5 and 7.', days: ALWAYS, week: [1], services: ['dinner'] }],
   },
   {
     id: 'eu_fornotulp', town: 'Amsterdam', name: 'Forno Tulp', area: 'Jordaan', at: [52.3752, 4.8806],
@@ -274,7 +275,7 @@ const SPECS: Spec[] = [
       Flat white | 4 | v gf nf
       Fresh orange | 5 | vg gf nf
       Mimosa | 8 | vg | 7`,
-    offers: [{ kind: 'offer', title: 'Early table', body: 'Second coffee free if you sit down before nine.', days: [0, 6], services: ['breakfast'] }],
+    offers: [{ kind: 'offer', title: 'Early table', body: 'Second coffee free if you sit down before nine.', days: ALWAYS, week: WORKDAYS, services: ['breakfast'] }],
   },
   {
     id: 'eu_stilleuur', town: 'Amsterdam', name: 'Het Stille Uur', area: 'Grachtengordel-West', at: [52.3727, 4.8857],
@@ -292,7 +293,7 @@ const SPECS: Spec[] = [
       Garden pairing, no alcohol | 65 | vg
       Before
       Grower champagne | 22 | vg | 12.5`,
-    offers: [{ kind: 'event', title: 'Truffle week', body: 'Four of the nine courses built around winter truffle. Same price.', days: [0, 9], services: ['dinner'] }],
+    offers: [{ kind: 'event', title: 'Truffle week', body: 'Four of the nine courses built around truffle. Same price.', days: [0, 9], services: ['dinner'] }],
   },
   {
     id: 'eu_kaneelhuis', town: 'Amsterdam', name: 'Kaneelhuis', area: 'Helmersbuurt', at: [52.3633, 4.8727],
@@ -354,7 +355,7 @@ const SPECS: Spec[] = [
       Small plates
       Salted almonds | 5 | vg gf
       Comté, quince | 11 | v gf nf`,
-    offers: [{ kind: 'offer', title: 'First light', body: 'Two house negronis for €20 before 18:30.', days: [0, 6], services: ['late'] }],
+    offers: [{ kind: 'offer', title: 'First light', body: 'Two house negronis for €20 before 18:30.', days: ALWAYS, week: [0, 1, 2, 3, 4], services: ['late'] }],
   },
   {
     id: 'eu_kurk', town: 'Amsterdam', kind: 'bar', name: 'Kurk', area: 'De Weteringschans', at: [52.3618, 4.8931],
@@ -425,7 +426,7 @@ const SPECS: Spec[] = [
       Easy
       Red wine, Dão | 7 | vg | 13
       Ginger and lime, no alcohol | 6 | vg gf nf`,
-    offers: [{ kind: 'event', title: 'Late trio', body: 'Piano, bass and drums from 21:30. Tables 1 to 4 are closest.', days: [0, 1], services: ['late'] }],
+    offers: [{ kind: 'event', title: 'Late trio', body: 'Piano, bass and drums from 21:30. Tables 1 to 4 are closest.', days: ALWAYS, week: [5, 6], services: ['late'] }],
   },
   {
     id: 'eu_nuchter', town: 'Amsterdam', kind: 'bar', name: 'Nuchter', area: 'Kinkerbuurt', at: [52.3672, 4.8688],
@@ -502,8 +503,8 @@ export function sampleVenues(today: (marketId: string) => string): Venue[] {
       services: s.services ?? [LUNCH, DINNER], deposit: policy, look: s.look, floors,
       menu: menu(s.id, currency, s.menu),
       offers: (s.offers ?? []).map((o, i) => ({
-        id: `${s.id}_o${i}`, kind: o.kind, title: o.title, body: o.body, services: o.services,
-        from: addDays(base, o.days[0]), to: addDays(base, o.days[1]),
+        id: `${s.id}_s${i}`, kind: o.kind, title: o.title, body: o.body, services: o.services,
+        from: addDays(base, o.days[0]), to: addDays(base, o.days[1]), ...(o.week ? { days: o.week } : {}),
       })),
       photos: [], sample: true,
     };

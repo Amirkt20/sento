@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { DiscoverQuery, DiscoverResult, TownCount } from '@sento/core';
+import type { DiscoverQuery, DiscoverResult, TownCount, Venue } from '@sento/core';
 import { sampleVenues } from '@sento/seed';
 import { DAM, FRIDAY, makeWorld, type Person, type World } from './world.ts';
 
@@ -43,10 +43,11 @@ describe('looking for a place', () => {
     const wishes: Partial<DiscoverQuery>[] = [
       { tastes: ['sushi'] }, { diets: ['halal', 'nut_free'] }, { features: ['waterside', 'terrace'] }, { maxPrice: 3000 }, { offersOnly: true }, { tastes: ['dutch', 'seafood'], maxPrice: 6000 },
     ];
+    const dines = (v: Venue) => v.services.some((s) => s.key === 'dinner' && s.enabled && s.days.includes(5));
     for (const { tastes, diets = [], features = [], maxPrice = Infinity, offersOnly = false } of wishes) {
       const { cards } = await find({ within: null, ...(tastes ? { tastes } : {}), diets, features, ...(maxPrice < Infinity ? { maxPrice } : {}), offersOnly });
       const should = samples.filter((v) => v.kind === 'restaurant' && (!tastes || tastes.some((t) => v.tastes.includes(t))) && diets.every((d) => v.diets.includes(d))
-        && features.every((f) => v.features.includes(f)) && v.averagePerGuest <= maxPrice && (!offersOnly || v.offers.some((o) => o.from <= FRIDAY && FRIDAY <= o.to)));
+        && features.every((f) => v.features.includes(f)) && v.averagePerGuest <= maxPrice && (!offersOnly || v.offers.some((o) => o.from <= FRIDAY && FRIDAY <= o.to && (o.days ?? [5]).includes(5) && o.services.includes(dines(v) ? 'dinner' : 'lunch'))));
       expect(cards.map((c) => c.id).sort()).toEqual(should.map((v) => v.id).sort());
       expect(cards.length).toBeGreaterThan(0);
     }

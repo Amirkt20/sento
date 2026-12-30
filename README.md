@@ -17,7 +17,7 @@ Both take whatever is pushed to `main`.
   of the bill. They save places, and hear when there is a new offer or event. Anybody can look around first; an
   account is only for a table.
 - **Bars** have moods, drinks and a door policy. Whoever is too young for one never sees it.
-- **Venues** draw their room, and set the deposit, hours, days off, menu and offers. On the evening itself they see who is
+- **Venues** draw their room, and set the deposit, hours, days off, menu, offers and events, once or every Thursday. On the evening itself they see who is
   coming, late or at the door, write down who rings, seat walk-ins, give guests another table and close the bill with
   the deposit taken off. The money goes to their bank account, and the bookkeeper gets a file.
 - **Whoever runs the site** lets new places in, reads what people report, and can take a place offline.

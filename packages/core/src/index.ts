@@ -19,4 +19,5 @@ export * from './contracts.ts';
 export * from './venue.ts';
 export * from './invitation.ts';
 export * from './booking.ts';
+export * from './offers.ts';
 export * from './discovery.ts';

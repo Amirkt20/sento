@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ageOn, alcoholAccess, ambienceOf, arrivals, averageRating, bookingCode, calendarFile, canJoin, canMove, cancelOutcome, checkFloors, hoursMakeSense,
-  collide, depositFor, distanceMetres, drinkingAge, entryAge, fits, formatMoney, graceEnds, houseSides, inSun, isRegistration, menuFor,
-  middleOf, nearestOpenings, openings, overlaps, placeBook, politeTime, readWish, score, seatsOf, serviceWindow, settleBill, sortRanked, splitBill,
+  ageOn, alcoholAccess, ambienceOf, arrivals, averageRating, bookingCode, calendarFile, canJoin, canMove, cancelOutcome, checkFloors, hoursMakeSense, isOn,
+  collide, depositFor, distanceMetres, drinkingAge, entryAge, fits, formatMoney, graceEnds, houseSides, inSun, isRegistration, mealFor, menuFor,
+  middleOf, nearestOpenings, nextDay, offerOn, offersAhead, openings, overlaps, placeBook, politeTime, readWish, score, seatsOf, serviceWindow, settleBill, sortRanked, splitBill,
   splitPlace, statementFile, stay, steadyRating, suggestAverage, sunAt, sunSpell, tableState, toInstant, toLocal, travel, windowAt, windowsOn,
-  type Claim, type DepositPolicy, type Floor, type FloorTable, type ServiceHours, type StatementLine,
+  type Claim, type DepositPolicy, type Floor, type FloorTable, type Offer, type ServiceHours, type StatementLine,
 } from '../src/index.ts';
 
 const AMS = 'Europe/Amsterdam';
@@ -322,6 +322,44 @@ describe('small rules', () => {
     expect(splitBill(10_000, 3)).toEqual([3334, 3333, 3333]);
     for (const total of [0, 1, 9_999, 12_345]) for (const n of [1, 2, 3, 7]) expect(splitBill(total, n).reduce((a, b) => a + b, 0)).toBe(total);
     expect(() => splitBill(100, 0)).toThrow();
+  });
+});
+
+describe('offers and events', () => {
+  // The eighth of January 2027 is a Friday.
+  const offer = (id: string, over: Partial<Offer> = {}): Offer => ({ id, kind: 'offer', title: id, body: '', from: '2027-01-04', to: '2027-02-28', services: ['dinner'], ...over });
+  const jazz = offer('jazz', { kind: 'event', days: [5, 6] });
+
+  it('come back on their own days of the week', () => {
+    expect(['2027-01-07', '2027-01-08', '2027-01-09', '2027-01-10'].map((d) => isOn(jazz, d))).toEqual([false, true, true, false]);
+    expect(isOn(offer('daily', { days: [] }), '2027-01-05')).toBe(true);
+    expect(nextDay(jazz, '2027-01-10')).toBe('2027-01-15');
+    expect(nextDay(jazz, '2026-12-01')).toBe('2027-01-08'); // the first Friday after it starts
+    expect(nextDay(jazz, '2027-02-28')).toBeNull(); // the last Saturday has gone
+    expect(nextDay(offer('never', { from: '2027-01-04', to: '2027-01-06', days: [5] }), '2027-01-04')).toBeNull();
+  });
+  it('let the rarest go first, and only with their own meal', () => {
+    const [daily, lunch, once] = [offer('daily'), offer('lunch', { services: ['lunch'], from: '2027-01-08', to: '2027-01-08' }), offer('once', { from: '2027-01-09', to: '2027-01-09' })];
+    const all = [daily, lunch, jazz, once];
+    expect(['2027-01-07', '2027-01-08', '2027-01-09'].map((d) => offerOn(all, d, 'dinner')?.id)).toEqual(['daily', 'jazz', 'once']);
+    expect(offerOn(all, '2027-01-08', 'lunch')?.id).toBe('lunch');
+    expect(offerOn(all, '2027-01-08')?.id).toBe('lunch');
+    expect(offerOn(all, '2027-03-05', 'dinner')).toBeNull();
+    expect(offerOn([offer('new'), offer('old')], '2027-01-08', 'dinner')?.id).toBe('new');
+  });
+  it('are listed by the day they come next, without what is over', () => {
+    const list = [offer('march', { from: '2027-03-01', to: '2027-03-01' }), jazz, offer('daily'), offer('gone', { from: '2027-01-01', to: '2027-01-04' })];
+    expect(offersAhead(list, '2027-01-05').map((o) => o.id)).toEqual(['daily', 'jazz', 'march']);
+  });
+  it('lead to the first meal that somebody can still book', () => {
+    const place = { services: [{ ...dinner, days: [4, 5, 6] }] };
+    const at = (day: string, time: string) => toInstant(day, time, AMS);
+    expect(mealFor(jazz, place, AMS, at('2027-01-05', '12:00'))).toBe(at('2027-01-08', '18:00'));
+    expect(mealFor(jazz, place, AMS, at('2027-01-08', '20:00'))).toBe(at('2027-01-08', '18:00')); // still open tonight
+    expect(mealFor(jazz, place, AMS, at('2027-01-09', '22:00'))).toBe(at('2027-01-15', '18:00')); // the kitchen has closed
+    expect(mealFor(jazz, { ...place, closed: [{ from: '2027-01-08', to: '2027-01-15', note: '' }] }, AMS, at('2027-01-05', '12:00'))).toBe(at('2027-01-16', '18:00'));
+    expect(mealFor(offer('sunday', { days: [0] }), place, AMS, at('2027-01-05', '12:00'))).toBeNull(); // they are shut on Sundays
+    expect(mealFor(offer('summer', { from: '2027-07-01', to: '2027-07-31' }), place, AMS, at('2027-01-05', '12:00'))).toBeNull(); // nobody can book that far ahead
   });
 });
 
