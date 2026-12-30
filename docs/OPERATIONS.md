@@ -139,10 +139,12 @@ the previous version working: add first, use it, and remove in a later deploy.
 | Servers that do not answer | The last deploy, then the log |
 | An email that a refund came back | The guest's bank did not take it, and the money is in your Stripe balance again. Ask the guest for another account. |
 | Database near its largest size | Raise `database_max`. If one region stays busy, plan to split it. |
+| A page broke in somebody’s browser | The log line has the page, the message and where in the code. It came from outside, so read it as a hint, not as a fact. |
 | No worker is running | Live updates, emails, refunds and payouts are waiting. Nothing is lost. |
 
 Every program also reports its numbers in Prometheus format on port 9464
-(`/metrics`): holds won and lost, no-shows, open live connections, jobs by outcome.
+(`/metrics`): holds won and lost, no-shows, open live connections, jobs by outcome, pages
+that broke in a browser.
 
 ## Checking the money
 

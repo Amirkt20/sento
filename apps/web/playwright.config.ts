@@ -3,7 +3,7 @@ import { defineConfig } from '@playwright/test';
 // The demo: both apps on one page, no server behind them.
 export default defineConfig({
   testDir: './e2e',
-  testMatch: 'demo.spec.ts',
+  testMatch: ['demo.spec.ts', 'access.spec.ts'],
   timeout: 45_000,
   fullyParallel: true,
   workers: 2,

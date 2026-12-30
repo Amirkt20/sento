@@ -1,78 +1,5 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
-
-// The preview: the whole product on one page, without a server. Each test starts
-// signed in as the same guest, on a fixed evening, so the sample bookings never change.
-
-const EVENING = new Date('2027-01-08T15:10:00+01:00'); // a Friday
-const GUEST = {
-  name: 'Sam Rivers', email: 'sam@example.com', birthDate: '1998-04-12', tastes: ['steak', 'kebab'], drinks: ['negroni'], moods: ['live_music'],
-  diets: [] as string[], drinksAlcohol: true, marketId: 'nl', home: { lat: 52.3683, lng: 4.8903 }, homeLabel: 'Jordaan, Amsterdam', onboarded: true,
-};
-
-/** Only what the page itself says went wrong. A photo or a font from elsewhere is not in here. */
-function watch(page: Page): string[] {
-  const problems: string[] = [];
-  page.on('pageerror', (e) => problems.push(String(e)));
-  page.on('console', (m) => m.type() === 'error' && problems.push(m.text()));
-  return problems;
-}
-
-/** The guest app, full size. */
-async function open(page: Page, profile: Partial<typeof GUEST> = {}): Promise<{ guest: Locator; problems: string[] }> {
-  const problems = watch(page);
-  await page.clock.install({ time: EVENING });
-  await page.addInitScript((p) => {
-    if (!localStorage.getItem('sento.preview.v2')) localStorage.setItem('sento.preview.v2', JSON.stringify({ signedIn: true, profile: p }));
-  }, { ...GUEST, ...profile });
-  await page.goto('/');
-  const guest = page.locator('.app.guest');
-  await expect(guest.locator('.card').first()).toBeVisible();
-  return { guest, problems };
-}
-
-/** A guest's phone and a venue's tablet side by side, sharing one world. */
-async function tour(page: Page, profile?: Partial<typeof GUEST>): Promise<{ guest: Locator; venue: Locator; problems: string[] }> {
-  const { guest, problems } = await open(page, profile);
-  await guest.getByRole('button', { name: 'You', exact: true }).click();
-  await guest.getByRole('link', { name: 'See how an evening works' }).click();
-  await expect(page.locator('.stage')).toBeVisible();
-  return { guest: page.locator('.phone'), venue: page.locator('.tablet'), problems };
-}
-
-const visit = async (guest: Locator, name: string) => {
-  await guest.locator('.card', { hasText: name }).locator('.card-main').click();
-  await expect(guest.getByRole('heading', { level: 1, name })).toBeVisible();
-  // The venue side follows to the same place and the same meal.
-  await expect(guest.page().locator('.tablet .segmented [aria-pressed="true"]').first()).toHaveText('Dinner');
-};
-const table = (side: Locator, label: string) => side.locator(`.table[data-table="${label}"]`);
-
-/** A table nobody has all evening: free for the guest now, and empty in the venue's view. */
-async function emptyTable(guest: Locator): Promise<string> {
-  const venue = guest.page().locator('.tablet');
-  for (const t of await guest.locator('.table[data-look="free"]').all()) {
-    const label = (await t.getAttribute('data-table'))!;
-    if ((await table(venue, label).getAttribute('data-look')) === 'free') return label;
-  }
-  throw new Error('Every table has somebody');
-}
-
-/** Books a table that suits, and returns its number. */
-async function book(guest: Locator, name: string): Promise<string> {
-  await visit(guest, name);
-  const label = await emptyTable(guest);
-  await table(guest, label).click();
-  await guest.getByRole('button', { name: /^Hold it for|^Book it/ }).click();
-  await guest.getByRole('button', { name: /^Pay|^Confirm/ }).click();
-  await expect(guest.locator('.ticket-status')).toHaveText('Confirmed', { timeout: 10_000 });
-  return label;
-}
-const ask = async (guest: Locator, wish: string) => {
-  await guest.getByLabel('Describe what you want').fill(wish);
-  await guest.getByLabel('Describe what you want').press('Enter');
-};
-/** Every place in the list, in order, with its town. */
-const towns = async (guest: Locator) => (await guest.locator('.card-line').allTextContents()).map((x) => x.replace(/Sample$/, '').split(', ').at(-1)!.trim());
+import { expect, test, type Locator } from '@playwright/test';
+import { ask, book, emptyTable, EVENING, GUEST, open, table, tour, towns, visit, watch } from './preview.ts';
 
 test.describe('a guest', () => {
   test('comes for the first time: where from, how old, what they like, and then places that match', async ({ page }) => {
@@ -390,13 +317,13 @@ test.describe('both sides', () => {
     const { guest, venue } = await tour(page);
     await visit(guest, 'Rook & Rund');
     await guest.getByLabel('Another day').fill('2027-02-20');
-    await expect(guest.locator('.day-strip [aria-pressed="true"]')).toHaveText('Feb20');
+    await expect(guest.locator('.day-strip [aria-pressed="true"]')).toHaveText('Feb 20');
     await guest.locator('.table[data-look="free"]').first().click();
     await guest.getByRole('button', { name: /^Hold it for/ }).click();
     await guest.getByRole('button', { name: /^Pay/ }).click();
     await expect(guest.locator('.ticket')).toContainText('Sat 20 Feb');
     // The floor went to the same day, and shows who is coming.
-    await expect(venue.locator('.day-strip [aria-pressed="true"]')).toHaveText('Feb20');
+    await expect(venue.locator('.day-strip [aria-pressed="true"]')).toHaveText('Feb 20');
     await expect(venue.locator('.arrivals')).toContainText('Sam Rivers');
     // Too far for the calendar, so it stays where it was.
     await expect(guest.getByLabel('Another day')).toHaveCount(0);

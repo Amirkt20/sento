@@ -170,6 +170,14 @@ export async function makeApp(s: Services, mailer: Mailer): Promise<FastifyInsta
   await app.register(async (plain) => {
     const v1 = plain.withTypeProvider<ZodTypeProvider>();
 
+    // Anybody can write here, so it is short and counted, and never more than a line in the log.
+    const few = { rateLimit: { max: 10, timeWindow: '1 minute', keyGenerator: (r: FastifyRequest) => `problems:${addressOf(r)}` } };
+    v1.post('/problems', { schema: { tags: ['guest'], body: S.problem, description: 'A page says that it broke.' }, bodyLimit: 16_384, config: few }, async (request, reply) => {
+      metrics.broken.inc();
+      request.log.warn({ problem: request.body, browser: String(request.headers['user-agent'] ?? '').slice(0, 200) }, 'A page broke in somebody’s browser');
+      return reply.code(204).send();
+    });
+
     // ── Signing in ───────────────────────────────────────────────────────────
 
     const strict = { rateLimit: { max: config.AUTH_RATE_LIMIT, timeWindow: '1 minute', keyGenerator: (r: FastifyRequest) => `auth:${addressOf(r)}` } };

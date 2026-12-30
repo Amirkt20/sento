@@ -5,6 +5,7 @@ import { useMutation } from '@tanstack/react-query';
 import { useApi, useSessionAction } from '../api/context.tsx';
 import { Candle, Dish, Fork, Glass, Knife } from '../art/Tabletop.tsx';
 import { useText } from '../i18n/index.tsx';
+import { useArrive } from '../ui/arrive.ts';
 import { AppFrame, Button, Field, useExplain } from '../ui/kit.tsx';
 import { LegalLinks, useLinks } from '../ui/links.tsx';
 import { Wordmark } from '../ui/Logo.tsx';
@@ -70,11 +71,13 @@ export function Welcome({ host = false }: { host?: boolean }) {
     else email.mutate(form === 'join');
   };
   const failed = google.error ?? email.error ?? forgot.error;
+  const panel = useRef<HTMLElement>(null);
+  useArrive(panel, form);
 
   return (
     <div className="welcome">
       <TableScene />
-      <div className="welcome-panel">
+      <main className="welcome-panel" ref={panel} tabIndex={-1}>
         <div className="welcome-top"><Wordmark size={34} /></div>
         {form === 'none' ? (
           <>
@@ -114,7 +117,7 @@ export function Welcome({ host = false }: { host?: boolean }) {
           </form>
         )}
         {failed ? <p className="error" role="alert">{explain(failed)}</p> : null}
-      </div>
+      </main>
     </div>
   );
 }
@@ -130,14 +133,14 @@ export function ResetPassword({ token }: { token: string }) {
   return (
     <AppFrame className="guest is-welcome" mode="day">
       <div className="welcome"><TableScene />
-        <div className="welcome-panel"><div className="welcome-top"><Wordmark size={34} /></div>
+        <main className="welcome-panel"><div className="welcome-top"><Wordmark size={34} /></div>
           <form onSubmit={(e) => (e.preventDefault(), save.mutate())}>
             <h1>{t('reset.title')}</h1>
             <Field label={t('welcome.password')} hint={t('welcome.password_hint')}>{(id) => <input id={id} type="password" required minLength={10} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />}</Field>
             <Button wide type="submit" busy={save.isPending || save.isSuccess}>{t('reset.save')}</Button>
             {save.error ? <p className="error" role="alert">{explain(save.error)}</p> : null}
           </form>
-        </div>
+        </main>
       </div>
     </AppFrame>
   );

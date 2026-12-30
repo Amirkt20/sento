@@ -15,7 +15,7 @@ export function Mark({ size = 28, seat = 'var(--action)' }: { size?: number; sea
 
 export function Wordmark({ size = 26 }: { size?: number }) {
   return (
-    <span className="wordmark" style={{ fontSize: size }} aria-label={BRAND.name}>
+    <span className="wordmark" style={{ fontSize: size }} role="img" aria-label={BRAND.name}>
       <span aria-hidden="true">{BRAND.name.toLowerCase().slice(0, -1)}</span>
       <Mark size={size * 0.98} />
     </span>

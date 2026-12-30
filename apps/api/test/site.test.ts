@@ -86,6 +86,18 @@ describe('one program and one database', () => {
     expect(settings.mapTiles).toContain('{z}');
   });
 
+  it('write down what broke in a browser, but not a whole book', async () => {
+    const tell = (body: object) => fetch(`${base}/v1/problems`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.status);
+    const problem = { message: 'TypeError: x is not a function', stack: 'at main (/assets/app.js:1:2)', path: '/venue/eu_rookrund' };
+    expect(await tell(problem)).toBe(204);
+    expect(await tell({ ...problem, stack: 'a'.repeat(3001) })).toBe(400);
+    expect(await tell({ ...problem, stack: 'a'.repeat(20_000) })).toBe(413);
+    // Somebody who keeps writing is not heard for a while.
+    const more = await Promise.all(Array.from({ length: 12 }, () => tell(problem)));
+    expect(more.filter((x) => x === 204).length).toBeLessThan(10);
+    expect(more).toContain(429);
+  });
+
   it('make up their own secret once, and keep it', async () => {
     const settings = readConfig({ DATABASE_URL: databaseUrl(inject('postgres'), name) });
     const [a, b] = [await complete(settings), await complete(settings)];

@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { GuestProfile } from '@sento/core';
 import { useApi, useMarket, useReservations, useSession, useVenue } from '../api/context.tsx';
 import { useText } from '../i18n/index.tsx';
+import { useArrive } from '../ui/arrive.ts';
 import { Icon, type IconName } from '../ui/Icon.tsx';
 import { AppFrame, Button, Empty, Loading } from '../ui/kit.tsx';
 import { Wordmark } from '../ui/Logo.tsx';
+import { Safe } from '../ui/Safe.tsx';
 import { Bookings, BookingScreen, Checkout, NoticeToasts } from './Booking.tsx';
 import { Explore } from './Explore.tsx';
 import { NavContext, useNavigation, type Route } from './nav.ts';
@@ -57,18 +59,25 @@ function Main({ profile, onLook, onNight }: GuestAppProps & { profile: GuestProf
     if (r.name === 'venue') onLook?.({ venueId: r.id });
     nav.go(r);
   } };
+  const screen = `${route.name}${'id' in route ? route.id : ''}`;
+  const place = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const card = useRef<HTMLElement | null>(null);
+  useArrive(route.name === 'explore' ? list : place, screen, card);
   return (
     <Themed className="main" night={night}>
       <NavContext.Provider value={tracked}>
         <main>
           {/* The list stays mounted behind other screens, so Back returns to the same place in it. */}
-          <div className="scroller" hidden={route.name !== 'explore'}><Explore profile={profile} /></div>
+          <div className="scroller" ref={list} tabIndex={-1} hidden={route.name !== 'explore'} onFocus={(e) => e.target.matches('button, a') && (card.current = e.target)}><Safe><Explore profile={profile} /></Safe></div>
           {route.name === 'explore' ? null : (
-            <div className="scroller" key={`${route.name}${'id' in route ? route.id : ''}`}>
-              {route.name === 'venue' ? <VenueScreen id={route.id} at={route.at} profile={profile} onLook={onLook} />
-                : route.name === 'checkout' ? <Checkout id={route.id} profile={profile} />
-                  : route.name === 'booking' ? <BookingScreen id={route.id} profile={profile} />
-                    : route.name === 'bookings' ? <Bookings /> : <Profile profile={profile} />}
+            <div className="scroller" key={screen} ref={place} tabIndex={-1}>
+              <Safe>
+                {route.name === 'venue' ? <VenueScreen id={route.id} at={route.at} profile={profile} onLook={onLook} />
+                  : route.name === 'checkout' ? <Checkout id={route.id} profile={profile} />
+                    : route.name === 'booking' ? <BookingScreen id={route.id} profile={profile} />
+                      : route.name === 'bookings' ? <Bookings /> : <Profile profile={profile} />}
+              </Safe>
             </div>
           )}
         </main>

@@ -2,6 +2,7 @@ import { lazy, StrictMode, Suspense, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ApiProvider } from './api/context.tsx';
 import { httpApi } from './api/http.ts';
+import { watchForProblems } from './api/problems.ts';
 import { loadSettings, settings } from './api/settings.ts';
 import './fonts.css';
 import { approvePayment } from './guest/CardForm.tsx';
@@ -9,9 +10,11 @@ import { setAddresses } from './map/address.ts';
 import { setTileServer } from './map/CountryMap.tsx';
 import './styles/app.css';
 import './styles/page.css';
+import { Safe } from './ui/Safe.tsx';
 
 const base = (import.meta.env.VITE_API_URL as string | undefined) ?? '';
 const api = httpApi({ base, approve: approvePayment });
+watchForProblems((problem) => void fetch(`${base}/v1/problems`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(problem), keepalive: true }).catch(() => {}));
 
 // Several small apps, one address. Nobody downloads the ones they do not use.
 const [, part, token = ''] = location.pathname.split('/');
@@ -20,7 +23,7 @@ const load = (): Promise<ComponentType> => {
     case 'venue-app': return import('./venue/VenueApp.tsx').then((m) => () => <m.VenueApp />);
     case 'join': return import('./guest/Party.tsx').then((m) => () => <m.Join token={token} />);
     case 'reset': return import('./guest/Welcome.tsx').then((m) => () => <m.ResetPassword token={token} />);
-    case 'privacy': case 'terms': return import('./guest/Legal.tsx').then((m) => () => <m.Legal page={part} />);
+    case 'privacy': case 'terms': case 'accessibility': return import('./guest/Legal.tsx').then((m) => () => <m.Legal page={part} />);
     case 'tour': return import('./demo/tour.ts').then((m) => () => <m.Preview start="#/tour" exit="/" />);
     default: return import('./guest/GuestApp.tsx').then((m) => () => <m.GuestApp />);
   }
@@ -41,5 +44,5 @@ async function ready(): Promise<void> {
 void (part === 'tour' ? Promise.resolve() : ready()).then(() => {
   setTileServer(settings.mapTiles);
   setAddresses(settings.addresses);
-  createRoot(document.getElementById('root')!).render(<StrictMode><ApiProvider api={api}><Suspense><Part /></Suspense></ApiProvider></StrictMode>);
+  createRoot(document.getElementById('root')!).render(<StrictMode><Safe whole><ApiProvider api={api}><Suspense><Part /></Suspense></ApiProvider></Safe></StrictMode>);
 });

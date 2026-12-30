@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ACCOUNT_MIN_AGE, ageOn, alcoholAccess, DIETS, DRINKS, MOODS, TASTES, toLocal, type GuestProfile, type Market } from '@sento/core';
 import { useApi, useSessionAction } from '../api/context.tsx';
 import { useText } from '../i18n/index.tsx';
+import { useArrive } from '../ui/arrive.ts';
 import { Icon } from '../ui/Icon.tsx';
 import { Button, Chip, Field, useExplain } from '../ui/kit.tsx';
 import { SpotPicker } from './Places.tsx';
@@ -19,6 +20,8 @@ export function Onboarding({ profile, market, onMode }: { profile: GuestProfile;
   const [step, setStepState] = useState<Step>('place');
   const save = useSessionAction((a, patch: Partial<GuestProfile>) => a.saveProfile(patch));
   const today = toLocal(api.now(), market.timeZone).date;
+  const body = useRef<HTMLDivElement>(null);
+  useArrive(body, step);
   const access = alcoholAccess(draft.birthDate, market, today);
   const steps: Step[] = access === 'ok' ? ['place', 'birth', 'tastes', 'drinks', 'diets'] : ['place', 'birth', 'tastes', 'diets'];
   const index = steps.indexOf(step);
@@ -39,7 +42,7 @@ export function Onboarding({ profile, market, onMode }: { profile: GuestProfile;
   const ready = step === 'place' ? draft.homeLabel !== '' : step === 'birth' ? age !== null && !tooYoung && !wrongDate : step === 'tastes' ? draft.tastes.length > 0 : true;
 
   return (
-    <div className="onboarding" data-step={step}>
+    <main className="onboarding" data-step={step}>
       <header>
         <button type="button" className="icon-button" aria-label={t('kit.back')} style={{ visibility: index > 0 ? 'visible' : 'hidden' }} onClick={() => setStep(steps[index - 1]!)}>
           <Icon name="back" />
@@ -47,7 +50,7 @@ export function Onboarding({ profile, market, onMode }: { profile: GuestProfile;
         <progress value={index + 1} max={steps.length} aria-label={t('start.progress')} />
         <span style={{ width: 44 }} />
       </header>
-      <div className="onboarding-body">
+      <div className="onboarding-body" ref={body} tabIndex={-1}>
         {step === 'place' ? (
           <><h1>{t('start.place')}</h1><p>{t('start.place_text')}</p><SpotPicker label={t('start.place')} value={draft.homeLabel ? { at: draft.home, label: draft.homeLabel } : null} onChange={(p) => set({ home: p.at, homeLabel: p.label })} /></>
         ) : step === 'birth' ? (
@@ -85,6 +88,6 @@ export function Onboarding({ profile, market, onMode }: { profile: GuestProfile;
         {save.error ? <p className="error" role="alert">{explain(save.error)}</p> : null}
       </div>
       <footer><Button wide disabled={!ready} busy={save.isPending} onClick={next}>{index === steps.length - 1 ? t('start.finish') : t('start.next')}</Button></footer>
-    </div>
+    </main>
   );
 }

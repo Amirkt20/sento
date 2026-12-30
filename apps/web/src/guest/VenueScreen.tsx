@@ -8,6 +8,8 @@ import { useAction, useApi, useFloorDay, useNow, useVenue } from '../api/context
 import { VenueTable } from '../art/Tabletop.tsx';
 import { FloorPlan, type Look } from '../floor/FloorPlan.tsx';
 import { useFormats, useText } from '../i18n/index.tsx';
+import { useTitle } from '../ui/arrive.ts';
+import { glide } from '../ui/calm.ts';
 import { Icon } from '../ui/Icon.tsx';
 import { Button, Chip, Empty, IconButton, Loading, Segmented, Stepper, useRun, useSay } from '../ui/kit.tsx';
 import { NotifyOffer } from '../ui/Notify.tsx';
@@ -24,7 +26,7 @@ function reveal(table: Element | null | undefined): void {
   const [a, b] = [table.getBoundingClientRect(), list.getBoundingClientRect()];
   const spare = 120;
   const by = a.bottom > b.bottom - spare ? a.bottom - b.bottom + spare : a.top < b.top + 20 ? a.top - b.top - 20 : 0;
-  if (by !== 0) list.scrollBy({ top: by, behavior: 'smooth' });
+  if (by !== 0) list.scrollBy({ top: by, behavior: glide() });
 }
 
 /** The free table that suits this party best: not oversized, near a window, quiet, and in the sun when there is any. */
@@ -163,7 +165,7 @@ function TablePicker({ venue, at: startAt, onLook, onJoin }: { venue: VenuePage;
 
   useEffect(() => {
     const el = strip.current?.querySelector<HTMLElement>('[aria-pressed="true"]');
-    if (el && strip.current) strip.current.scrollTo({ left: el.offsetLeft - strip.current.clientWidth / 2 + el.clientWidth / 2, behavior: 'smooth' });
+    if (el && strip.current) strip.current.scrollTo({ left: el.offsetLeft - strip.current.clientWidth / 2 + el.clientWidth / 2, behavior: glide() });
   }, [chosen?.at]);
 
   const nextFree = table && (state === 'taken' || state === 'held')
@@ -278,6 +280,7 @@ export function VenueScreen({ id, at, profile, onLook, onJoin }: { id: string; a
   const nav = useNav();
   const api = useApi();
   const venue = useVenue(id);
+  useTitle(venue.data?.name);
   if (venue.isPending) return <Loading />;
   if (venue.isError) return <Empty title={t('error.load')} action={<Button onClick={nav.back}>{t('kit.back')}</Button>} />;
   const v = venue.data;

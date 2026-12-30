@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   addDays, currencyDigits, depositFor, DIETS, isAlcoholic, PHOTO_LIMIT, SentoError, SERVICE_KEYS, suggestAverage, toLocal, VENUE_FEATURES,
@@ -99,6 +99,18 @@ export function PlanTab({ venue, market }: TabProps) {
   );
 }
 
+/** One dish on one line, with the rest of what there is to say about it behind the arrow. */
+function DishRow({ name, fields, children }: { name: string; fields: ReactNode; children: ReactNode }) {
+  const t = useText();
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="dish-edit" data-open={open || undefined}>
+      <div className="dish-line">{fields}<button type="button" className="icon-button" aria-expanded={open} aria-label={t('menu.more', { name: name || t('menu.dish') })} onClick={() => setOpen(!open)}><Icon name="down" size={17} /></button></div>
+      {open ? children : null}
+    </div>
+  );
+}
+
 export function MenuTab({ venue, market }: TabProps) {
   const t = useText();
   const f = useFormats();
@@ -126,14 +138,13 @@ export function MenuTab({ venue, market }: TabProps) {
           <div className="menu-edit-head"><input className="title-input" value={s.title} maxLength={40} dir="auto" aria-label={t('menu.section')} placeholder={t('menu.section')} onChange={(e) => setSection(s.id, { title: e.target.value })} />
             <IconButton icon="trash" label={t('menu.remove_section')} onClick={() => setMenu(menu.filter((x) => x.id !== s.id))} /></div>
           {s.items.map((i) => (
-            <details key={i.id} className="dish-edit">
-              <summary><input value={i.name} maxLength={80} dir="auto" aria-label={t('menu.dish')} placeholder={t('menu.dish')} onClick={(e) => e.preventDefault()} onKeyUp={(e) => e.key === ' ' && e.preventDefault()} onChange={(e) => setItem(s, i.id, { name: e.target.value })} />
-                <MoneyInput value={i.price} currency={market.currency} label={t('menu.price')} onChange={(price) => setItem(s, i.id, { price })} /><Icon name="down" size={17} /></summary>
+            <DishRow key={i.id} name={i.name} fields={<><input value={i.name} maxLength={80} dir="auto" aria-label={t('menu.dish')} placeholder={t('menu.dish')} onChange={(e) => setItem(s, i.id, { name: e.target.value })} />
+              <MoneyInput value={i.price} currency={market.currency} label={t('menu.price')} onChange={(price) => setItem(s, i.id, { price })} /></>}>
               <div className="chips">{DIETS.map((d) => <Chip key={d} on={i.diets.includes(d)} onClick={() => setItem(s, i.id, { diets: toggled(i.diets, d) })}>{t(`diet.${d}`)}</Chip>)}</div>
               <div className="pair"><span>{t('menu.alcohol')}</span><Stepper label={t('menu.alcohol')} step={0.5} min={0} max={70} value={i.abv ?? 0} show={(n) => t('menu.abv', { n: f.number(n) })} onChange={(abv) => setItem(s, i.id, { abv })} /></div>
               {isAlcoholic(i) ? <p className="hint">{t('menu.alcohol_hint')}</p> : null}
               <Button kind="danger" icon="trash" onClick={() => setSection(s.id, { items: s.items.filter((x) => x.id !== i.id) })}>{t('menu.remove_dish')}</Button>
-            </details>
+            </DishRow>
           ))}
           <Button kind="text" icon="plus" onClick={() => setSection(s.id, { items: [...s.items, blank()] })}>{t('menu.add_dish')}</Button>
         </section>

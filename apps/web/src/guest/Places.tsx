@@ -5,6 +5,7 @@ import { useFormats, useText } from '../i18n/index.tsx';
 import { findAddresses, hasAddresses, type Address } from '../map/address.ts';
 import { atlas, places } from '../map/atlas.ts';
 import { CountryMap } from '../map/CountryMap.tsx';
+import { glide } from '../ui/calm.ts';
 import { Icon } from '../ui/Icon.tsx';
 import { Button } from '../ui/kit.tsx';
 
@@ -76,7 +77,7 @@ export function PlaceSearch({ label, onPick, keep = false }: { label: string; on
     const list = box.closest('.sheet-body, .onboarding-body, .scroller');
     if (!list) return;
     const [a, b] = [box.getBoundingClientRect(), list.getBoundingClientRect()];
-    if (b.bottom - a.bottom < 250) list.scrollBy({ top: a.top - b.top - 12, behavior: 'smooth' });
+    if (b.bottom - a.bottom < 250) list.scrollBy({ top: a.top - b.top - 12, behavior: glide() });
   };
   const hint = t(hasAddresses() ? 'place.search_address' : 'place.search');
   return (

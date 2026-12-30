@@ -3,6 +3,7 @@ import { alcoholAccess, BRAND, DIETS, DRINKS, MOODS, TASTES, toLocal, type Guest
 import { useAction, useApi, useSessionAction } from '../api/context.tsx';
 import { settings } from '../api/settings.ts';
 import { useText } from '../i18n/index.tsx';
+import { useTitle } from '../ui/arrive.ts';
 import { Button, Chip, Field, Sheet, useExplain, useRun, useSay } from '../ui/kit.tsx';
 import { LegalLinks, useLinks } from '../ui/links.tsx';
 import { NotifySwitch } from '../ui/Notify.tsx';
@@ -23,6 +24,7 @@ export function Profile({ profile }: { profile: GuestProfile }) {
   const forget = useAction((a, _: void) => a.deleteAccount(), ['session']);
   const access = alcoholAccess(profile.birthDate, market, toLocal(api.now(), market.timeZone).date);
   const [busy, run] = useRun();
+  useTitle(t('tabs.profile'));
   const explain = useExplain();
   const download = async () => {
     const url = URL.createObjectURL(await api.real!.exportData());

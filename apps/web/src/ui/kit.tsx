@@ -76,10 +76,19 @@ export function Switch({ on, onChange, label, hint }: { on: boolean; onChange: (
 
 export function Field({ label, hint, error, children }: { label: string; hint?: string; error?: string | null; children: (id: string) => ReactNode }) {
   const id = useId();
+  const note = `${id}note`;
+  // Read out together with the field, not somewhere after it.
+  useEffect(() => {
+    const control = document.getElementById(id);
+    if (error || hint) control?.setAttribute('aria-describedby', note);
+    else control?.removeAttribute('aria-describedby');
+    if (error) control?.setAttribute('aria-invalid', 'true');
+    else control?.removeAttribute('aria-invalid');
+  });
   return (
     <div className="field" data-error={error ? true : undefined}>
       <label htmlFor={id}>{label}</label>{children(id)}
-      {error ? <p className="error" role="alert">{error}</p> : hint ? <p className="hint">{hint}</p> : null}
+      {error ? <p className="error" role="alert" id={note}>{error}</p> : hint ? <p className="hint" id={note}>{hint}</p> : null}
     </div>
   );
 }

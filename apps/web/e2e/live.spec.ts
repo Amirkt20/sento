@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { fine } from './fine.ts';
 
 // The real app against the real API, worker, Postgres and Redis. Every person has a browser of their own.
 
@@ -125,8 +126,14 @@ test('anybody can read what we keep and what we agree on, without an account', a
   // No Google button and no Stripe here, so the page does not name them.
   await expect(privacy.getByText(/Google knows|Stripe/)).toHaveCount(0);
   await expect(privacy).toHaveTitle('What we keep about you (Sento)');
+  await fine(privacy, 'Privacy');
   await page.goto('/terms');
   await expect(page.getByRole('heading', { name: 'The deposit' })).toBeVisible();
+  await fine(page, 'Terms');
+  await page.goto('/accessibility');
+  await expect(page.getByRole('heading', { name: 'What does not work well yet' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Terms' })).toHaveAttribute('href', '/terms');
+  await fine(page, 'Accessibility');
   await page.getByRole('link', { name: 'Sento' }).click();
   await expect(page.getByRole('button', { name: 'Sign up with email' })).toBeVisible();
   expect(problems).toEqual([]);
@@ -271,6 +278,7 @@ test('somebody with a link looks around first, and finds their table again after
     await page.locator('.day-strip button').nth(i).click();
     await expect(page.locator('.plan-box:not([inert]) .floor-plan')).toBeVisible();
   }
+  await fine(page, 'A place, without an account');
   const free = page.locator('.table[data-look="free"]').first();
   const label = (await free.getAttribute('data-table'))!;
   await free.click();
@@ -304,6 +312,22 @@ test('somebody with a link looks around first, and finds their table again after
   await expect(stranger.getByRole('button', { name: 'Sign up with email' })).toBeVisible();
   await expect(stranger.getByText('Avondrood')).toHaveCount(0);
   expect(problems).toEqual([]);
+});
+
+test('one screen that breaks leaves the rest standing, and we hear about it', async ({ browser }) => {
+  const { page } = await guest(browser);
+  const told = page.waitForRequest((r) => r.url().endsWith('/v1/problems'));
+  // An answer that makes no sense, which our own server should never give.
+  await page.route('**/v1/venues/eu_rookrund', (route) => route.fulfill({ json: { id: 'eu_rookrund' } }));
+  await page.locator('.card', { hasText: 'Rook & Rund' }).locator('.card-main').click();
+  await expect(page.getByRole('heading', { name: 'This screen broke' })).toBeVisible();
+  const problem = (await told).postDataJSON() as { message: string; stack: string; path: string };
+  expect(problem.path).toBe('/venue/eu_rookrund');
+  expect(problem.message).toContain('TypeError');
+  expect((await (await told).response())!.status()).toBe(204);
+  await page.getByRole('button', { name: 'Bookings' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Bookings' })).toBeVisible();
+  await expect(page).toHaveTitle('Bookings (Sento)');
 });
 
 test('losing the connection for a while loses nothing', async ({ browser }) => {

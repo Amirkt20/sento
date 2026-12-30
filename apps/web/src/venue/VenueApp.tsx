@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   canJoin, DRINKS, isRegistration, MOODS, TASTES, type Drink, type Floor, type Market, type Mood, type NewVenue, type Taste, type VenueKind, type VenueRole,
 } from '@sento/core';
@@ -11,10 +11,12 @@ import { SpotPicker, type Spot } from '../guest/Places.tsx';
 import type { Viewing } from '../guest/VenueScreen.tsx';
 import { Welcome } from '../guest/Welcome.tsx';
 import { useLanguage } from '../i18n/index.tsx';
+import { useArrive, useTitle } from '../ui/arrive.ts';
 import { Icon, type IconName } from '../ui/Icon.tsx';
 import { AppFrame, Button, Chip, Empty, Field, Loading, Segmented, Switch, useRun, useSay } from '../ui/kit.tsx';
 import { useLinks } from '../ui/links.tsx';
 import { Mark } from '../ui/Logo.tsx';
+import { Safe } from '../ui/Safe.tsx';
 import { ToCheck } from './ToCheck.tsx';
 import { InsightsTab, MenuTab, OffersTab, PlanTab, SettingsTab } from './Tabs.tsx';
 import { Tonight } from './Tonight.tsx';
@@ -69,9 +71,11 @@ function NewVenueForm({ market, onDone, onCancel }: { market: Market; onDone: (i
     setBase(made);
     setFloors(made);
   };
+  const page = useRef<HTMLDivElement>(null);
+  useArrive(page, step);
   const ready = name.trim() && spot?.area.trim() && known && allowed && (kind === 'bar' ? drinks.length > 0 : tastes.length > 0);
   return (
-    <div className="edit-page new-venue">
+    <div className="edit-page new-venue" ref={page} tabIndex={-1}>
       <h2>{t(step === 'about' ? 'new.title' : 'new.plan')}</h2>
       {step === 'about' ? (
         <>
@@ -135,7 +139,7 @@ function BookingToasts() {
 }
 
 export function VenueApp({ follow }: { follow?: Viewing | null }) {
-  const { t } = useLanguage();
+  const { t, f } = useLanguage();
   const api = useApi();
   const links = useLinks();
   const session = useSession();
@@ -155,6 +159,7 @@ export function VenueApp({ follow }: { follow?: Viewing | null }) {
   const operator = session.data?.operator ?? false;
   const tabs = TABS.filter((x) => !current || x.for.includes(current.role));
   const page: Page = wanted === 'new' || (wanted === 'check' && operator) || tabs.some((x) => x.name === wanted) ? wanted : 'tonight';
+  useTitle(page === 'new' ? t('new.title') : page === 'check' ? t('check.tab') : current ? f.parts(t(`host.tab_${page}`), current.name) : undefined);
   if (api.mode === 'live' && session.data === null) return <AppFrame className="guest is-welcome" mode="day"><Welcome host /></AppFrame>;
   const several = markets.length > 1;
   const options = (list: typeof venues) => list.map((v) => <option key={v.id} value={v.id}>{v.name}</option>);
@@ -175,11 +180,12 @@ export function VenueApp({ follow }: { follow?: Viewing | null }) {
         {tabs.map((x) => <button key={x.name} type="button" aria-current={page === x.name ? 'page' : undefined} onClick={() => setPage(x.name)}><Icon name={x.icon} size={19} /><span>{t(`host.tab_${x.name}`)}</span></button>)}
         {operator ? <button type="button" aria-current={page === 'check' ? 'page' : undefined} onClick={() => setPage('check')}><Icon name="check" size={19} /><span>{t('check.tab')}</span></button> : null}
       </nav>
-      <main className="scroller" key={page === 'new' || page === 'check' ? page : `${page}${venueId}`}>
+      {/* Figures have nothing to press, so without a stop of its own the keyboard could not scroll them. */}
+      <main className="scroller" tabIndex={page === 'insights' ? 0 : undefined} key={page === 'new' || page === 'check' ? page : `${page}${venueId}`}>
         {current && current.state !== 'open' && page !== 'new' && page !== 'check' ? <p className="notice-box in-review"><Icon name="clock" size={20} /><span>{t(current.state === 'new' ? 'host.in_review' : 'host.declined')}</span></p> : null}
         {session.isPending || !markets.length ? <Loading /> : page === 'check' && api.real ? <ToCheck real={api.real} />
           : page === 'new' ? <NewVenueForm market={markets[0]!} onCancel={() => setPage('tonight')} onDone={(id) => (setChosen(id), setPage('tonight'))} />
-            : venueId ? <Console venueId={venueId} role={current!.role} tab={page as Tab} focus={follow?.venueId === venueId ? follow! : null} />
+            : venueId ? <Safe><Console venueId={venueId} role={current!.role} tab={page as Tab} focus={follow?.venueId === venueId ? follow! : null} /></Safe>
               : <Empty title={t('host.none')} action={<Button onClick={() => setPage('new')}>{t('new.add')}</Button>}>{t('host.none_text')}</Empty>}
       </main>
       <BookingToasts />

@@ -4,6 +4,7 @@ import { useFormats, useText } from '../i18n/index.tsx';
 import { Icon } from '../ui/Icon.tsx';
 import { atlas, fromUnit, toUnit, UNIT_ZOOM, unitMetres, type XY } from './atlas.ts';
 import { drawMap, makeTiles, readTheme, scaleOf, type View } from './draw.ts';
+import { calm } from '../ui/calm.ts';
 
 export interface Pin {
   id: string;
@@ -24,7 +25,6 @@ const MAX_ZOOM = 17.5;
 /** Further out than this, towns stand in for their places. */
 const TOWNS_BELOW = 10.8;
 const bubbleSize = (places: number) => Math.min(58, 28 + Math.sqrt(places) * 5);
-const calm = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Set by the live app when there is a street map to lay under the pins. */
 let tileServer: string | null = null;
@@ -286,7 +286,7 @@ export function CountryMap({ home, people = [], pins = [], towns = [], selected,
         const s = place(p.at);
         return s ? (
           <button key={p.id} type="button" className="map-pin" data-on={p.id === selected || undefined} data-dim={p.dim || undefined} style={s}
-            onClick={() => onPick?.(p.id)} aria-label={p.title}>{p.label}</button>
+            onClick={() => onPick?.(p.id)} aria-label={`${p.title}, ${p.label}`}>{p.label}</button>
         ) : null;
       })}
       <div className="map-zoom">

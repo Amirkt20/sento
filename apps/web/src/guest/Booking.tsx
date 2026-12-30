@@ -5,6 +5,7 @@ import {
 } from '@sento/core';
 import { useAction, useApi, useMarkets, useNotices, useNow, useReservations } from '../api/context.tsx';
 import { useFormats, useText } from '../i18n/index.tsx';
+import { useTitle } from '../ui/arrive.ts';
 import { Icon } from '../ui/Icon.tsx';
 import { Button, Empty, IconButton, Loading, Sheet, Switch, useRun, useSay } from '../ui/kit.tsx';
 import { Mark } from '../ui/Logo.tsx';
@@ -63,6 +64,7 @@ export function Checkout({ id, profile: { name, email, diets }, refused = false 
   const cancel = useAction((a, input: string) => a.cancel(input), ['reservations', 'floor', 'discover']);
   const total = BRAND.holdMinutes * 60;
   const card = useRef<CardHandle>(null);
+  useTitle(r?.venue.name);
   // Paid: from another tab, by the bank, or a moment before our own request came back.
   const done = r?.status === 'confirmed' || r?.status === 'seated';
   useEffect(() => {
@@ -180,6 +182,7 @@ export function BookingScreen({ id, profile }: { id: string; profile: GuestProfi
   const late = useAction((a, input: string) => a.runningLate(input), ['reservations', 'day']);
   const arrive = useAction((a, input: string) => a.arrived(input), ['reservations', 'day']);
   const review = useAction((a, stars: number) => a.review(id, stars), ['reservations', 'discover', 'venue']);
+  useTitle(r ? f.parts(r.venue.name, t(`status.${r.status}`)) : undefined);
   if (pending) return <Loading />;
   if (r?.status === 'held') return api.mode === 'live' && fromBank() === 'succeeded' ? <div className="screen"><Empty title={t('checkout.bank')} action={<Loading />} /></div> : <Checkout id={id} profile={profile} refused={fromBank() === 'failed'} />;
   if (!r || !market) return <div className="screen"><Empty title={t('booking.missing')} action={<Button onClick={() => nav.go({ name: 'bookings' })}>{t('tabs.bookings')}</Button>} /></div>;
@@ -238,6 +241,7 @@ export function Bookings() {
   const notices = useNotices();
   const markets = useMarkets().data ?? [];
   const when = useWhenText();
+  useTitle(t('tabs.bookings'));
   if (list.isPending) return <Loading />;
   const now = api.now();
   const all = (list.data ?? []).filter((r) => r.status !== 'held' || Date.parse(r.holdExpiresAt!) > now);

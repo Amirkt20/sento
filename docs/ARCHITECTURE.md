@@ -194,6 +194,18 @@ launch.
 - Guests can download everything stored about them, and delete their account.
   Venues keep the amounts their books need, with nobody's name on them.
 
+## For everybody
+
+The yardstick is WCAG 2.2, level AA, which is also what the European accessibility law asks of a shop.
+`e2e/access.spec.ts` goes through every screen with axe-core at every change, books a table with nothing but
+a keyboard, and looks whether anything sticks out on a phone of 320 pixels. Two things are easy to break:
+
+- **Where the keyboard is.** A new screen puts it at its heading (`useArrive`), and Back puts it on the place somebody
+  came from. Without that, a screen reader keeps talking about a button that is gone.
+- **What a button is called.** The name begins with what is written on it. Whoever talks to their phone says what they see.
+
+If one screen breaks, the others stay (`Safe`), and the page tells the server what happened (`/v1/problems`).
+
 ## Not built yet
 
 - **Native apps.** The web app installs on the home screen and works like an app.

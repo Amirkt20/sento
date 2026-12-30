@@ -10,6 +10,7 @@ import { Candle, Dish, Glass, VenueTable } from '../art/Tabletop.tsx';
 import { useFormats, useText } from '../i18n/index.tsx';
 import { places } from '../map/atlas.ts';
 import { CountryMap, type Look } from '../map/CountryMap.tsx';
+import { glide } from '../ui/calm.ts';
 import { Icon } from '../ui/Icon.tsx';
 import { Button, Chip, Empty, IconButton, Loading, Segmented, Sheet, Stepper, Switch, useSay } from '../ui/kit.tsx';
 import { useNav } from './nav.ts';
@@ -78,13 +79,15 @@ export function DayStrip({ value, today, onChange, days = 14 }: { value: string;
   // The chosen day stands in the middle, so there is always another one to press on either side.
   useEffect(() => {
     const [box, day] = [strip.current, strip.current?.querySelector<HTMLElement>('[aria-pressed="true"]')];
-    if (box && day) box.scrollTo({ left: day.offsetLeft - box.offsetLeft - box.clientWidth / 2 + day.clientWidth / 2, behavior: 'smooth' });
+    if (box && day) box.scrollTo({ left: day.offsetLeft - box.offsetLeft - box.clientWidth / 2 + day.clientWidth / 2, behavior: glide() });
   }, [value]);
   return (
     <div className="day-strip" ref={strip} role="group" aria-label={t('when.day')}>
       {[...soon, ...(soon.includes(value) ? [] : [value])].map((d, i) => {
         const s = f.shortDay(d);
-        return <button key={d} type="button" aria-pressed={d === value} aria-label={f.day(d, today)} onClick={() => onChange(d)}><small>{i === 0 ? t('day.today') : i < days ? s.weekday : s.month}</small><b>{s.day}</b></button>;
+        const [above, more] = i === 0 ? [t('day.today'), ` ${s.month}`] : i === 1 ? [s.weekday, ` ${s.month}, ${t('day.tomorrow')}`] : i < days ? [s.weekday, ` ${s.month}`] : [s.month, `, ${s.weekday}`];
+        // Whoever talks to their phone says what they see, so the name begins with exactly that.
+        return <button key={d} type="button" aria-pressed={d === value} aria-label={`${above} ${s.day}${more}`} onClick={() => onChange(d)}><small>{above}</small> <b>{s.day}</b></button>;
       })}
       <label className="day-later"><Icon name="calendar" size={20} /><small>{t('day.later')}</small>
         <input type="date" aria-label={t('day.other')} min={today} max={addDays(today, BOOK_DAYS)} value={value}
@@ -246,7 +249,7 @@ export function Explore({ profile }: { profile: GuestProfile }) {
   // A map needs room: slide the header out of the way, inside the app's own list.
   useEffect(() => {
     const form = input.current?.closest('form');
-    if (view === 'map' && form) form.closest('.scroller')?.scrollTo({ top: form.offsetTop - 10, behavior: 'smooth' });
+    if (view === 'map' && form) form.closest('.scroller')?.scrollTo({ top: form.offsetTop - 10, behavior: glide() });
   }, [view]);
 
   const search = async (e: FormEvent) => {

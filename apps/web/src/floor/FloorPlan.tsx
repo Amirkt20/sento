@@ -185,21 +185,26 @@ export function FloorPlan({ floor, look, party, selected, onPick, describe, titl
           const v = heat(t);
           return v === null ? null : <circle key={t.id} cx={t.x} cy={t.y} r={56 + v * 72} className="heat" style={{ opacity: 0.06 + v ** 1.7 * 0.6 }} pointerEvents="none" />;
         }) : null}
-        {floor.tables.map((t) => {
+        {/* From 1 up, for whoever goes through them one by one. */}
+        {[...floor.tables].sort((a, b) => a.label.localeCompare(b.label, 'en', { numeric: true })).map((t) => {
           const l = look(t);
           const b = hitBox(t);
           const note = badge?.(t);
           return (
             <g key={t.id} transform={`translate(${t.x} ${t.y})`} className="table" data-look={l} data-table={t.label} data-selected={selected === t.id || undefined}
-              role={onPick ? 'button' : 'img'} tabIndex={onPick ? 0 : undefined} aria-pressed={onPick ? selected === t.id : undefined} aria-label={describe(t)}
+              role={onPick ? 'button' : 'img'} tabIndex={onPick ? 0 : undefined} aria-pressed={onPick ? selected === t.id : undefined} aria-label={note ? `${describe(t)}, ${note}` : describe(t)}
               onClick={pick(t)} onKeyDown={key(t)}>
               <rect {...{ x: b.x, y: b.y, width: b.w, height: b.h }} rx="26" className="hit" transform={`rotate(${t.rot})`} />
               <TableArt table={t} look={l} party={party?.(t) ?? 0} />
               {sun && t.bookable && inSun(floor, t, sun) ? <SunMark x={t.w / 2 + 12} y={-t.h / 2 - 12} /> : null}
-              {note ? <Badge text={note} x={t.x} y={t.y} up={(t.rot % 180 === 0 ? t.h : t.w) / 2 + 34} floor={floor} /> : null}
             </g>
           );
         })}
+        {/* Above all tables, so that no neighbour covers them. What they say is part of the name of their table. */}
+        <g aria-hidden="true">{badge ? floor.tables.map((t) => {
+          const note = badge(t);
+          return note ? <g key={t.id} transform={`translate(${t.x} ${t.y})`}><Badge text={note} x={t.x} y={t.y} up={(t.rot % 180 === 0 ? t.h : t.w) / 2 + 34} floor={floor} /></g> : null;
+        }) : null}</g>
       </Room>
     </svg>
   );

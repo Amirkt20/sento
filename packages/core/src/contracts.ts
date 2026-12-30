@@ -262,6 +262,14 @@ export interface RealWorld {
   review(venueId: string, verdict: 'approve' | 'decline', reason?: string): Promise<VenueToReview[]>;
 }
 
+/** What broke in somebody's browser. */
+export interface Problem {
+  message: string;
+  stack: string;
+  /** Where in the app, without the secret that some addresses hold. */
+  path: string;
+}
+
 /** A browser that wants to hear from us, as it introduces itself. */
 export interface PushDevice {
   endpoint: string;
