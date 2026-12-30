@@ -1,3 +1,4 @@
+import type { Socket } from 'node:net';
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 import cookie from '@fastify/cookie';
 import cors from '@fastify/cors';
@@ -22,7 +23,7 @@ import { web } from './web.ts';
 const STATUS: Record<ErrorCode, number> = {
   invalid: 400, unauthorized: 401, wrong_password: 401, payment_failed: 402, forbidden: 403, age_restricted: 403, not_found: 404, wrong_code: 404,
   email_taken: 409, table_taken: 409, not_allowed_now: 409, table_has_bookings: 409, hold_expired: 410, floor_invalid: 422, not_table_service: 422,
-  closed_that_day: 409, too_late_for_another_day: 409, deposit_too_low: 409, table_full: 409, seat_taken: 409, link_expired: 410, photo_refused: 422, no_room: 409, one_at_a_time: 409, double_booked: 409, many_booked: 409, confirm_email: 403, wrong_digits: 409,
+  closed_that_day: 409, too_late_for_another_day: 409, deposit_too_low: 409, table_full: 409, seat_taken: 409, link_expired: 410, photo_refused: 422, no_room: 409, one_at_a_time: 409, double_booked: 409, many_waits: 409, many_booked: 409, confirm_email: 403, wrong_digits: 409,
   rate_limited: 429, server: 500, offline: 503,
 };
 
@@ -43,6 +44,9 @@ declare module 'fastify' {
   }
 }
 
+/** An invitation is a link that opens something, so whoever reads the log should not be able to follow it. */
+export const quiet = (url: string): string => url.replace(/^((?:\/v1)?\/(?:join|reset)\/)[^/?]+/, '$1…');
+
 export async function makeApp(s: Services, mailer: Mailer): Promise<FastifyInstance> {
   const { config, users, venues, bookings, partners, metrics } = s;
   const app = Fastify({
@@ -50,6 +54,7 @@ export async function makeApp(s: Services, mailer: Mailer): Promise<FastifyInsta
       level: config.LOG_LEVEL,
       // Nothing that identifies a guest or lets somebody act as one.
       redact: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]'],
+      serializers: { req: (r) => ({ method: r.method, url: quiet(r.url), host: r.host, remoteAddress: r.ip }) },
     },
     trustProxy: config.PROXY_HOPS > 0 ? (_address, hop) => hop < config.PROXY_HOPS : false,
     bodyLimit: 512 * 1024,
@@ -151,7 +156,17 @@ export async function makeApp(s: Services, mailer: Mailer): Promise<FastifyInsta
    * leave the load balancer at the same moment and take the healthy regions down too.
    */
   let leaving = false;
-  app.addHook('preClose', async () => void (leaving = true));
+  // Browsers open a line before they have something to ask. Nobody waits for those when this server stops.
+  const silent = new Set<Socket>();
+  app.server.on('connection', (line: Socket) => {
+    silent.add(line);
+    line.once('close', () => silent.delete(line));
+  });
+  app.server.on('request', ({ socket }) => silent.delete(socket));
+  app.addHook('preClose', async () => {
+    leaving = true;
+    for (const line of silent) line.destroy();
+  });
   app.get('/readyz', { schema: { hide: true }, config: { rateLimit: false }, logLevel: 'warn' }, async (_request, reply) => {
     const ask = (work: Promise<unknown>) => Promise.race([work.then(() => true, () => false), new Promise<boolean>((done) => setTimeout(done, 1000, false))]);
     const regions = await Promise.all([...s.dbs.regions].map(async ([name, db]) => [name, await ask(db.query('SELECT 1'))] as const));
@@ -210,7 +225,8 @@ export async function makeApp(s: Services, mailer: Mailer): Promise<FastifyInsta
       // Answer first, so that nobody can tell from the time it takes whether the address is known here.
       void users.forgot(email).then(async (made) => {
         if (!made) return;
-        await mailer.send({ to: made.email, ...resetMail(`${siteOf(config)}/reset/${made.token}`, RESET_MINUTES, senderOf(config)) });
+        // After a #, so that it never reaches a server: not ours, and none in between that keeps a list of addresses.
+        await mailer.send({ to: made.email, ...resetMail(`${siteOf(config)}/reset#${made.token}`, RESET_MINUTES, senderOf(config)) });
       }).catch((error: unknown) => request.log.error(error));
       return reply.code(204).send();
     });
@@ -422,7 +438,9 @@ export async function makeApp(s: Services, mailer: Mailer): Promise<FastifyInsta
       venue.post('/closed/call-off', { ...manager, schema: { tags: ['venue'], ...at, body: S.closure, description: 'Calls off every booking on these days, which must be closed. The guests get everything back.' } },
         async (r) => ({ calledOff: await bookings.callOffDays(r.params.id, r.body) }));
       venue.get('/members', { ...owner, schema: { tags: ['venue'], ...at } }, async (r) => partners.members(r.params.id));
-      venue.put('/members', { ...owner, schema: { tags: ['venue'], ...at, body: S.member } }, async (r) => {
+      // It says whether there is an account with some address, and whose it is. So not often.
+      const seldom = { rateLimit: { max: 10, timeWindow: '1 hour', keyGenerator: (r: FastifyRequest) => `members:${r.userId}` } };
+      venue.put('/members', { ...owner, config: seldom, schema: { tags: ['venue'], ...at, body: S.member } }, async (r) => {
         await partners.addMember(r.params.id, r.body.email, r.body.role);
         return partners.members(r.params.id);
       });
@@ -436,7 +454,7 @@ export async function makeApp(s: Services, mailer: Mailer): Promise<FastifyInsta
         async (r) => partners.payoutLink(r.params.id, await me(r), siteOf(config)));
     }, { prefix: '/partner/venues/:id' });
 
-    live(v1, s);
+    live(v1, s, addressOf);
 
     // ── Whoever runs the site ────────────────────────────────────────────────
 

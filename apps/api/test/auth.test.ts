@@ -2,6 +2,7 @@ import { createServer, type Server } from 'node:http';
 import { exportJWK, generateKeyPair, SignJWT, type CryptoKey } from 'jose';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { GuestReservation, Session } from '@sento/core';
+import { quiet } from '../src/app.ts';
 import { evening, makeOwner, makeWorld, request, type Answer, type World } from './world.ts';
 
 type SignedIn = { session: Session; accessToken: string };
@@ -139,11 +140,20 @@ describe('Google', () => {
   });
 });
 
+describe('the log', () => {
+  it('does not have links in it that open something', () => {
+    expect(quiet('/v1/join/eu_abcdefghij0123456789?x=1')).toBe('/v1/join/…?x=1');
+    expect(quiet('/join/eu_abcdefghij0123456789')).toBe('/join/…');
+    expect(quiet('/reset/abcdefghij0123456789')).toBe('/reset/…');
+    for (const url of ['/v1/venues/eu_rookrund', '/join', '/']) expect(quiet(url)).toBe(url);
+  });
+});
+
 describe('a forgotten password', () => {
   const soon = async (done: () => boolean) => {
     for (let i = 0; !done() && i < 100; i++) await new Promise((r) => setTimeout(r, 20));
   };
-  const linkIn = (to: string) => /\/reset\/(\S+)/.exec(w.mails.findLast((m) => m.to === to)?.text ?? '')?.[1] ?? '';
+  const linkIn = (to: string) => /\/reset#(\S+)/.exec(w.mails.findLast((m) => m.to === to)?.text ?? '')?.[1] ?? '';
 
   it('is replaced through a link in the mail, which works once and signs every device out', async () => {
     const email = 'vergeten@example.com';

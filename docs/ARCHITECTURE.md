@@ -260,9 +260,13 @@ launch.
 - Google sign-in takes an address back from anybody who registered it with a
   password before and never confirmed it, because Google proves who owns it and a sign-up form does not.
 - Nobody can book out a place for nothing. Without a deposit, a guest has one table at a time and five ahead at most,
-  and confirms their address first: six digits by mail, once. That starts by itself when the site's mail reaches
+  waits for ten evenings at most, and confirms their address first: six digits by mail, once. That starts by itself when the site's mail reaches
   everybody (`reachesGuests`), and is never in the way while our own mail is down.
-- Where somebody is standing never appears in an address, so it never lands in a log.
+- Where somebody is standing never appears in an address, so it never lands in a log. Nor does a link that opens something:
+  the secret for a new password stands behind a `#`, which browsers keep to themselves, and invitations are cut short.
+- A venue sees a guest's name and visits, and no number that two venues could compare. An owner adds colleagues by their
+  address, ten an hour at most, and only hears their names once the place has been let in.
+- One person has thirty live connections at most, and one address a thousand.
 - Somebody who books by phone never agreed to anything with us. Their name and number are for the venue alone, and gone
   thirty days after the evening.
 - Guests can download everything stored about them, and delete their account.

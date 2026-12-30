@@ -78,6 +78,14 @@ describe('who may do what', () => {
     expect(rows[0].venue_id).toBe('eu_rookrund');
   });
 
+  it('does not tell a venue who else a guest visits', async () => {
+    const [owner, guest] = [await makeOwner(w), await w.join('Noor')];
+    const r = await w.book(guest, { startsAt: evening('17:30', '2027-01-20') });
+    const { body } = await owner.call<{ reservations: { id: string; guestId: string | null }[] }>('GET', url('/day?date=2027-01-20'));
+    expect(body.reservations.find((x) => x.id === r.id)).toMatchObject({ guestName: 'Noor', guestId: null });
+    expect(JSON.stringify(body)).not.toContain(guest.id);
+  });
+
   it('lets an owner bring in colleagues, but never leaves a venue without an owner', async () => {
     const [owner, colleague] = [await makeOwner(w, 'eu_avondrood'), await w.join('Cas')];
     const members = (body: object) => owner.call<{ name: string; role: string }[]>('PUT', '/partner/venues/eu_avondrood/members', body);
@@ -265,6 +273,20 @@ describe('a new venue', () => {
 
   it('needs a real company number', async () => {
     expect((await (await w.join()).call('POST', '/partner/venues', input({ registration: '1234567' }))).body.error).toMatchObject({ code: 'invalid', data: { field: 'registration' } });
+  });
+
+  it('tells nobody whose address something is, until somebody has looked at it', async () => {
+    const [boss, owner, somebody] = [await makeOperator(w), await w.join('Curious'), await w.join('Private Person')];
+    const place = (await owner.call<Venue>('POST', '/partner/venues', input({ name: 'Just To Look' }))).body.id;
+    const { email } = somebody.session.profile;
+    const add = (who: string) => owner.call<{ name: string; email: string }[]>('PUT', `/partner/venues/${place}/members`, { email: who, role: 'host' });
+    expect((await add(email)).body.find((m) => m.email === email)).toMatchObject({ name: '' });
+    await boss.call('POST', `/operator/venues/${place}`, { verdict: 'approve' });
+    expect((await add(email)).body.find((m) => m.email === email)).toMatchObject({ name: 'Private Person' });
+    // Two of the ten in this hour are gone. Nobody goes through a list of addresses like this.
+    const tries = [];
+    for (let i = 0; i < 10; i++) tries.push((await add(`guess${i}@example.com`)).status);
+    expect(tries).toEqual([...Array(8).fill(404), 429, 429]);
   });
 
   it('waits its turn when somebody sends one after the other', async () => {

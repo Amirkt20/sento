@@ -801,6 +801,16 @@ describe('a table without a deposit', () => {
     expect(await code(more())).toBe('ok');
   }));
 
+  it('goes for waiting lists too, or one person would be first in line everywhere', async () => {
+    const guest = await w.join();
+    const wait = (day: number, party = 2) => guest.call<{ error?: { code: string } }>('POST', '/waitlist', { venueId: 'eu_rookrund', date: `2027-01-${day}`, service: 'dinner', party });
+    const all = await Promise.all([12, 13, 14, 15, 16, 19, 20, 21, 22, 23].map((day) => wait(day)));
+    expect(all.map((r) => r.status)).toEqual(Array(10).fill(204));
+    expect((await wait(26)).body.error?.code).toBe('many_waits');
+    // For how many, on a list that they are on, is another matter.
+    expect((await wait(23, 4)).status).toBe(204);
+  });
+
   it('stays one, also for somebody who asks for two in the same instant', () => withoutDeposit(async () => {
     for (let round = 0; round < 8; round++) {
       const guest = await w.join();

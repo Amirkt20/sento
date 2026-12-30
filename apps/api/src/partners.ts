@@ -180,10 +180,12 @@ export class Partners {
   // ── People and money ───────────────────────────────────────────────────────
 
   async members(venueId: string): Promise<Member[]> {
-    const { rows } = await this.d.dbs.forId(venueId).query<{ user_id: string; role: VenueRole }>('SELECT user_id, role FROM venue_members WHERE venue_id = $1', [venueId]);
+    const { rows } = await this.d.dbs.forId(venueId).query<{ user_id: string; role: VenueRole; open: boolean }>(
+      `SELECT user_id, role, state = 'open' AS open FROM venue_members m JOIN venues v ON v.id = m.venue_id WHERE venue_id = $1`, [venueId]);
     const people = await this.d.dbs.directory.query<{ id: string; name: string; email: string }>(
       `SELECT id, profile->>'name' AS name, email FROM users WHERE id = ANY($1)`, [rows.map((r) => r.user_id)]);
-    return people.rows.map((p) => ({ userId: p.id, name: p.name, email: p.email, role: rows.find((r) => r.user_id === p.id)!.role }))
+    // Anybody can send in a place. Until somebody has looked at it, it does not tell them whose address something is.
+    return people.rows.map((p) => ({ userId: p.id, name: rows[0]!.open ? p.name : '', email: p.email, role: rows.find((r) => r.user_id === p.id)!.role }))
       .sort((a, b) => RANK[b.role] - RANK[a.role] || a.name.localeCompare(b.name));
   }
 

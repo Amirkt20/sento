@@ -316,7 +316,9 @@ test('an owner opens a new bar, the operator lets it in, a colleague joins, and 
 
   await owner.page.getByLabel('Email of their account').fill(colleagueEmail);
   await owner.page.getByRole('button', { name: 'Add to the team' }).click();
-  await expect(owner.page.locator('.team')).toContainText('Cas Colleague');
+  // Whose address it is, only a place that somebody has looked at gets to hear.
+  await expect(owner.page.locator('.team')).toContainText(colleagueEmail);
+  await expect(owner.page.locator('.team')).not.toContainText('Cas');
   // The colleague's tablet notices by itself, and shows a host only the evening.
   await expect(colleague.page.locator('.host-venue select')).toContainText(name, { timeout: 10_000 });
   await expect(colleague.page.locator('.host-tabs button')).toHaveCount(1);
@@ -534,6 +536,21 @@ test('a table without a deposit first asks whether the address is right, once ou
   await expect(page.locator('.messages')).toContainText('Thank you. That is your address.');
   await confirm.click();
   await expect(page.locator('.ticket-status')).toHaveText('Confirmed');
+  expect(problems).toEqual([]);
+});
+
+test('a link for a new password: its secret goes to the server only when it is used', async ({ browser }) => {
+  const { page, problems } = await newPage(browser);
+  const [asked, sent]: [string[], string[]] = [[], []];
+  page.on('request', (r) => (asked.push(r.url()), sent.push(r.postData() ?? '')));
+  const secret = 'not-one-that-we-ever-sent-to-anybody';
+  await page.goto(`/reset#${secret}`);
+  await page.getByLabel('Password').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Save and sign in' }).click();
+  await expect(page.getByRole('alert')).toContainText('This link has been used or has run out.');
+  expect(sent.filter((x) => x.includes(secret))).toHaveLength(1);
+  // A # is in what the browser says it asked for, and never in what it sends.
+  expect(asked.map((x) => x.split('#')[0]!).filter((x) => x.includes(secret))).toEqual([]);
   expect(problems).toEqual([]);
 });
 

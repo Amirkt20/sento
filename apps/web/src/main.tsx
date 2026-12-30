@@ -18,7 +18,8 @@ const api = httpApi({ base, approve: approvePayment });
 watchForProblems((problem) => void fetch(`${base}/v1/problems`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(problem), keepalive: true }).catch(() => {}));
 
 // Several small apps, one address. Nobody downloads the ones they do not use.
-const [, part, token = ''] = location.pathname.split('/');
+// The link in a mail for a new password has its secret behind a #, where no server sees it.
+const [, part, token = location.hash.slice(1)] = location.pathname.split('/');
 if (part === 'venue-app') dressForVenues();
 watchForInstall();
 const load = (): Promise<ComponentType> => {

@@ -39,6 +39,22 @@ async function listen(who: Person | null, venues: string[]) {
 const settle = () => new Promise((done) => setTimeout(done, 400));
 
 describe('live updates', () => {
+  it('go to a few open pages of one person, and not to hundreds', async () => {
+    const [guest, other] = [await w.join(), await w.join()];
+    const all = await Promise.all(Array.from({ length: 30 }, () => listen(guest, [])));
+    const status = async (who: Person) => {
+      const stop = new AbortController();
+      const { status: is } = await fetch(`${base}/v1/live`, { signal: stop.signal, headers: { authorization: `Bearer ${who.token}` } });
+      stop.abort();
+      return is;
+    };
+    expect(await status(guest)).toBe(429);
+    expect(await status(other)).toBe(200);
+    all[0]!.stop();
+    await expect.poll(() => status(guest)).toBe(200);
+    for (const l of all) l.stop();
+  });
+
   it('reach everyone looking at the venue, with a name only for the people who work there', async () => {
     const [guest, watcher, owner] = [await w.join('Noor'), await w.join(), await makeOwner(w)];
     const [me, other, staff, elsewhere] = await Promise.all([listen(guest, []), listen(watcher, ['eu_rookrund']), listen(owner, ['eu_rookrund']), listen(watcher, ['us_cinderhall'])]);

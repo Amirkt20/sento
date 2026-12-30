@@ -26,6 +26,8 @@ const COLUMNS = `id, code, venue_id, table_id, table_label, parts, guest_id, gue
   hold_expires_at, arrived_at, late_minutes, deposit_amount, deposit_status, terms, bill_total, currency, occasion, note, guest_phone, diets, guests, invite, reviewed, created_at`;
 
 const iso = (d: Date | null) => d?.toISOString() ?? null;
+/** How many evenings somebody can wait for at once. Every table that comes free is held for the first in line. */
+const WAITING = 10;
 /** Another table has other chairs, so friends choose again. */
 const otherChairs = (guests: readonly TableGuest[]): TableGuest[] => guests.map((g) => ({ ...g, seat: g.id === HOST ? 0 : null }));
 
@@ -37,7 +39,8 @@ const whenOf = ({ service, startsAt, claim }: Pick<HoldPlan, 'service' | 'starts
 
 /** A booking as we keep it. The link for friends is for the guest alone. */
 type Stored = Reservation & Pick<GuestReservation, 'invite'>;
-const forStaff = ({ invite: _, ...r }: Stored): Reservation => r;
+/** Nor does a venue get the number of somebody's account: two of them together could follow a guest with that. */
+const forStaff = ({ invite: _, ...r }: Stored): Reservation => ({ ...r, guestId: null });
 
 function toReservation(r: Row): Stored {
   return {
@@ -469,10 +472,12 @@ export class Bookings {
     if (closedOn(venue.closed, input.date)) throw new SentoError('closed_that_day', 'The venue is closed that day');
     checkEntryAge(venue, market, user.birthDate, input.date);
     await transaction(this.d.dbs.forId(venue.id), async (tx) => {
-      await tx.query(
-        `INSERT INTO waitlist (id, venue_id, guest_id, guest_name, business_date, service, party) VALUES ($1, $2, $3, $4, $5, $6, $7)
+      const { rowCount } = await tx.query(
+        `INSERT INTO waitlist (id, venue_id, guest_id, guest_name, business_date, service, party) SELECT $1, $2, $3, $4, $5, $6, $7
+          WHERE (SELECT count(*) FROM waitlist WHERE guest_id = $3 AND business_date >= $8 AND (venue_id, business_date, service) <> ($2, $5::date, $6)) < $9
          ON CONFLICT (venue_id, guest_id, business_date, service) DO UPDATE SET party = $7`,
-        [newId(`${regionOf(venue.id)}_w`), venue.id, user.id, user.name, input.date, input.service, input.party]);
+        [newId(`${regionOf(venue.id)}_w`), venue.id, user.id, user.name, input.date, input.service, input.party, businessDate(this.d.now(), market.timeZone), WAITING]);
+      if (!rowCount) throw new SentoError('many_waits', 'Already on enough lists');
       tx.emit(channelFor.venue(venue.id), { type: 'floor', venueId: venue.id });
     });
     await this.d.joinRegion(user.id, regionOf(venue.id));

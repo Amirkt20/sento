@@ -293,8 +293,8 @@ function OwnerSections({ venue, market, real }: { venue: Venue; market: Market; 
       <Books venue={venue} market={market} real={real} />
       <section><h3>{t('team.title')}</h3><p className="hint">{t('team.text')}</p>
         <ul className="team">{members.data?.map((m) => (
-          <li key={m.userId}><span><b>{m.name}</b><small>{m.email}</small></span><em>{t(`team.${m.role}`)}</em>
-            <IconButton icon="trash" label={t('team.remove', { name: m.name })} onClick={() => run(async () => client.setQueryData(['members', venue.id], await real.removeMember(venue.id, m.userId)))} /></li>
+          <li key={m.userId}><span><b>{m.name || m.email}</b>{m.name ? <small>{m.email}</small> : null}</span><em>{t(`team.${m.role}`)}</em>
+            <IconButton icon="trash" label={t('team.remove', { name: m.name || m.email })} onClick={() => run(async () => client.setQueryData(['members', venue.id], await real.removeMember(venue.id, m.userId)))} /></li>
         ))}</ul>
         <form className="team-add" onSubmit={add}>
           <Field label={t('team.email')}>{(fid) => <input id={fid} type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />}</Field>
