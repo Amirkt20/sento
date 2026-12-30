@@ -187,6 +187,8 @@ describe('a phone in a pocket', () => {
     const owners = async () => (await w.s.dbs.directory.query<{ user_id: string; guest: boolean; venue: boolean }>('SELECT user_id, guest, venue FROM devices WHERE endpoint = $1', [device.endpoint])).rows;
     expect(await save(one)).toBe(204);
     expect(await save(two, { venue: true })).toBe(204);
+    // A new browser hears at once that it works, and one that we knew already does not.
+    expect(w.carried).toEqual([device.endpoint]);
     expect(await owners()).toEqual([{ user_id: two.id, guest: true, venue: true }]);
     // Somebody who has moved on cannot switch it off for the next person.
     expect(await save(one, { guest: false })).toBe(204);

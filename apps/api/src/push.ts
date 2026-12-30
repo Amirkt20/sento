@@ -66,21 +66,31 @@ export class Push {
   private readonly key: KeyObject;
   readonly publicKey: string;
 
-  constructor(private readonly dbs: Databases, private readonly config: Pick<Config, 'PUSH_KEY' | 'WEB_ORIGIN' | 'CONTACT_EMAIL'>) {
+  constructor(private readonly dbs: Databases, private readonly config: Pick<Config, 'PUSH_KEY' | 'WEB_ORIGIN' | 'CONTACT_EMAIL'>, private readonly post: typeof fetch = fetch) {
     const point = pairOf(config.PUSH_KEY).getPublicKey();
     this.publicKey = b64(point);
     this.key = createPrivateKey({ format: 'jwk', key: { kty: 'EC', crv: 'P-256', d: config.PUSH_KEY, x: b64(point.subarray(1, 33)), y: b64(point.subarray(33)) } });
   }
 
-  /** The same browser again, perhaps for somebody else who signed in on it. With nothing to tell it is taken off the list. */
-  async save(userId: string, { endpoint, p256dh, auth, guest, venue }: PushDevice): Promise<void> {
+  /** The same browser again, perhaps for somebody else who signed in on it. With nothing to tell it is taken off the list. Says whether it is a new one. */
+  async save(userId: string, { endpoint, p256dh, auth, guest, venue }: PushDevice): Promise<boolean> {
     const db = this.dbs.directory;
-    if (!guest && !venue) return void await db.query('DELETE FROM devices WHERE endpoint = $1 AND user_id = $2', [endpoint, userId]);
-    await db.query(
+    if (!guest && !venue) {
+      await db.query('DELETE FROM devices WHERE endpoint = $1 AND user_id = $2', [endpoint, userId]);
+      return false;
+    }
+    const { rows } = await db.query<{ fresh: boolean }>(
       `INSERT INTO devices (endpoint, user_id, p256dh, auth, guest, venue) VALUES ($1, $2, $3, $4, $5, $6)
-       ON CONFLICT (endpoint) DO UPDATE SET user_id = $2, p256dh = $3, auth = $4, guest = $5, venue = $6, updated_at = now()`,
+       ON CONFLICT (endpoint) DO UPDATE SET user_id = $2, p256dh = $3, auth = $4, guest = $5, venue = $6, updated_at = now()
+       RETURNING xmax = 0 AS fresh`,
       [endpoint, userId, p256dh, auth, guest, venue]);
     await db.query('DELETE FROM devices WHERE user_id = $1 AND endpoint NOT IN (SELECT endpoint FROM devices WHERE user_id = $1 ORDER BY updated_at DESC LIMIT $2)', [userId, DEVICES]);
+    return rows[0]!.fresh;
+  }
+
+  /** Right after somebody says yes, so that they see that it works. */
+  greet(device: PushDevice): Promise<void> {
+    return this.deliver(device, { title: 'Notifications are on', body: 'This is how you will hear from us.', path: device.venue ? '/venue-app' : '/profile', tag: 'hello' }, { ttl: 600, urgent: true });
   }
 
   /** For somebody who asks what we keep about them. */
@@ -107,7 +117,7 @@ export class Push {
     } catch {
       return forget(); // these were never the keys of a browser
     }
-    const response = await fetch(to.endpoint, {
+    const response = await this.post(to.endpoint, {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10_000), body: new Uint8Array(sealed),
       headers: { authorization: this.signed(new URL(to.endpoint).origin), 'content-type': 'application/octet-stream', 'content-encoding': 'aes128gcm', ttl: String(Math.max(0, Math.round(ttl))), urgency: urgent ? 'high' : 'normal' },
     });

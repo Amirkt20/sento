@@ -56,6 +56,8 @@ export interface World {
   worker: Worker;
   payments: FakePayments;
   mails: Mail[];
+  /** Where real browsers would have been told something. */
+  carried: string[];
   errors: unknown[];
   clock: { now: number; to: (iso: string) => void };
   venue: (id: string) => Venue | undefined;
@@ -88,7 +90,10 @@ export async function makeWorld(options: { env?: Record<string, string>; venues?
   }));
   const clock = { now: Date.parse(evening('14:00')), to: (iso: string) => void (clock.now = Date.parse(iso)) };
   const payments = new FakePayments();
-  const s = makeServices(config, { payments, now: () => clock.now });
+  const carried: string[] = [];
+  // Notifications go to the pretend carrier of a test. The real ones are not bothered.
+  const carrier: typeof fetch = async (to, init) => (String(to).startsWith('http://127.0.0.1') ? fetch(to, init) : (carried.push(String(to)), new Response(null, { status: 201 })));
+  const s = makeServices(config, { payments, now: () => clock.now, carrier });
   await s.ready();
   await s.shared.clear();
   for (const m of [...MARKETS, abroad]) {
@@ -109,7 +114,7 @@ export async function makeWorld(options: { env?: Record<string, string>; venues?
 
   let guests = 0;
   const world: World = {
-    s, app, worker, payments, mails, errors, clock,
+    s, app, worker, payments, mails, carried, errors, clock,
     venue: (id) => venues.find((v) => v.id === id),
     join: async (name = `Guest ${++guests}`, birthDate = '1990-05-05') => {
       // Straight into the database: hashing a password on purpose takes a while.

@@ -244,7 +244,7 @@ export async function makeApp(s: Services, mailer: Mailer): Promise<FastifyInsta
         .send({ account: user, reservations: await bookings.list(user), notices: notices.flatMap((n) => n.rows), devices: await s.push.of(user.id) });
     });
     v1.put('/me/device', { schema: { tags: ['guest'], body: S.device, description: 'Where to reach this browser while the app is closed, and about what. With neither of the two it is forgotten.' } }, async (request, reply) => {
-      await s.push.save((await me(request)).id, request.body);
+      if (await s.push.save((await me(request)).id, request.body)) void s.push.greet(request.body).catch((error: unknown) => request.log.warn(error));
       return reply.code(204).send();
     });
     v1.delete('/me', { schema: { tags: ['guest'] } }, async (request, reply) => {

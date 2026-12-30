@@ -13,7 +13,7 @@ import { Users } from './users.ts';
 import { Venues } from './venues.ts';
 
 /** Everything the API and the worker are made of, wired together once. */
-export function makeServices(config: Config, options: { payments?: PaymentProvider; now?: () => number } = {}) {
+export function makeServices(config: Config, options: { payments?: PaymentProvider; now?: () => number; carrier?: typeof fetch } = {}) {
   const now = options.now ?? Date.now;
   const dbs = new Databases(config);
   const shared = config.REDIS_URL ? sharedInRedis(config.REDIS_URL) : sharedInMemory();
@@ -37,7 +37,7 @@ export function makeServices(config: Config, options: { payments?: PaymentProvid
   const users = new Users(dbs, config, markets);
   const bookings = new Bookings({ dbs, venues, payments, config, market, joinRegion: (user, region) => users.joinRegion(user, region), metrics, now });
   const photos = new Photos(dbs);
-  const push = new Push(dbs, config);
+  const push = new Push(dbs, config, options.carrier);
   const partners = new Partners({ dbs, venues, photos, users, payments, market, now });
 
   return {
