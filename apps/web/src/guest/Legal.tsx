@@ -24,7 +24,7 @@ function usePrivacy(): Part[] {
     [t('privacy.sees'), t('privacy.venue'), t('privacy.hosts'), Boolean(settings.google) && t('privacy.google', { name }), Boolean(settings.stripe) && t('privacy.stripe'),
       (settings.addresses || Boolean(settings.mapTiles)) && t('privacy.map'), Boolean(settings.push) && t('privacy.push_sees')],
     [t('privacy.long'), t('privacy.until'), t('privacy.backups', { days: KEEP_DAYS.backups })],
-    [t('privacy.cookies'), t('privacy.cookie', { days: KEEP_DAYS.signedIn }), Boolean(settings.stripe) && t('privacy.cookie_stripe')],
+    [t('privacy.cookies'), t('privacy.cookie', { days: KEEP_DAYS.signedIn }), t('privacy.kept'), Boolean(settings.stripe) && t('privacy.cookie_stripe')],
     [t('privacy.may'), t('privacy.ground')],
     [t('privacy.rights'), t('privacy.rights_text'), <>{t('privacy.complain')} <a href="https://autoriteitpersoonsgegevens.nl" rel="noreferrer">Autoriteit Persoonsgegevens</a></>],
   ];

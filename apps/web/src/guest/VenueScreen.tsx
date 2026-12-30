@@ -377,7 +377,7 @@ export function VenueScreen({ id, at, profile, onLook, onJoin }: { id: string; a
   }, [evening]);
   useTitle(venue.data?.name);
   if (venue.isPending) return <Loading />;
-  if (venue.isError) {
+  if (venue.isLoadingError) {
     const gone = venue.error instanceof SentoError && venue.error.code === 'not_found';
     return <Empty title={t(gone ? 'venue.gone' : 'error.load')} action={<Button onClick={gone ? () => nav.swap({ name: 'explore' }) : nav.back}>{t(gone ? 'venue.others' : 'kit.back')}</Button>} />;
   }

@@ -1,7 +1,10 @@
 import {
-  MINUTE, SentoError, type ErrorCode, type GuestReservation, type LiveEvent, type Market, type SentoApi, type Session,
+  MINUTE, SentoError, type ErrorCode, type GuestReservation, type LiveEvent, type Market, type SentoApi, type Session, type VenueDay,
 } from '@sento/core';
+import { heard, isLost, missed } from './connection.ts';
+import { dropKept, keep, kept, tidyKept } from './kept.ts';
 import { forget, keepUp, unsubscribe } from './push.ts';
+import { keepApp } from './shell.ts';
 
 // The same `SentoApi` the demo implements, spoken over HTTP.
 
@@ -16,6 +19,35 @@ interface Options {
 const toRegionOf = (id: string) => ({ 'x-region': id.split('_')[0]! });
 
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+/** How long somebody looks at nothing before they get what this browser still knows. */
+const PATIENCE = 4000;
+/** The server says something every 25 seconds. After this long the line is dead, even if the browser has not noticed. */
+const SILENCE = 40_000;
+
+/** What this page has had an answer to, so there is something on the screen. */
+const answered = new Set<string>();
+/** The newest answer, or without a connection the last one that this browser has seen. */
+async function remembered<T>(name: string, ask: () => Promise<T>): Promise<T> {
+  const old = kept<T>(name);
+  const fresh = ask().then((what) => (answered.add(name), keep(name, what), { what }));
+  if (!old) return (await fresh).what;
+  fresh.catch(() => {});
+  try {
+    // Only right after opening is there a hurry. When the answer comes after all, `heard` makes every screen ask again.
+    const first = await (answered.has(name) ? fresh : Promise.race([fresh, pause(isLost() ? PATIENCE / 8 : PATIENCE)]));
+    if (first) return (first as { what: T }).what;
+  } catch (error) {
+    if (!isLost()) {
+      dropKept((x) => x === name); // refused, so it is not theirs any more
+      throw error;
+    }
+  }
+  missed(old.at);
+  return old.what;
+}
+/** The evening of today or, after midnight, of yesterday. Not the ones that somebody only looks up. */
+const isNow = (date: string): boolean => [0, 24 * 3600_000].some((ago) => new Date(Date.now() - ago).toLocaleDateString('sv') === date);
 
 /** A friend with a link has no account. A key that never leaves this phone, except to us, says which answer is theirs. */
 const friends = new Map<string, string>();
@@ -43,13 +75,29 @@ export function httpApi({ base = '', approve }: Options = {}): SentoApi {
   /** Who the live connection is open for: undefined until we have asked, null for nobody. */
   let who: string | null | undefined;
   const reopen = new Set<() => void>();
+  /** The page opened without internet, with somebody from memory. We have to ask who it is before anything else. */
+  let unsure = false;
+  tidyKept();
+  // The browser says that the network came or went. It is sometimes wrong, so open the live connection again and see.
+  for (const change of ['offline', 'online']) {
+    addEventListener(change, () => {
+      for (const again of [...reopen]) again();
+    });
+  }
 
   /** What somebody may hear depends on who they are, so signing in or out opens a new live connection. */
   const became = (session: Session | null): Session | null => {
     const id = session?.userId ?? null;
+    unsure = false;
+    const before = kept<Session | null>('session')?.what?.userId;
+    if (before && before !== id) dropKept((name) => name !== 'settings' && name !== 'markets'); // the rest is about somebody else
+    if (session) keep('session', session);
     if (id !== who) {
       who = id;
-      if (id) void keepUp(self.real!, id).catch(() => {}); // it is no disaster if this waits until tomorrow
+      if (id) {
+        void keepUp(self.real!, id).catch(() => {}); // it is no disaster if this waits until tomorrow
+        keepApp();
+      }
       for (const again of [...reopen]) again();
     }
     return session;
@@ -69,15 +117,22 @@ export function httpApi({ base = '', approve }: Options = {}): SentoApi {
     let response: Response;
     try {
       response = await fetch(`${base}/v1${path}`, {
-        method, credentials: 'include', signal: AbortSignal.timeout(25_000),
+        method, credentials: 'include', signal: AbortSignal.timeout(isLost() ? 8000 : 25_000),
         headers: {
           ...(body === undefined ? {} : { 'content-type': body instanceof Blob ? body.type : 'application/json' }), ...(token ? { authorization: `Bearer ${token}` } : {}), ...headers,
         },
         ...(body === undefined ? {} : { body: body instanceof Blob ? body : JSON.stringify(body) }),
       });
     } catch {
+      missed();
       throw new SentoError('offline', 'The server did not answer');
     }
+    // Not our server but the one in front of it, which cannot reach ours.
+    if ([502, 503, 504].includes(response.status) && !response.headers.get('content-type')?.includes('json')) {
+      missed();
+      throw new SentoError('offline', 'The server is away');
+    }
+    heard();
     learnClock(sent, response);
     return response;
   }
@@ -111,6 +166,7 @@ export function httpApi({ base = '', approve }: Options = {}): SentoApi {
 
   /** Like `send`, but an access token that has run out is renewed on the way. */
   async function sendSigned(method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<Response> {
+    if (unsure) await refresh();
     const response = await send(method, path, body, headers);
     return response.status === 401 && token && await refresh() ? send(method, path, body, headers) : response;
   }
@@ -145,9 +201,11 @@ export function httpApi({ base = '', approve }: Options = {}): SentoApi {
   /** Signing out does not wait for a browser that takes its time over this. */
   const quiet = () => Promise.race([forget(self.real!).catch(() => {}), new Promise((done) => setTimeout(done, 3000))]);
   const venue = (id: string, path = '') => `/partner/venues/${id}${path}`;
+  /** This is how somebody's account stands from now on. */
+  const now = (session: Session): Session => (keep('session', session), session);
 
   let known: Market[] = [];
-  const markets = async (): Promise<Market[]> => (known = await call<Market[]>('GET', '/markets'));
+  const markets = async (): Promise<Market[]> => (known = await remembered('markets', () => call<Market[]>('GET', '/markets')));
   const ofMarket = async (id: string): Promise<Record<string, string>> => {
     const market = (known.length ? known : await markets()).find((c) => c.id === id);
     return market ? { 'x-region': market.region } : {};
@@ -159,12 +217,16 @@ export function httpApi({ base = '', approve }: Options = {}): SentoApi {
     markets,
     photoUrl: (photo) => `${base}/v1/photos/${photo.id}`,
 
-    session: () => (token ? call<Session>('GET', '/me') : refresh()),
+    session: async () => {
+      const session = await remembered('session', () => (token ? call<Session>('GET', '/me') : refresh()));
+      if (session && !token) unsure = true;
+      return session;
+    },
     signUp: (input) => start(call('POST', '/auth/signup', input)),
     signIn: (input) => start(call('POST', '/auth/signin', input)),
     signInWithGoogle: (idToken) => start(call('POST', '/auth/google', { idToken })),
     signOut: async () => (await quiet(), leave(call('POST', '/auth/signout'))),
-    saveProfile: ({ email: _fixed, ...patch }) => call('PATCH', '/me', patch),
+    saveProfile: async ({ email: _fixed, ...patch }) => now(await call('PATCH', '/me', patch)),
     deleteAccount: async () => {
       await leave(call('DELETE', '/me'));
       void unsubscribe().catch(() => {});
@@ -195,7 +257,7 @@ export function httpApi({ base = '', approve }: Options = {}): SentoApi {
     runningLate: (id) => call('POST', `/reservations/${id}/late`),
     arrived: (id) => call('POST', `/reservations/${id}/arrived`),
     review: (id, stars) => call('POST', `/reservations/${id}/review`, { stars }),
-    reservations: () => call('GET', '/reservations'),
+    reservations: () => remembered('reservations', () => call('GET', '/reservations')),
     joinWaitlist: (input) => call('POST', '/waitlist', input, toRegionOf(input.venueId)),
     notices: () => call('GET', '/notices'),
     saved: () => call('GET', '/saved'),
@@ -206,8 +268,11 @@ export function httpApi({ base = '', approve }: Options = {}): SentoApi {
     answer: (link, answer) => call('PUT', `/join/${encodeURIComponent(link)}`, answer, friendKey(link)),
 
     createVenue: async (input) => callOnce('/partner/venues', input, await ofMarket(input.marketId)),
-    venueAdmin: (id) => call('GET', venue(id)),
-    venueDay: (id, date) => call('GET', venue(id, `/day?date=${date}`)),
+    venueAdmin: (id) => remembered(`venue.${id}`, () => call('GET', venue(id))),
+    venueDay: (id, date) => {
+      const ask = () => call<VenueDay>('GET', venue(id, `/day?date=${date}`));
+      return isNow(date) ? remembered(`day.${id}.${date}`, ask) : ask();
+    },
     checkIn: (id, code) => call('POST', venue(id, '/check-in'), { code }),
     closeBill: (id, reservation, total) => call('POST', venue(id, `/reservations/${reservation}/bill`), { total }),
     callOff: (id, reservation) => call('POST', venue(id, `/reservations/${reservation}/call-off`)),
@@ -245,7 +310,7 @@ export function httpApi({ base = '', approve }: Options = {}): SentoApi {
       payoutLink: (id) => call('POST', venue(id, '/payouts')),
       saveDevice: (device) => call('PUT', '/me/device', device),
       sendCode: (input) => call('POST', '/me/email/code', input),
-      confirmEmail: (code) => call('POST', '/me/email', { code }),
+      confirmEmail: async (code) => now(await call('POST', '/me/email', { code })),
       exportData: async () => (await sendSigned('GET', '/me/export')).blob(),
       forgotPassword: (email) => call('POST', '/auth/forgot', { email }),
       resetPassword: (link, password) => start(call('POST', '/auth/reset', { token: link, password })),
@@ -275,7 +340,9 @@ export function httpApi({ base = '', approve }: Options = {}): SentoApi {
       const signal = AbortSignal.any([stopped, restart.signal]);
       try {
         if (who === undefined) {
-          await rest(5000, signal); // the page has only just opened, and is still asking who this is
+          // The page has only just opened and is still asking who this is, or it opened without internet.
+          if (unsure) await refresh().catch(() => {});
+          if (who === undefined) await rest(5000, signal);
         } else {
           await listen(venueIds, signal, () => {
             // Whatever happened while we were not listening, ask for everything again.
@@ -293,19 +360,36 @@ export function httpApi({ base = '', approve }: Options = {}): SentoApi {
   }
 
   async function listen(venueIds: string[], signal: AbortSignal, opened: () => void, listener: (e: LiveEvent) => void): Promise<void> {
-    const response = await fetch(`${base}/v1/live?venues=${venueIds.join(',')}`, { signal, headers: token ? { authorization: `Bearer ${token}` } : {} });
-    if (response.status === 401 && token) await refresh();
-    if (!response.ok || !response.body) throw new Error(String(response.status));
-    opened();
-    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-    let waiting = '';
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) return;
-      waiting += value;
-      const parts = waiting.split('\n\n');
-      waiting = parts.pop()!;
-      for (const p of parts) if (p.startsWith('data: ')) listener(JSON.parse(p.slice(6)) as LiveEvent);
+    const dead = new AbortController();
+    const giveUp = () => (missed(), dead.abort());
+    let timer = setTimeout(giveUp, SILENCE / 4); // it opens at once, or something is wrong
+    const alive = () => {
+      clearTimeout(timer);
+      timer = setTimeout(giveUp, SILENCE);
+      heard();
+    };
+    try {
+      const response = await fetch(`${base}/v1/live?venues=${venueIds.join(',')}`, { signal: AbortSignal.any([signal, dead.signal]), headers: token ? { authorization: `Bearer ${token}` } : {} }).catch((error: unknown) => {
+        if (!signal.aborted) missed();
+        throw error;
+      });
+      if (response.status === 401 && token) await refresh();
+      if (!response.ok || !response.body) throw new Error(String(response.status));
+      alive();
+      opened();
+      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+      let waiting = '';
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) return;
+        alive();
+        waiting += value;
+        const parts = waiting.split('\n\n');
+        waiting = parts.pop()!;
+        for (const p of parts) if (p.startsWith('data: ')) listener(JSON.parse(p.slice(6)) as LiveEvent);
+      }
+    } finally {
+      clearTimeout(timer);
     }
   }
 

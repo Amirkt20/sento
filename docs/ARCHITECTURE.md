@@ -133,6 +133,24 @@ server only writes to the addresses of the browsers' own services: an address co
 outside, and must not become a way to knock on doors inside. A notification knows when it
 stops mattering. A table that is held for ten minutes is no news after eleven.
 
+## Without internet
+
+A cellar has no reception, and the wifi of a restaurant fails on its busiest evening. Two things then still open:
+somebody's own bookings, with the code for the door, and the floor and guests of this evening for a venue. A strip at the
+top says how old they are.
+
+- **The app itself** is kept by `public/sw.js`, once somebody has signed in: the page and the files that go with it, which
+  the build lists in `files.json`. The server always goes first. The kept page only opens when nothing comes for four
+  seconds, or when the server is being replaced.
+- **What it shows** is kept by `src/api/kept.ts`: the last answer to five questions, in the browser of that person. Signing
+  out removes it, and so does somebody else signing in. The guests of a venue are gone from its tablet after a day and a half.
+- **What is not kept** is anything that others can change meanwhile, first of all which tables are free.
+- **Nothing can be changed** without internet. Two waiters with a tablet each would seat two parties at one table, and the
+  app says "No connection" instead of putting it right later.
+- **A dead line** often stays open without a word. The server says something every 25 seconds, so after 40 seconds of
+  silence the app connects again, and when that fails it says so. When the line is back, everything on the screen is asked
+  for again.
+
 ## What is new at a place
 
 Whoever saves a place hears about its new offers and events, unless they switch that off. A popular bar can have a

@@ -4,6 +4,7 @@ import {
 } from '@sento/core';
 import { makeFloors, TEMPLATES, type TemplateName } from '@sento/seed';
 import { useAction, useApi, useMarkets, useLive, useSession, useVenueAdmin } from '../api/context.tsx';
+import { keep, kept } from '../api/kept.ts';
 import { FloorEditor } from '../floor/FloorEditor.tsx';
 import { FixtureArt, Room, TableArt } from '../floor/FloorPlan.tsx';
 import { toggled } from '../guest/Onboarding.tsx';
@@ -17,6 +18,7 @@ import { Icon, type IconName } from '../ui/Icon.tsx';
 import { AppFrame, Button, Chip, Empty, Field, Loading, Segmented, Switch, useRun, useSay } from '../ui/kit.tsx';
 import { useLinks } from '../ui/links.tsx';
 import { Mark } from '../ui/Logo.tsx';
+import { Lost } from '../ui/Lost.tsx';
 import { Safe } from '../ui/Safe.tsx';
 import { ContactFields, goodContact, NO_CONTACT } from './Contact.tsx';
 import { Numbers } from './Numbers.tsx';
@@ -131,7 +133,7 @@ function Console({ venueId, role, tab, focus }: { venueId: string; role: VenueRo
   const { t } = useLanguage();
   const venue = useVenueAdmin(venueId);
   const markets = useMarkets().data;
-  if (venue.isError) return <Empty title={t('error.load')} action={<Button onClick={() => venue.refetch()}>{t('kit.again')}</Button>} />;
+  if (venue.isLoadingError) return <Empty title={t('error.load')} action={<Button onClick={() => venue.refetch()}>{t('kit.again')}</Button>} />;
   const v = venue.data;
   const market = markets?.find((c) => c.id === v?.marketId);
   if (!v || !market) return <Loading />;
@@ -161,7 +163,12 @@ export function VenueApp({ follow }: { follow?: Viewing | null }) {
   const session = useSession();
   const markets = useMarkets().data ?? [];
   const venues = session.data?.venues ?? [];
-  const [chosen, setChosen] = useState<string | null>(null);
+  // Somebody with several places comes back to the one they were looking at.
+  const real = api.mode === 'live';
+  const [chosen, setChosen] = useState<string | null>(() => (real ? kept<string>('place')?.what ?? null : null));
+  useEffect(() => {
+    if (real && chosen) keep('place', chosen);
+  }, [real, chosen]);
   const [wanted, setPage] = useState<Page>('tonight');
   // In the demo this side opens whatever venue the guest is looking at.
   useEffect(() => {
@@ -177,10 +184,12 @@ export function VenueApp({ follow }: { follow?: Viewing | null }) {
   const page: Page = wanted === 'new' || (operator && !isTab(wanted)) || tabs.some((x) => x.name === wanted) ? wanted : 'tonight';
   useTitle(page === 'new' ? t('new.title') : page === 'check' ? t('check.tab') : page === 'numbers' ? t('numbers.tab') : current ? f.parts(t(`host.tab_${page}`), current.name) : undefined);
   if (api.mode === 'live' && session.data === null) return <AppFrame className="guest is-welcome" mode="day"><Welcome host /></AppFrame>;
+  if (session.isLoadingError) return <AppFrame className="host center" mode="day"><Empty title={t('error.load')} action={<Button onClick={() => session.refetch()}>{t('kit.again')}</Button>} /></AppFrame>;
   const several = markets.length > 1;
   const options = (list: typeof venues) => list.map((v) => <option key={v.id} value={v.id}>{v.name}</option>);
   return (
     <AppFrame className="host" mode="day">
+      <Lost />
       <header className="host-head">
         <span className="host-mark"><Mark size={26} /></span>
         <label className="host-venue"><span className="sr">{t('host.venue')}</span>

@@ -796,3 +796,71 @@ test('paying by card: an empty form, a refused card, then one the bank wants to 
   expect(await page.evaluate(() => fetch('https://elsewhere.example/').then(() => 'sent', () => 'stopped'))).toBe('stopped');
   await expect.poll(() => problems).toEqual(['connect-src https://elsewhere.example/']);
 });
+
+/** Until the script beside the page has put the app away, which it does a few seconds after somebody signed in. */
+const appIsKept = (page: Page) => expect.poll(() => page.evaluate(async () => {
+  const names = (await (await caches.open('app')).keys()).map((r) => new URL(r.url).pathname);
+  return names.includes('/') && names.length > 10 && !names.includes('/assets/old.js');
+}), { timeout: 20_000 }).toBe(true);
+const keptHere = (page: Page) => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('sento.kept.')).map((k) => k.slice(11).split('.')[0]!).sort());
+
+test('without internet the booking still opens for the door, and everything goes on when it is back', async ({ browser }) => {
+  const { page, problems } = await guest(browser, 'Noor Tunnel');
+  await visit(page, 'Rook & Rund', 1);
+  await book(page);
+  const code = await page.locator('.ticket-code b').innerText();
+  await page.evaluate(async () => (await caches.open('app')).put('/assets/old.js', new Response('')));
+  await page.reload();
+  await appIsKept(page);
+  const lost = page.locator('.lost');
+  await expect(lost).toBeEmpty();
+
+  await page.context().setOffline(true);
+  await page.reload();
+  await expect(page.locator('.ticket-code b')).toHaveText(code);
+  await expect(lost).toContainText(/^No connection\. Last updated \d\d:\d\d\./);
+  await fine(page, 'A booking without internet');
+  await page.getByRole('button', { name: 'I cannot make it' }).click();
+  await page.locator('.sheet').getByRole('button', { name: /^Cancel|^Pass/ }).click();
+  await expect(page.locator('.messages')).toContainText('No connection. Check your internet and try again.');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Explore' }).click();
+  await expect(page.getByText('This did not load')).toBeVisible({ timeout: 10_000 });
+  await lost.getByRole('button', { name: 'Your bookings' }).click();
+  await expect(page.locator('.booking-row')).toContainText('Rook & Rund');
+
+  await page.context().setOffline(false);
+  await expect(lost).toBeEmpty({ timeout: 15_000 });
+  await page.getByRole('button', { name: 'Explore' }).click();
+  await expect(page.locator('.card').first()).toBeVisible();
+  expect(await keptHere(page)).toEqual(['markets', 'reservations', 'session', 'settings']);
+  await page.getByRole('button', { name: 'You', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('button', { name: 'I already have an account' })).toBeVisible();
+  expect(await keptHere(page)).toEqual(['markets', 'settings']);
+  expect(problems).toEqual([]);
+});
+
+test('the wifi of a restaurant fails in the evening: the tablet still says who is coming', async ({ browser }) => {
+  const { page, problems } = await newPage(browser, { width: 1100, height: 820 });
+  await signIn(page, OPERATOR, '/venue-app');
+  await page.locator('.host-venue select').selectOption({ label: 'Rook & Rund' });
+  const list = page.locator('main');
+  await expect(list.locator('.table').first()).toBeVisible();
+  const before = await list.locator('.table[data-look="taken"]').count();
+  await appIsKept(page);
+  await page.context().setOffline(true);
+  // While it is on the screen: the live connection breaks, and the strip appears by itself.
+  await expect(page.locator('.lost')).toContainText('No connection.', { timeout: 20_000 });
+  await expect(list.locator('.table').first()).toBeVisible();
+  // And when somebody restarts the tablet.
+  await page.reload();
+  await expect(list.locator('.table').first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.lost')).toContainText('No connection.');
+  expect(await list.locator('.table[data-look="taken"]').count()).toBe(before);
+  await fine(page, 'The evening without internet');
+  await page.context().setOffline(false);
+  await expect(page.locator('.lost')).toBeEmpty({ timeout: 15_000 });
+  await expect(list.locator('.table').first()).toBeVisible();
+  expect(problems).toEqual([]);
+});

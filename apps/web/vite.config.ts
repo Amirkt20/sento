@@ -16,10 +16,20 @@ const plainPage = (): Plugin => ({
   },
 });
 
+/** Which files belong together, for the script that keeps the app for when there is no internet. The tour is not worth keeping. */
+const fileList = (): Plugin => ({
+  name: 'file-list',
+  enforce: 'post',
+  generateBundle(_, bundle) {
+    const files = Object.keys(bundle).filter((name) => name.startsWith('assets/') && !name.startsWith('assets/tour-')).map((name) => `/${name}`).sort();
+    this.emitFile({ type: 'asset', fileName: 'files.json', source: JSON.stringify(files) });
+  },
+});
+
 export default defineConfig(({ mode }) => {
   const demo = mode === 'demo';
   return {
-    plugins: [react(), ...(demo ? [plainPage()] : [])],
+    plugins: [react(), demo ? plainPage() : fileList()],
     base: demo ? './' : '/',
     // One .env for the whole project. Only names that start with VITE_ reach the browser.
     envDir: '../..',

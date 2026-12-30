@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient, type UseMutationResult } from '@tanstack/react-query';
+import { isLost, onConnection } from './connection.ts';
 import { SentoError, type DiscoverQuery, type LiveEvent, type Market, type SentoApi, type Session, type VenueKind } from '@sento/core';
 
 const Api = createContext<SentoApi | null>(null);
@@ -10,6 +11,8 @@ export function ApiProvider({ api, children }: { api: SentoApi; children: ReactN
       queries: {
         staleTime: 20_000,
         refetchOnWindowFocus: true,
+        // Ask also when the browser thinks that there is no network: some things are kept, and it is often wrong.
+        networkMode: 'always',
         // Retrying a refusal only repeats it; a dropped connection is worth another go.
         retry: (count, error) => count < 2 && (!(error instanceof SentoError) || error.code === 'offline' || error.code === 'server'),
       },
@@ -19,7 +22,7 @@ export function ApiProvider({ api, children }: { api: SentoApi; children: ReactN
   }), []);
   return (
     <Api.Provider value={api}>
-      <QueryClientProvider client={client}><LiveUpdates />{children}</QueryClientProvider>
+      <QueryClientProvider client={client}><LiveUpdates /><AfterSilence />{children}</QueryClientProvider>
     </Api.Provider>
   );
 }
@@ -68,6 +71,19 @@ function LiveUpdates() {
     else if (event.type === 'notice') void refresh('notices');
     else if (event.type === 'session') void client.invalidateQueries();
   }), [api, client, key, list]);
+  return null;
+}
+
+/** Back again after a while without internet: everything on the screen may have changed. */
+function AfterSilence() {
+  const client = useQueryClient();
+  useEffect(() => {
+    let before = isLost();
+    return onConnection(() => {
+      if (before && !isLost()) void client.invalidateQueries();
+      before = isLost();
+    });
+  }, [client]);
   return null;
 }
 

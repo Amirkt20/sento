@@ -362,7 +362,7 @@ export function Explore({ profile, visitor }: { profile: GuestProfile; visitor?:
             ) : null}
           </CountryMap>
         </div>
-      ) : result.isPending ? <Loading /> : result.isError ? (
+      ) : result.isPending ? <Loading /> : result.isLoadingError ? (
         <Empty title={t('error.load')} action={<Button onClick={() => result.refetch()}>{t('kit.again')}</Button>} />
       ) : cards.length === 0 ? (
         <Empty title={t(filters.saved ? 'explore.none_saved' : 'explore.none')} action={narrowed ? <Button kind="soft" onClick={clear}>{t(activeFilters ? 'filter.clear' : 'explore.all')}</Button> : undefined}>{t(filters.saved && !activeFilters ? 'explore.none_saved_text' : activeFilters ? 'explore.none_filters' : 'explore.none_text')}</Empty>

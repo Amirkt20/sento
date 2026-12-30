@@ -17,7 +17,7 @@ function Change({ r, profile, onLook }: { r: GuestReservation; profile: GuestPro
   const back = () => nav.swap({ name: 'booking', id: r.id });
   useTitle(t('change.title'));
   if (venue.isPending) return <Loading />;
-  if (venue.isError) return <Empty title={t('error.load')} action={<Button onClick={() => venue.refetch()}>{t('kit.again')}</Button>} />;
+  if (venue.isLoadingError) return <Empty title={t('error.load')} action={<Button onClick={() => venue.refetch()}>{t('kit.again')}</Button>} />;
   const { market } = venue.data;
   const free = isFree(r.venue, r, now);
   return (

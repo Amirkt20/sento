@@ -22,7 +22,8 @@ Both take whatever is pushed to `main`.
   walk-ins, give guests another table and close the bill with the deposit taken off. The money goes to their bank
   account, and the bookkeeper gets a file.
 - **On a phone** it installs like any other app and sends notifications, without an app store. The tablet of a venue gets
-  an app of its own, which opens on the floor.
+  an app of its own, which opens on the floor. Without internet a guest still has the code for the door, and a venue
+  still sees who is coming.
 - **Whoever runs the site** lets new places in, reads what people report, can take a place offline, and sees how the
   whole site is doing: guests, bookings per week, no-shows, deposits and what it earns.
 

@@ -6,6 +6,7 @@ import { useArrive } from '../ui/arrive.ts';
 import { Icon, type IconName } from '../ui/Icon.tsx';
 import { AppFrame, Button, Empty, Loading } from '../ui/kit.tsx';
 import { Wordmark } from '../ui/Logo.tsx';
+import { Lost } from '../ui/Lost.tsx';
 import { Safe } from '../ui/Safe.tsx';
 import { Bookings, BookingScreen, Checkout, NoticeToasts } from './Booking.tsx';
 import { ChangeScreen } from './Change.tsx';
@@ -66,6 +67,7 @@ function Stage({ route, list: shown, children }: { route: Route; list: ReactNode
 }
 
 function Main({ profile, onLook, onNight }: GuestAppProps & { profile: GuestProfile }) {
+  const t = useText();
   const api = useApi();
   const plan = usePlan();
   const nav = useNavigation(api.mode === 'live');
@@ -79,6 +81,7 @@ function Main({ profile, onLook, onNight }: GuestAppProps & { profile: GuestProf
   return (
     <Themed className="main" night={night}>
       <NavContext.Provider value={tracked}>
+        <Lost>{route.name === 'bookings' || route.name === 'booking' ? null : <button type="button" className="text-link" onClick={() => nav.go({ name: 'bookings' })}>{t('lost.bookings')}</button>}</Lost>
         <Stage route={route} list={<Explore profile={profile} />}>
           {route.name === 'venue' ? <VenueScreen id={route.id} at={route.at} profile={profile} onLook={onLook} />
             : route.name === 'checkout' ? <Checkout id={route.id} profile={profile} />
@@ -152,6 +155,7 @@ function Visitor({ market, spot, onSpot, onJoin, onNight }: { market: Market; sp
   return (
     <Themed className="visitor" night={night}>
       <NavContext.Provider value={nav}>
+        <Lost />
         <header><Wordmark size={26} /><p>{t('visitor.about')}</p><button type="button" className="text-link" onClick={onJoin}>{t('visitor.in')}</button></header>
         <Stage route={at ?? { name: 'explore' }} list={profile ? <Explore profile={profile} visitor={{ move: onSpot, join: onJoin }} /> : at ? null : <Where onPick={onSpot} />}>
           {at ? <Door id={at.id} at={at.at} onJoin={onJoin} /> : null}
@@ -175,7 +179,7 @@ export function GuestApp({ onLook, onNight }: GuestAppProps) {
   useEffect(() => {
     if (profile?.onboarded) keepSpot(null);
   }, [profile?.onboarded]);
-  if (session.isError) return <Themed className="center"><Empty title={t('error.load')} action={<Button onClick={() => session.refetch()}>{t('kit.again')}</Button>} /></Themed>;
+  if (session.isLoadingError) return <Themed className="center"><Empty title={t('error.load')} action={<Button onClick={() => session.refetch()}>{t('kit.again')}</Button>} /></Themed>;
   if (session.isPending || !market) return <Themed className="center"><Loading /></Themed>;
   const look = () => {
     // An address that is only for somebody with an account says nothing to a visitor.
