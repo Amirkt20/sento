@@ -329,6 +329,8 @@ export interface Reservation {
   status: ReservationStatus;
   holdExpiresAt: string | null;
   arrivedAt: string | null;
+  /** They are on their way, and will be there at about this time. */
+  eta?: string;
   lateMinutes: number;
   depositAmount: Minor;
   depositStatus: DepositStatus;

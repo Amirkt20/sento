@@ -31,6 +31,12 @@ export function travel(metres: number): Travel {
   return { by: 'road', km: Math.round(alongRoads(metres) / 1000) };
 }
 
+/** About how long it takes from there. Whoever comes from further away takes the car or a train, and has to park or walk the last bit. */
+export function minutesTo(metres: number): number {
+  const way = travel(metres);
+  return way.by === 'road' ? Math.round(12 + way.km * 0.8) : way.minutes;
+}
+
 /**
  * The fairest place to meet: the centre of the smallest circle around everybody.
  * Whoever has the longest way has it as short as it can be. The earth is flat

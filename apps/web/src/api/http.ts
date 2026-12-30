@@ -255,6 +255,7 @@ export function httpApi({ base = '', approve }: Options = {}): SentoApi {
     cancel: (id) => call('POST', `/reservations/${id}/cancel`),
     change: (id, input) => call('POST', `/reservations/${id}/change`, input),
     runningLate: (id) => call('POST', `/reservations/${id}/late`),
+    onTheWay: (id, minutes) => call('POST', `/reservations/${id}/way`, { minutes }),
     arrived: (id) => call('POST', `/reservations/${id}/arrived`),
     review: (id, stars) => call('POST', `/reservations/${id}/review`, { stars }),
     reservations: () => remembered('reservations', () => call('GET', '/reservations')),

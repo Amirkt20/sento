@@ -52,6 +52,9 @@ function Bill({ venue, r, market }: { venue: Venue; r: Reservation; market: Mark
   );
 }
 
+/** They have said when they will be there, and are not there yet. */
+const onTheWay = (r: Reservation): boolean => Boolean(r.eta) && r.status === 'confirmed' && !r.arrivedAt;
+
 function BookingCard({ venue, market, r, visits, onMove, onRewrite }: { venue: Venue; market: Market; r: Reservation; visits: number | undefined; onMove: () => void; onRewrite: () => void }) {
   const t = useText();
   const f = useFormats();
@@ -73,6 +76,7 @@ function BookingCard({ venue, market, r, visits, onMove, onRewrite }: { venue: V
       {r.note ? <p className="hint" dir="auto">{r.note}</p> : null}
       {r.phone ? <a className="host-call" href={`tel:${r.phone.replace(/[^\d+]/g, '')}`}><Icon name="phone" size={18} />{r.phone}</a> : null}
       {r.arrivedAt && r.status === 'confirmed' ? <p className="good-note"><Icon name="check" size={17} />{t('host.at_door')}</p> : null}
+      {onTheWay(r) ? <p className="hint"><Icon name="bike" size={16} /> {t('host.way', { time: f.time(r.eta!, market) })}</p> : null}
       {r.lateMinutes && r.status === 'confirmed' ? <p className="hint"><Icon name="clock" size={16} /> {t('host.late', { n: r.lateMinutes })}</p> : null}
       {r.occasion || diets.length || visits !== undefined ? <p className="host-notes">{visits !== undefined ? <span>{visits ? t('host.visits', { n: visits }) : t('host.first_time')}</span> : null}{r.occasion ? <span>{t(`occasion.${r.occasion}`)}</span> : null}{diets.map((d) => <span key={d.diet}>{d.people > 1 ? t('host.diet', { n: d.people, diet: t(`diet.${d.diet}`) }) : t(`diet.${d.diet}`)}</span>)}</p> : null}
       {r.guests.length ? <p className="hint">{f.parts(t('host.answered', { n: tableOf(r).filter((g) => g.coming).length, party: r.party }), f.list(tableOf(r).filter((g) => g.coming).map((g) => g.name)))}</p> : null}
@@ -273,7 +277,10 @@ export function Tonight({ venue, market, mayClose, focus }: { venue: Venue; mark
                 }}
                 badge={(x) => {
                   const r = lead(x);
-                  return r && r.status !== 'seated' && r.source !== 'block' ? f.time(r.startsAt, market) : null;
+                  if (!r || r.status === 'seated' || r.source === 'block') return null;
+                  if (!onTheWay(r)) return f.time(r.startsAt, market);
+                  const left = Math.round((Date.parse(r.eta!) - now) / MINUTE);
+                  return left > 0 ? t('host.in', { n: left }) : t('host.any_moment');
                 }}
                 describe={(x) => t('table.describe', { label: x.label, n: x.seats, state: t(`look.${look(x) as 'free'}`) })}
                 fixtureName={(k) => (k === 'bar' || k === 'kitchen' || k === 'wc' ? t(`fixture.${k}`) : undefined)} /></div>
@@ -303,7 +310,7 @@ export function Tonight({ venue, market, mayClose, focus }: { venue: Venue; mark
                 {expected.length === 0 ? <p className="hint">{t('host.no_list')}</p> : (
                   <ul className="arrivals">{expected.map((r) => (
                     <li key={r.id}><button type="button" data-status={r.arrivedAt && r.status === 'confirmed' ? 'arrived' : r.status} aria-pressed={here.includes(r)} onClick={() => show(here.includes(r) ? null : tablesFor(r)[0]!)}>
-                      <time>{f.time(r.startsAt, market)}</time><span><b dir="auto">{nameOf(r)}</b><small>{t('people', { n: r.party })}</small></span><i>{r.tableLabel}</i>
+                      <time>{f.time(r.startsAt, market)}</time><span><b dir="auto">{nameOf(r)}</b><small>{t('people', { n: r.party })}</small>{onTheWay(r) ? <small><Icon name="bike" size={15} /> {f.time(r.eta!, market)}</small> : null}</span><i>{r.tableLabel}</i>
                     </button></li>
                   ))}</ul>
                 )}

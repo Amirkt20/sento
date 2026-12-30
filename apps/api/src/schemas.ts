@@ -1,5 +1,5 @@
 import {
-  DIETS, DRINKS, hoursMakeSense, MOODS, nextDay, PHOTO_LIMIT, REPORT_REASONS, SERVICE_KEYS, TABLE_FEATURES, TASTES, VENUE_FEATURES,
+  DIETS, DRINKS, hoursMakeSense, MOODS, nextDay, PHOTO_LIMIT, REPORT_REASONS, SERVICE_KEYS, TABLE_FEATURES, TASTES, VENUE_FEATURES, WAY_MAX,
   type Answer, type ChangeInput, type Closure, type DiscoverQuery, type Floor, type GuestProfile, type HandBooking, type HoldInput, type MenuSection, type NewVenue, type Offer, type PayInput,
   type Problem, type PushDevice, type ReportInput, type SpecialDay, type VenueSettings, type WaitInput,
 } from '@sento/core';
@@ -73,6 +73,7 @@ export const token = z.string().regex(/^[a-z]+_[a-zA-Z0-9_-]{10,60}$/);
 /** Made up by the friend's own phone, and long enough that nobody guesses it. */
 export const friend = z.string().min(20).max(100);
 export const answer = z.object({ name: text(40).min(1), coming: z.boolean(), diets, seat: z.number().int().min(0).max(40).nullable() }) satisfies z.ZodType<Answer>;
+export const way = z.object({ minutes: z.number().int().min(0).max(WAY_MAX) });
 export const stars = z.object({ stars: z.number().int().min(1).max(5) });
 
 // ── Venues ───────────────────────────────────────────────────────────────────

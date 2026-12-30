@@ -241,6 +241,44 @@ test.describe('both sides', () => {
     expect(problems).toEqual([]);
   });
 
+  test('sets off: the venue sees on the plan in how many minutes they are there', async ({ page }) => {
+    const { guest, venue, problems } = await tour(page);
+    const label = await book(guest, 'Rook & Rund');
+    const way = guest.getByRole('button', { name: 'I am on my way' });
+    // It is ten past three, and the table is for half past seven.
+    await expect(way).toHaveCount(0);
+    await page.clock.setSystemTime(new Date('2027-01-08T18:20:00+01:00'));
+    await page.clock.runFor(16_000);
+    await way.click();
+    const sheet = guest.getByRole('dialog');
+    // From where they live to the Pijp, by bike.
+    await expect(sheet.locator('output')).toHaveText('10 min');
+    await expect(sheet).toContainText('That is at about 18:30.');
+    await expect(sheet).toContainText('That is early. Your table is yours from 19:30.');
+    await fine(page, 'On my way', '.phone');
+    const more = sheet.getByRole('button', { name: 'More' });
+    for (let i = 0; i < 18; i++) await more.click();
+    await expect(sheet).toContainText('That is at about 20:00.They keep your table until 19:45. We ask them to make that 20:00.');
+    await more.click();
+    await expect(sheet).toContainText('They keep your table until 20:00. Better ring them.');
+    for (let i = 0; i < 7; i++) await sheet.getByRole('button', { name: 'Less' }).click();
+    await sheet.getByRole('button', { name: 'Tell them' }).click();
+    await expect(guest.locator('.good-note').first()).toContainText('Rook & Rund knows that you will be there at about 19:30.');
+    await expect(venue.locator('.floor-plan')).toContainText('in 70 min');
+    await expect(venue.locator('.arrivals button', { hasText: 'Sam Rivers' })).toContainText('19:30');
+    await table(venue, label).click();
+    await expect(venue.locator('.table-panel')).toContainText('On the way, here at about 19:30');
+    // A bridge is open.
+    await guest.getByRole('button', { name: 'Change it' }).click();
+    await expect(sheet.locator('output')).toHaveText('70 min');
+    for (let i = 0; i < 5; i++) await more.click();
+    await expect(sheet.locator('output')).toHaveText('95 min');
+    await sheet.getByRole('button', { name: 'Tell them' }).click();
+    await expect(venue.locator('.table-panel')).toContainText('On the way, here at about 19:55');
+    await expect(venue.locator('.table-panel')).toContainText('Running 15 minutes late');
+    expect(problems).toEqual([]);
+  });
+
   test('a booking goes to another table tonight, and the venue sees it at once', async ({ page }) => {
     const { guest, venue, problems } = await tour(page);
     const label = await book(guest, 'Rook & Rund');

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { marketById, sampleVenues } from '@sento/seed';
 import {
-  addDays, answer, ANYONE, BOOK_DAYS, businessDate, canArrive, canMarkNoShow, canTake, checkPace, canMoveTo, canSayLate, claimOf, dietsAt, discover, discoverAround, ENOUGH, entryAge, hearsOfMove, HOST, LIST_LIMIT, openings, openVenue,
+  addDays, answer, ANYONE, BOOK_DAYS, businessDate, canArrive, canMarkNoShow, canTake, checkPace, canMoveTo, canSayLate, canSayWhen, claimOf, dietsAt, discover, discoverAround, ENOUGH, entryAge, hearsOfMove, HOST, LIST_LIMIT, openings, openVenue,
   owedAfterRebooking, planByHand, planCancel, planChange, planHold, RINGS, SentoError, surprise, tableOf, tablesOf, termsAfterMove, toInstant, toListed, venuePage,
   type Answer, type ChangeInput, type DiscoverQuery, type HoldInput, type NewVenue, type Reservation, type Venue, type Viewer,
 } from '../src/index.ts';
@@ -215,6 +215,10 @@ describe('changing plans', () => {
     const r = booking();
     expect(canSayLate(v, r, at('19:20'))).toBe(true);
     expect(canSayLate(v, booking({ lateMinutes: 15 }), at('19:20'))).toBe(false);
+    // On the way: from two hours before, as often as they like, and as long as the table is kept for them.
+    expect(['17:29', '17:31', '19:45', '19:46'].map((time) => canSayWhen(v, r, at(time)))).toEqual([false, true, true, false]);
+    expect(canSayWhen(v, booking({ lateMinutes: 15, eta: r.startsAt }), at('19:59'))).toBe(true);
+    expect(canSayWhen(v, booking({ arrivedAt: r.startsAt }), at('19:20'))).toBe(false);
     expect(canMarkNoShow(v, r, at('19:45'))).toBe(false);
     expect(canMarkNoShow(v, r, at('19:46'))).toBe(true);
     expect(canMarkNoShow(v, booking({ lateMinutes: 15 }), at('19:46'))).toBe(false);

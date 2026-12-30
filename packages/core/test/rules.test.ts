@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   addressOf, ageOn, alcoholAccess, ambienceOf, aroundChair, arrivals, asOneTable, averageRating, bestChair, bookingCode, calendarFile, canJoin, chairsAt, canMove, cancelOutcome, checkFloors, dialOf, hoursMakeSense, isOn,
   collide, depositFor, distanceMetres, drinkingAge, entryAge, fits, formatMoney, graceEnds, houseSides, inSun, isRegistration, mealFor, menuFor,
-  middleOf, nearestOpenings, nextDay, offerOn, offersAhead, openings, overlaps, placeBook, placesOf, politeTime, postcodeOf, readWish, routeTo, score, seatsOf, serviceWindow, settleBill, sortRanked, splitBill,
+  middleOf, minutesTo, nearestOpenings, nextDay, offerOn, offersAhead, openings, overlaps, placeBook, placesOf, politeTime, postcodeOf, readWish, routeTo, score, seatsOf, serviceWindow, settleBill, sortRanked, splitBill,
   splitPlace, statementFile, stay, steadyRating, suggestAverage, sunAt, sunSpell, tableState, tidyContact, tidyJoined, toInstant, toLocal, travel, websiteOf, windowAt, windowsOn,
   type Claim, type DepositPolicy, type Floor, type FloorFixture, type FloorTable, type Offer, type ServiceHours, type StatementLine,
 } from '../src/index.ts';
@@ -492,6 +492,7 @@ describe('getting there', () => {
     expect(travel(500)).toEqual({ by: 'foot', minutes: 8 });
     expect(travel(3000)).toEqual({ by: 'bike', minutes: 15 });
     expect(travel(20_000)).toEqual({ by: 'road', km: 26 });
+    expect([500, 3000, 20_000, 100_000].map(minutesTo)).toEqual([8, 15, 33, 116]);
   });
   it('meets in the middle: nobody could have a shorter longest way', () => {
     const longest = (at: { lat: number; lng: number }, all: { lat: number; lng: number }[]) => Math.max(...all.map((p) => distanceMetres(at, p)));

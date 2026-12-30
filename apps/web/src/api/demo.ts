@@ -1,5 +1,5 @@
 import {
-  addDays, answer, bookingCode, BRAND, businessDate, canAnswer, canArrive, canCallOff, canMarkNoShow, canMove, canMoveTo, canRewrite, canSayLate, canTake, checkFloors, checkPace, checkPromises, claimOf, claimsOf, closedOn, discoverAround,
+  addDays, answer, bookingCode, BRAND, businessDate, canAnswer, canArrive, canCallOff, canMarkNoShow, canMove, canMoveTo, canRewrite, canSayLate, canSayWhen, canTake, checkFloors, checkPace, checkPromises, claimOf, claimsOf, closedOn, discoverAround,
   entryAge, fits, hearsOfMove, HOST, isActive, LATE_STEP_MINUTES, mayList, MINUTE, openings, openVenue, overlaps, owedAfterRebooking, partsOf, placeInfo, placesOf, planByHand, planCancel, planChange, planHold,
   seatingFor, SentoError, settleBill, soonest, stay, tableOf, tablesFor, tablesOf, termsAfterMove, termsOf, tidyContact, tidyJoined, toListed, toLocal, townCounts, venuePage, viewerOf, windowAt, windowsOn, withoutDiets,
   type Answer, type Arrival, type ChangeInput, type Claim, type Closure, type DiscoverQuery, type Floor, type FloorDay, type FloorTable, type GuestProfile, type GuestReservation, type HandBooking, type HoldInput, type Invitation, type LiveEvent,
@@ -167,8 +167,11 @@ export class DemoWorld {
     const now = this.now();
     const live = sample.filter((r) => !this.bookings.has(r.id)).map((r): Reservation => {
       if (now >= Date.parse(r.endsAt)) return { ...r, status: 'completed' };
-      const settled = Date.parse(r.startsAt) + (seeded(r.id)() * 9 - 2) * MINUTE;
-      return now >= settled ? { ...r, status: 'seated', arrivedAt: new Date(settled).toISOString() } : r;
+      const chance = seeded(r.id);
+      const settled = Date.parse(r.startsAt) + (chance() * 9 - 2) * MINUTE;
+      if (now >= settled) return { ...r, status: 'seated', arrivedAt: new Date(settled).toISOString() };
+      // One in two says so when they leave.
+      return chance() < 0.5 && now >= settled - (8 + chance() * 14) * MINUTE ? { ...r, eta: new Date(settled).toISOString() } : r;
     });
     const own = [...this.bookings.values()].filter((r) => r.venueId === venueId && businessDate(r.startsAt, market.timeZone) === date);
     return [...live, ...own].sort((a, b) => a.startsAt.localeCompare(b.startsAt));
@@ -402,7 +405,7 @@ export class DemoWorld {
       // Their own booking is no reason why the table would be taken.
       this.mustBeFree(venue.id, plan.table, plan.claim, id);
       if (plan.startsAt !== Date.parse(r.startsAt) || input.party > r.party) checkPace(venue, this.arrivals(venue.id, businessDate(plan.startsAt, market.timeZone), id), plan.startsAt, input.party);
-      const { parts: _, ...rest } = r;
+      const { parts: _, eta: _eta, ...rest } = r;
       const done = this.put({
         ...rest, ...whereOf(plan.table), party: input.party, service: plan.service, startsAt: new Date(plan.startsAt).toISOString(), endsAt: new Date(plan.claim.to).toISOString(),
         lateMinutes: 0, depositAmount: plan.deposit, terms: plan.terms, guests: plan.table.id === r.tableId ? r.guests : r.guests.map((g) => ({ ...g, seat: g.id === HOST ? 0 : null })),
@@ -417,6 +420,11 @@ export class DemoWorld {
       const r = this.mine(id);
       if (!canSayLate(this.venue(r.venueId), r, this.now())) throw new SentoError('not_allowed_now');
       return this.forGuest(this.put({ ...r, lateMinutes: LATE_STEP_MINUTES }));
+    },
+    way: (id: string, minutes: number): GuestReservation => {
+      const r = this.mine(id);
+      if (!canSayWhen(this.venue(r.venueId), r, this.now())) throw new SentoError('not_allowed_now');
+      return this.forGuest(this.put({ ...r, eta: new Date(this.now() + minutes * MINUTE).toISOString() }));
     },
     arrived: (id: string): GuestReservation => {
       const r = this.mine(id);
@@ -714,6 +722,7 @@ export function demoApi(world: DemoWorld, side: 'guest' | 'venue'): SentoApi {
     cancel: async (id) => guest.cancel(id),
     change: async (id, input) => guest.change(id, input),
     runningLate: async (id) => guest.late(id),
+    onTheWay: async (id, minutes) => guest.way(id, minutes),
     arrived: async (id) => guest.arrived(id),
     review: async (id, stars) => guest.review(id, stars),
     reservations: async () => guest.reservations(),

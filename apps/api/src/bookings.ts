@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import {
-  addDays, answer, BOOK_DAYS, bookingCode, BRAND, businessDate, canAnswer, canArrive, canCallOff, canMarkNoShow, canMove, canMoveTo, canRewrite, canSayLate, checkEntryAge, checkPace, checkPromises, claimOf, closedOn, entryAge, hearsOfMove, HOST, LATE_STEP_MINUTES, MINUTE, overlaps, planByHand, planCancel, planChange, planHold,
+  addDays, answer, BOOK_DAYS, bookingCode, BRAND, businessDate, canAnswer, canArrive, canCallOff, canMarkNoShow, canMove, canMoveTo, canRewrite, canSayLate, canSayWhen, checkEntryAge, checkPace, checkPromises, claimOf, closedOn, entryAge, hearsOfMove, HOST, LATE_STEP_MINUTES, MINUTE, overlaps, planByHand, planCancel, planChange, planHold,
   partsOf, placeInfo, placesOf, planStay, seatingFor, SentoError, settleBill, stay, tableOf, tablesFor, termsAfterMove, toLocal, windowsOn, withoutDiets,
   type Answer, type ChangeInput, type Closure, type DepositPolicy, type DepositStatus, type Diet, type FloorTable, type GuestReservation, type HandBooking, type HoldInput, type HoldPlan, type Invitation, type Market, type Minor, type Notice, type Occasion, type PayInput, type Reservation,
   type ReservationSource, type ReservationStatus, type ServiceKey, type TableGuest, type Venue, type VenueDay, type VenueInsights, type WaitInput,
@@ -18,12 +18,12 @@ import type { Venues } from './venues.ts';
 interface Row {
   id: string; code: string; venue_id: string; table_id: string; table_label: string; parts: string[] | null; guest_id: string | null; guest_name: string;
   party: number; service: ServiceKey; starts_at: Date; ends_at: Date; source: ReservationSource; status: ReservationStatus;
-  hold_expires_at: Date | null; arrived_at: Date | null; late_minutes: number; deposit_amount: number; deposit_status: DepositStatus; terms: DepositPolicy | null;
+  hold_expires_at: Date | null; arrived_at: Date | null; eta_at: Date | null; late_minutes: number; deposit_amount: number; deposit_status: DepositStatus; terms: DepositPolicy | null;
   bill_total: number | null; currency: string; occasion: Occasion | null; note: string; guest_phone: string | null; diets: Diet[]; guests: TableGuest[]; invite: string | null; reviewed: boolean; created_at: Date;
 }
 
 const COLUMNS = `id, code, venue_id, table_id, table_label, parts, guest_id, guest_name, party, service, starts_at, upper(during) AS ends_at, source, status,
-  hold_expires_at, arrived_at, late_minutes, deposit_amount, deposit_status, terms, bill_total, currency, occasion, note, guest_phone, diets, guests, invite, reviewed, created_at`;
+  hold_expires_at, arrived_at, eta_at, late_minutes, deposit_amount, deposit_status, terms, bill_total, currency, occasion, note, guest_phone, diets, guests, invite, reviewed, created_at`;
 
 const iso = (d: Date | null) => d?.toISOString() ?? null;
 /** How many evenings somebody can wait for at once. Every table that comes free is held for the first in line. */
@@ -46,7 +46,7 @@ function toReservation(r: Row): Stored {
   return {
     id: r.id, code: r.code, venueId: r.venue_id, tableId: r.table_id, tableLabel: r.table_label, ...(r.parts ? { parts: r.parts } : {}), guestId: r.guest_id, guestName: r.guest_name,
     party: r.party, service: r.service, startsAt: r.starts_at.toISOString(), endsAt: r.ends_at.toISOString(), source: r.source, status: r.status,
-    holdExpiresAt: iso(r.hold_expires_at), arrivedAt: iso(r.arrived_at), lateMinutes: r.late_minutes, depositAmount: r.deposit_amount,
+    holdExpiresAt: iso(r.hold_expires_at), arrivedAt: iso(r.arrived_at), ...(r.eta_at ? { eta: r.eta_at.toISOString() } : {}), lateMinutes: r.late_minutes, depositAmount: r.deposit_amount,
     depositStatus: r.deposit_status, terms: r.terms, billTotal: r.bill_total, currency: r.currency, occasion: r.occasion, note: r.note, phone: r.guest_phone, diets: r.diets, guests: r.guests,
     invite: r.invite, reviewed: r.reviewed, createdAt: r.created_at.toISOString(),
   };
@@ -429,7 +429,7 @@ export class Bookings {
         const when = whenOf(plan, market);
         const { rowCount: same } = await tx.query('SELECT 1 FROM reservations WHERE venue_id = $1 AND business_date = $2 AND code = $3 AND id <> $4', [venue.id, when.business_date, r.code, id]);
         const done = await this.update(tx, id, {
-          ...whereOf(plan.table), ...when, party: input.party, late_minutes: 0, deposit_amount: plan.deposit, terms: JSON.stringify(plan.terms),
+          ...whereOf(plan.table), ...when, party: input.party, late_minutes: 0, eta_at: null, deposit_amount: plan.deposit, terms: JSON.stringify(plan.terms),
           // Somebody else has this code on the new day. As good as never, but then two guests would show the same one at the door.
           ...(same ? { code: bookingCode() } : {}),
           ...(plan.table.id === r.tableId ? {} : { guests: JSON.stringify(otherChairs(r.guests)) }),
@@ -455,6 +455,14 @@ export class Bookings {
       if (!canSayLate(venue, r, this.d.now())) throw new SentoError('not_allowed_now');
       this.news(tx, r, 'late');
       return this.update(tx, id, { late_minutes: LATE_STEP_MINUTES });
+    });
+  }
+
+  /** Only the time comes here. Where they are stays on their phone. */
+  onTheWay(user: User, id: string, minutes: number): Promise<GuestReservation> {
+    return this.asGuest(user, id, async (tx, r, venue) => {
+      if (!canSayWhen(venue, r, this.d.now())) throw new SentoError('not_allowed_now');
+      return this.update(tx, id, { eta_at: new Date(this.d.now() + minutes * MINUTE) });
     });
   }
 

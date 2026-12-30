@@ -475,6 +475,8 @@ export interface SentoApi {
   cancel(reservationId: string): Promise<GuestReservation>;
   change(reservationId: string, input: ChangeInput): Promise<GuestReservation>;
   runningLate(reservationId: string): Promise<GuestReservation>;
+  /** They leave now, and are there in so many minutes. */
+  onTheWay(reservationId: string, minutes: number): Promise<GuestReservation>;
   arrived(reservationId: string): Promise<GuestReservation>;
   review(reservationId: string, stars: number): Promise<GuestReservation>;
   reservations(): Promise<GuestReservation[]>;

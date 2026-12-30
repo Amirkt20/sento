@@ -222,6 +222,26 @@ describe('the deposit', () => {
     expect(await w.accounts()).toEqual({ processor: 3000, deposits: 0, 'venue:eu_rookrund': -3000 });
   });
 
+  it('waits for a guest who is on the way: the venue hears when, and never from where', async () => {
+    const [guest, owner, other] = [await w.join('Sam'), await makeOwner(w), await w.join()];
+    const r = await w.book(guest);
+    const way = (minutes: unknown, who = guest) => who.call<GuestReservation & { error?: { code: string } }>('POST', `/reservations/${r.id}/way`, { minutes });
+    expect((await way(20)).body.error?.code).toBe('not_allowed_now'); // two in the afternoon
+    w.clock.to(evening('18:40'));
+    expect((await way(20)).body.eta).toBe(evening('19:00'));
+    expect((await way(25)).body.eta).toBe(evening('19:05'));
+    expect([(await way(-1)).status, (await way(500)).status, (await way(20, other)).status]).toEqual([400, 400, 404]);
+    const seen = async () => (await owner.call<VenueDay>('GET', `/partner/venues/eu_rookrund/day?date=${FRIDAY}`)).body.reservations.find((x) => x.id === r.id)!.eta;
+    expect(await seen()).toBe(evening('19:05'));
+    expect(JSON.stringify((await other.call('GET', `/venues/eu_rookrund/floor?date=${FRIDAY}`)).body)).not.toContain(evening('19:05'));
+    // Another time, and they set off again.
+    await guest.call('POST', `/reservations/${r.id}/change`, { tableId: r.tableId, party: 2, startsAt: evening('19:30') });
+    expect(await seen()).toBeUndefined();
+    w.clock.to(evening('19:20'));
+    expect((await guest.call('POST', `/reservations/${r.id}/arrived`)).status).toBe(200);
+    expect((await way(5)).body.error?.code).toBe('not_allowed_now');
+  });
+
   it('cannot be kept from a guest who said they are at the door', async () => {
     const [guest, owner] = [await w.join(), await makeOwner(w)];
     const r = await w.book(guest);

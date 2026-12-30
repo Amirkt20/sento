@@ -185,6 +185,15 @@ export function canSayLate(venue: Pick<Venue, 'deposit'>, r: Arriving, now: numb
   return r.status === 'confirmed' && !r.arrivedAt && r.lateMinutes === 0 && now > start - 120 * MINUTE && now <= graceEnds(termsOf(r, venue), start);
 }
 
+/** The longest way that somebody can announce, in minutes. */
+export const WAY_MAX = 120;
+
+/** On the evening itself, until they are there or the table is no longer kept. They can say it again when it takes longer. */
+export function canSayWhen(venue: Pick<Venue, 'deposit'>, r: Arriving, now: number): boolean {
+  const start = Date.parse(r.startsAt);
+  return r.status === 'confirmed' && !r.arrivedAt && now > start - WAY_MAX * MINUTE && now <= graceEnds(termsOf(r, venue), start, r.lateMinutes);
+}
+
 export function canArrive(venue: Pick<Venue, 'deposit'>, r: Arriving, now: number): boolean {
   const start = Date.parse(r.startsAt);
   return r.status === 'confirmed' && !r.arrivedAt && now >= start - ARRIVE_EARLY_MINUTES * MINUTE && now <= graceEnds(termsOf(r, venue), start, r.lateMinutes);

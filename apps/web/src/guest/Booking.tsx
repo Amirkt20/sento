@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  addressOf, BRAND, calendarFile, canArrive, canChange, canSayLate, dialOf, freeCancelUntil, graceEnds, planCancel, routeTo, settleBill, toLocal,
+  addressOf, BRAND, calendarFile, canArrive, canChange, canSayLate, canSayWhen, dialOf, freeCancelUntil, graceEnds, planCancel, routeTo, settleBill, toLocal,
   type GuestProfile, type GuestReservation, type Market, type Notice, type Occasion, type PayInput,
 } from '@sento/core';
 import { useAction, useApi, useMarkets, useNotices, useNow, useReservations } from '../api/context.tsx';
@@ -15,6 +15,7 @@ import { CardForm, takesMoney, type CardHandle } from './CardForm.tsx';
 import { settings } from '../api/settings.ts';
 import { ConfirmEmail, mayConfirm } from './ConfirmEmail.tsx';
 import { useNav } from './nav.ts';
+import { OnMyWay } from './OnMyWay.tsx';
 import { GoDutch, Invite } from './Party.tsx';
 
 export function useBooking(id: string): { r: GuestReservation | undefined; market: Market | undefined; pending: boolean } {
@@ -185,6 +186,7 @@ export function BookingScreen({ id, profile }: { id: string; profile: GuestProfi
   const { r, market, pending } = useBooking(id);
   const [busy, run] = useRun();
   const [leaving, setLeaving] = useState(false);
+  const [setsOff, setSetsOff] = useState(false);
   const late = useAction((a, input: string) => a.runningLate(input), ['reservations', 'day']);
   const arrive = useAction((a, input: string) => a.arrived(input), ['reservations', 'day']);
   const review = useAction((a, stars: number) => a.review(id, stars), ['reservations', 'discover', 'venue']);
@@ -216,6 +218,8 @@ export function BookingScreen({ id, profile }: { id: string; profile: GuestProfi
         <div className="booking-actions">
           {canArrive(r.venue, r, now) ? <Button wide icon="check" busy={busy} onClick={() => run(() => arrive.mutateAsync(r.id))}>{t('booking.here')}</Button> : null}
           {r.arrivedAt ? <p className="good-note"><Icon name="check" size={18} />{t('booking.told')}</p> : null}
+          {!canSayWhen(r.venue, r, now) ? null : r.eta ? <p className="good-note"><Icon name="bike" size={18} /><span>{t('booking.way_told', { name: r.venue.name, time: f.time(r.eta, market) })} <button type="button" className="inline-link" onClick={() => setSetsOff(true)}>{t('booking.way_change')}</button></span></p>
+            : <Button wide kind={canArrive(r.venue, r, now) ? 'soft' : 'main'} icon="bike" onClick={() => setSetsOff(true)}>{t('booking.way')}</Button>}
           {canSayLate(r.venue, r, now) ? <Button wide kind="soft" icon="clock" busy={busy} onClick={() => run(() => late.mutateAsync(r.id))}>{t('booking.late')}</Button> : null}
           {r.lateMinutes ? <p className="good-note"><Icon name="clock" size={18} />{t('booking.late_ok', { time: f.time(graceEnds(r.venue.deposit, start, r.lateMinutes), market) })}</p> : null}
           <a className="button line wide" target="_blank" rel="noreferrer" href={routeTo(r.venue)}><Icon name="map" size={18} /><span>{t('booking.route')}</span></a>
@@ -238,6 +242,7 @@ export function BookingScreen({ id, profile }: { id: string; profile: GuestProfi
       ) : r.reviewed ? <p className="good-note"><Icon name="star" size={18} fill />{t('review.thanks')}</p> : null}
       <Button wide kind="line" icon={over ? 'table' : 'list'} onClick={() => nav.go({ name: 'venue', id: r.venueId })}>{t(over ? 'booking.again' : 'booking.menu', { name: r.venue.name })}</Button>
       {leaving ? <CancelSheet r={r} market={market} onClose={() => setLeaving(false)} /> : null}
+      {setsOff ? <OnMyWay r={r} market={market} home={profile.home} onClose={() => setSetsOff(false)} /> : null}
     </div>
   );
 }

@@ -349,6 +349,7 @@ export async function makeApp(s: Services, mailer: Mailer): Promise<FastifyInsta
     v1.post('/reservations/:id/cancel', { schema: { tags: ['guest'], ...one } }, async (request) => bookings.cancel(await me(request), request.params.id));
     v1.post('/reservations/:id/change', { schema: { tags: ['guest'], ...one, body: S.change, description: 'Another table, time or number of people. The deposit comes along.' } }, async (request) => bookings.change(await me(request), request.params.id, request.body));
     v1.post('/reservations/:id/late', { schema: { tags: ['guest'], ...one } }, async (request) => bookings.runningLate(await me(request), request.params.id));
+    v1.post('/reservations/:id/way', { schema: { tags: ['guest'], ...one, body: S.way, description: 'They leave now, and are there in so many minutes.' } }, async (request) => bookings.onTheWay(await me(request), request.params.id, request.body.minutes));
     v1.post('/reservations/:id/arrived', { schema: { tags: ['guest'], ...one } }, async (request) => bookings.arrived(await me(request), request.params.id));
     v1.post('/reservations/:id/review', { schema: { tags: ['guest'], ...one, body: S.stars } }, async (request) => bookings.review(await me(request), request.params.id, request.body.stars));
     v1.post('/reservations/:id/invite', { schema: { tags: ['guest'], ...one, description: 'Makes the link for friends, or gives the one there is.' } }, async (request) => bookings.invite(await me(request), request.params.id));
