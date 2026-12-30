@@ -93,9 +93,9 @@ export function httpApi({ base = '', approve }: Options = {}): SentoApi {
   function refresh(): Promise<Session | null> {
     refreshing ??= (async () => {
       try {
-        const answer = await read<{ session: Session; accessToken: string }>(await send('POST', '/auth/refresh'));
-        token = answer.accessToken;
-        return became(answer.session);
+        const answer = await read<{ session: Session; accessToken: string } | undefined>(await send('POST', '/auth/refresh'));
+        token = answer?.accessToken ?? null;
+        return became(answer?.session ?? null);
       } catch (error) {
         if (error instanceof SentoError && error.code === 'unauthorized') {
           token = null;

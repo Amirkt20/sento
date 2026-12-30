@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ambienceOf, BRAND, businessDate, closedOn, depositFor, distanceMetres, freeCancelUntil, HOST, inSun, isAlcoholic, minutesOf, nearestOpenings, openings, overlaps, planChange, SentoError, stay, sunAt,
   sunSpell, tablesOf, tableState, toInstant, toLocal, windowAt,
@@ -69,7 +69,7 @@ function Menu({ menu, diets, currency }: { menu: MenuSection[]; diets: readonly 
             <h3 dir="auto">{s.title}</h3>
             <ul>{items.map((i) => (
               <li key={i.id}>
-                <span dir="auto">{i.name}{i.diets.filter((d) => d === 'vegan' || (d === 'vegetarian' && !i.diets.includes('vegan'))).map((d) => <small key={d} className="diet">{t(`diet.${d}`)}</small>)}{isAlcoholic(i) ? <small className="abv">{t('menu.abv', { n: f.number(i.abv!) })}</small> : null}</span>
+                <span dir="auto">{i.name}{i.diets.filter((d) => d === 'vegan' || (d === 'vegetarian' && !i.diets.includes('vegan'))).map((d) => <Fragment key={d}>{' '}<small className="diet">{t(`diet.${d}`)}</small></Fragment>)}{isAlcoholic(i) ? <>{' '}<small className="abv">{t('menu.abv', { n: f.number(i.abv!) })}</small></> : null}</span>
                 <b>{f.money(i.price, currency)}</b>
               </li>
             ))}</ul>

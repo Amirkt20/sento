@@ -219,7 +219,8 @@ export async function makeApp(s: Services, mailer: Mailer): Promise<FastifyInsta
     v1.post('/auth/refresh', { schema: { tags: ['auth'] } }, async (request, reply) => {
       ownPage(request);
       const token = request.cookies[COOKIE];
-      if (!token) throw new SentoError('unauthorized', 'Not signed in');
+      // Somebody who has never signed in. That is not an error, and should not look like one in their browser.
+      if (!token) return reply.code(204).send();
       try {
         return answer(reply, await users.refresh(token));
       } catch (error) {

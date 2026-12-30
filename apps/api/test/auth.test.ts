@@ -65,6 +65,10 @@ describe('a password', () => {
 describe('staying signed in', () => {
   const refresh = (cookie: string, origin = 'http://localhost:5173') => send<SignedIn & Refused>('POST', '/auth/refresh', undefined, { cookie, origin });
 
+  it('says nothing to somebody who never signed in', async () => {
+    expect((await send('POST', '/auth/refresh', undefined, { origin: 'http://localhost:5173' })).status).toBe(204);
+  });
+
   it('swaps the refresh token every time', async () => {
     const guest = await w.join();
     const next = await refresh(guest.cookie);
