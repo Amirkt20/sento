@@ -22,7 +22,7 @@ export function PasteMenu({ market, newId, onDone, onClose }: { market: Market; 
       {dishes.length ? (
         <div className="menu pasted">{sections.map((s) => (
           <section key={s.id}><h3 dir="auto">{s.title}</h3>
-            <ul>{s.items.map((i) => <li key={i.id}><span dir="auto">{i.name}{i.diets.map((d) => <span key={d}>{' '}<small className="diet">{t(`diet.${d}`)}</small></span>)}{i.note ? <small className="dish-note">{i.note}</small> : null}</span><b>{f.money(i.price, market.currency)}</b></li>)}</ul></section>
+            <ul>{s.items.map((i) => <li key={i.id}><span dir="auto"><span className="before-tag">{i.name}</span>{i.diets.map((d) => <span key={d}>{' '}<small className="diet">{t(`diet.${d}`)}</small></span>)}{i.note ? <small className="dish-note">{i.note}</small> : null}</span><b>{f.money(i.price, market.currency)}</b></li>)}</ul></section>
         ))}</div>
       ) : null}
     </Sheet>

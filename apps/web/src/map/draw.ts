@@ -1,4 +1,4 @@
-import { UNIT_ZOOM, type Atlas, type Box, type XY } from './atlas.ts';
+import { toUnit, UNIT_ZOOM, type Atlas, type Box, type XY } from './atlas.ts';
 
 export interface View {
   /** The middle of the map, in units. */
@@ -37,6 +37,9 @@ export interface Marker {
   r: number;
 }
 
+/** The neighbours are drawn as far as this. On a wide screen their land goes on, to the east and to the south. */
+const [EAST, SOUTH, FAR] = [toUnit({ lat: 54.8, lng: 8.99 }), toUnit({ lat: 49.61, lng: 1.5 }), toUnit({ lat: 30, lng: 60 })];
+
 export function drawMap(ctx: CanvasRenderingContext2D, atlas: Atlas, v: View, size: { w: number; h: number; dpr: number }, c: Theme, tiles: Tiles | null, markers: Marker[]): void {
   const { w, h, dpr } = size;
   const k = scaleOf(v.zoom);
@@ -57,6 +60,7 @@ export function drawMap(ctx: CanvasRenderingContext2D, atlas: Atlas, v: View, si
   if (country) {
     ctx.fillStyle = c.abroad;
     country.neighbours.each(box, (p) => ctx.fill(p));
+    for (const from of [EAST, SOUTH]) ctx.fillRect(from.x, from.y, FAR.x - from.x, FAR.y - from.y);
     ctx.fillStyle = c.land;
     country.land.each(box, (p) => ctx.fill(p));
     if (z < 13) {

@@ -175,7 +175,7 @@ function Card({ card, index, people }: { card: VenueCard; index: number; people:
           {card.entryAge > 18 ? <span className="flag age">{t('card.from_age', { age: card.entryAge })}</span> : null}
         </span>
         <span className="card-head"><strong>{card.name}</strong><Rating value={card.rating} count={card.ratingCount} /></span>
-        <span className="card-line">{t('card.where', { what: kindLine(card, t, f), area: f.parts(card.area, card.town) })}{card.sample ? <small className="sample-tag">{t('card.sample')}</small> : null}</span>
+        <span className="card-line"><span className="before-tag">{t('card.where', { what: kindLine(card, t, f), area: f.parts(card.area, card.town) })}</span>{card.sample ? <> <small className="sample-tag">{t('card.sample')}</small></> : null}</span>
         <span className="card-facts">
           {people.length ? <span className="ways"><Icon name="people" size={17} />{f.list([t('travel.you', { way: f.travel(card.ways[0]!) }), ...people.map((name, i) => t('travel.them', { name, way: f.travel(card.ways[i + 1] ?? 0) }))])}</span> : <Way metres={card.ways[0]!} />}
           <span><Icon name="wallet" size={17} />{t('card.each', { price: f.money(card.averagePerGuest, card.currency) })}</span>

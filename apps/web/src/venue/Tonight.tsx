@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
-  businessDate, canCallOff, canMarkNoShow, canMoveTo, canRewrite, claimOf, closedOn, currencyDigits, dietsAt, isActive, MINUTE, overlaps, placesOf, settleBill, stay, tableOf, tablesFor, windowsOn,
+  businessDate, canCallOff, canMarkNoShow, canMoveTo, canRewrite, claimOf, closedOn, currencyDigits, dietsAt, isActive, MINUTE, overlaps, placesOf, settleBill, stay, sunAt, tableOf, tablesFor, windowsOn,
   type Market, type FloorTable, type Reservation, type ServiceKey, type Venue,
 } from '@sento/core';
 import { useAction, useNow, useVenueDay } from '../api/context.tsx';
@@ -216,6 +216,9 @@ export function Tonight({ venue, market, mayClose, focus }: { venue: Venue; mark
   const taken = table ? takenAt(table, bookings, venue, market) : [];
   const times = table && current ? timesLeft(venue, market, date, current, taken, now) : [];
   const window = windows.find((w) => w.key === current);
+  // No daylight on the plan of an evening after sunset. By day it only looks friendly: staff do not choose a table by the sun.
+  const sun = window ? sunAt(Math.min(window.lastSeating, Math.max(window.opens, now)), venue.location) : null;
+  const dark = sun && sun.altitude <= 0 ? sun : null;
   const over = window !== undefined && now >= window.closes;
   /** Walk-ins sit down for one turn, so a table that is booked for later may still do. */
   const turn = window && !over && now > window.opens - 60 * MINUTE ? stay(window, Math.max(window.opens, Math.min(now, window.lastSeating))) : null;
@@ -252,7 +255,7 @@ export function Tonight({ venue, market, mayClose, focus }: { venue: Venue; mark
             <div className="tonight-plan" ref={plan}>
               {floors.length > 1 ? <div className="chips">{floors.map((x, i) => <Chip key={x.id} on={i === floorIndex} onClick={() => setFloorIndex(i)}>{x.name}</Chip>)}</div> : null}
               {moving ? <div className="notice-box" role="group" aria-labelledby={noteId} tabIndex={-1} ref={note}><p id={noteId}>{t('host.moving', { name: nameOf(moving) })}</p><Button kind="line" onClick={() => setMovingId(null)}>{t('kit.cancel')}</Button></div> : null}
-              <div className="plan-box"><FloorPlan floor={floor} title={t('picker.plan', { floor: floor.name })} look={look} selected={moving ? tablesFor(moving) : tableId} onPick={pick}
+              <div className="plan-box"><FloorPlan floor={floor} sun={dark} title={t('picker.plan', { floor: floor.name })} look={look} selected={moving ? tablesFor(moving) : tableId} onPick={pick}
                 bands={live.filter((r) => r.parts && r.source !== 'block' && floor.tables.some((x) => x.id === r.parts![0])).map((r) => ({ tables: r.parts!, look: r.status === 'seated' ? 'seated' : 'taken' }))}
                 party={(x) => {
                   const r = lead(x);

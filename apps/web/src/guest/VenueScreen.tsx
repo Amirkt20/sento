@@ -74,7 +74,7 @@ function Menu({ menu, diets, currency }: { menu: MenuSection[]; diets: readonly 
             <h3 dir="auto">{s.title}</h3>
             <ul>{items.map((i) => (
               <li key={i.id}>
-                <span dir="auto">{i.name}{i.diets.filter((d) => d === 'vegan' || (d === 'vegetarian' && !i.diets.includes('vegan'))).map((d) => <Fragment key={d}>{' '}<small className="diet">{t(`diet.${d}`)}</small></Fragment>)}{isAlcoholic(i) ? <>{' '}<small className="abv">{t('menu.abv', { n: f.number(i.abv!) })}</small></> : null}{i.note ? <small className="dish-note">{i.note}</small> : null}</span>
+                <span dir="auto"><span className="before-tag">{i.name}</span>{i.diets.filter((d) => d === 'vegan' || (d === 'vegetarian' && !i.diets.includes('vegan'))).map((d) => <Fragment key={d}>{' '}<small className="diet">{t(`diet.${d}`)}</small></Fragment>)}{isAlcoholic(i) ? <>{' '}<small className="abv">{t('menu.abv', { n: f.number(i.abv!) })}</small></> : null}{i.note ? <small className="dish-note">{i.note}</small> : null}</span>
                 <b>{f.money(i.price, currency)}</b>
               </li>
             ))}</ul>
