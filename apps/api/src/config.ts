@@ -82,6 +82,10 @@ export const siteOf = (c: Pick<Settings, 'WEB_ORIGIN'>): string => c.WEB_ORIGIN.
 /** Stripe's test keys do everything the real ones do, except move money. */
 export const takesMoney = (c: Pick<Settings, 'PAYMENTS' | 'STRIPE_SECRET_KEY'>): boolean => c.PAYMENTS === 'stripe' && !c.STRIPE_SECRET_KEY?.includes('_test_');
 
+/** The README has it, for trying things on your own computer. So it opens nothing that others can reach. */
+const EVERYBODY_KNOWS = 'only-for-this-machine';
+const onlyHere = (site: string): boolean => /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/.test(site);
+
 /** What follows from a setting, unless somebody says otherwise. */
 const implied = (env: Record<string, string>): Record<string, string> => ({
   ...(env.RESEND_API_KEY ? { MAIL_FROM: `${BRAND.name} <onboarding@resend.dev>` } : {}),
@@ -122,6 +126,7 @@ export function readConfig(env: Record<string, string | undefined> = process.env
       throw new Error('PAYMENTS=fake hands out tables without charging anyone. Set ALLOW_FAKE_PAYMENTS=yes if this really is a test site.');
     }
     if (rest.JWT_SECRET?.includes('change-me')) throw new Error('JWT_SECRET is still the example value');
+    if (rest.OPERATOR_PASSWORD === EVERYBODY_KNOWS && !onlyHere(siteOf(rest))) throw new Error('OPERATOR_PASSWORD is the example from the README, and everybody can read that. Choose one of your own');
   }
   return { ...rest, regions };
 }

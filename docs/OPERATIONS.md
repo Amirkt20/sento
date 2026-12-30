@@ -14,7 +14,7 @@ tables by itself. All it needs is `DATABASE_URL`.
 | Setting | Meaning |
 | --- | --- |
 | `DATABASE_URL` | The Postgres. On Railway: `${{Postgres.DATABASE_URL}}` |
-| `OPERATOR_PASSWORD` | Makes the account that lets new venues in: `operator@example.com`, or the address in `OPERATOR_EMAIL`. At least twelve characters. The password here always wins, so this is also how you change it. |
+| `OPERATOR_PASSWORD` | Makes the account that lets new venues in: `operator@example.com`, or the address in `OPERATOR_EMAIL`. At least twelve characters, and not the one from the README: a site that others can reach does not start with that. The password here always wins, so this is also how you change it. |
 | `SAMPLE_VENUES` | `yes` fills the country with 96 invented restaurants and bars. `no` hides them again. |
 | `ALLOW_FAKE_PAYMENTS` | `yes` lets people "pay" without money, for as long as there are no Stripe keys. |
 | `WEB_ORIGIN` | The address people type, once you have a domain of your own. Railway's and Render's own addresses are found by themselves. |

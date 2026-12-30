@@ -161,6 +161,13 @@ describe('settings', () => {
     expect(() => readConfig({ ...least, OPERATOR_PASSWORD: 'short' })).toThrow('OPERATOR_PASSWORD');
     expect(() => readConfig({ ...least, NODE_ENV: 'production' })).toThrow('ALLOW_FAKE_PAYMENTS');
   });
+  it('refuse the password from the README as soon as others can reach the site', () => {
+    const known = { ...least, NODE_ENV: 'production', ALLOW_FAKE_PAYMENTS: 'yes', OPERATOR_PASSWORD: 'only-for-this-machine' };
+    for (const site of ['http://localhost:4000', 'http://127.0.0.1:4000']) expect(readConfig({ ...known, WEB_ORIGIN: site }).WEB_ORIGIN).toBe(site);
+    for (const site of ['https://sento.nl', 'http://192.168.1.20:4000', 'https://localhost.sento.nl', 'https://sento.nl,http://localhost:4000']) expect(() => readConfig({ ...known, WEB_ORIGIN: site })).toThrow('OPERATOR_PASSWORD');
+    expect(() => readConfig({ ...known, RAILWAY_PUBLIC_DOMAIN: 'sento.up.railway.app' })).toThrow('OPERATOR_PASSWORD');
+    expect(readConfig({ ...known, WEB_ORIGIN: 'https://sento.nl', OPERATOR_PASSWORD: 'a long one of my own' }).OPERATOR_PASSWORD).toBe('a long one of my own');
+  });
   it('take real money only when people can see whom they pay', () => {
     expect(takesMoney(readConfig({ ...least, STRIPE_SECRET_KEY: 'sk_test_1', STRIPE_PUBLISHABLE_KEY: 'pk_test_1' }))).toBe(false);
     const live = { ...least, STRIPE_SECRET_KEY: 'sk_live_1', STRIPE_PUBLISHABLE_KEY: 'pk_live_1', COMPANY: 'Sento B.V.' };
