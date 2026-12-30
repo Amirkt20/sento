@@ -1,3 +1,4 @@
+import { tidyContact } from './contact.ts';
 import { SentoError, type NewVenue } from './contracts.ts';
 import { checkFloors } from './floor.ts';
 import { fromMajor } from './money.ts';
@@ -30,6 +31,7 @@ export function openVenue(id: string, input: NewVenue, market: Market): Venue {
   const bar = input.kind === 'bar';
   return {
     id, marketId: market.id, kind: input.kind, name: input.name, area: input.area, town: input.town, about: '', location: input.location,
+    contact: tidyContact(input.contact, market.country), registration: input.registration.replace(/\s/g, ''),
     tastes: input.tastes, drinks: input.drinks, moods: input.moods, diets: [], features: [],
     averagePerGuest: fromMajor(30, market.currency), tier: 'casual', ratingSum: 0, ratingCount: 0,
     minAge: 0, servesAlcohol: true,

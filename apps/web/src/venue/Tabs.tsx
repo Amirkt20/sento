@@ -18,6 +18,7 @@ import { NotifySwitch } from '../ui/Notify.tsx';
 import { shrink } from '../ui/picture.ts';
 import { QrCode } from '../ui/QrCode.tsx';
 import { Books } from './Books.tsx';
+import { ContactFields, goodContact, NO_CONTACT } from './Contact.tsx';
 import { ClosedSection } from './Closed.tsx';
 import { goodHours, MealHours, SpecialSection } from './Hours.tsx';
 import { parseAmount } from './Tonight.tsx';
@@ -41,7 +42,7 @@ function MoneyInput({ id: inputId, value, currency, onChange, label }: { id?: st
     }} /></span>;
 }
 
-const settingsOf = ({ about, averagePerGuest, minAge, features, diets, deposit, services }: Venue): VenueSettings => ({ about, averagePerGuest, minAge, features, diets, deposit, services });
+const settingsOf = ({ about, averagePerGuest, minAge, features, diets, deposit, services, contact }: Venue): VenueSettings => ({ about, averagePerGuest, minAge, features, diets, deposit, services, ...(contact ? { contact } : {}) });
 
 /** Picks a picture from the phone, makes it smaller there, and sends that. Where it was taken stays on the phone. */
 function PickPicture({ venueId, label, onPhotos, many }: { venueId: string; label: string; onPhotos: (p: Photo[]) => void; many?: boolean }) {
@@ -310,6 +311,9 @@ export function SettingsTab({ venue, market }: TabProps) {
   const main = s.services.find((x) => x.enabled && x.key === 'dinner')?.key ?? s.services.find((x) => x.enabled)?.key ?? 'dinner';
   const sample = depositFor(s.deposit, { party: 2, service: main });
   const missing = SERVICE_KEYS.filter((k) => !s.services.some((x) => x.key === k));
+  /** A place from before we asked for an address can still change the rest. */
+  const blank = !start.contact && Object.values<string>({ ...(s.contact ?? NO_CONTACT) }).every((x) => !x.trim());
+  const reachable = blank || goodContact(s.contact ?? NO_CONTACT, market);
   return (
     <div className="edit-page settings">
       <section><h3>{t('set.deposit')}</h3><p className="hint">{t('set.deposit_text')}</p>
@@ -338,14 +342,16 @@ export function SettingsTab({ venue, market }: TabProps) {
       <SpecialSection venue={venue} market={market} />
       <ClosedSection venue={venue} market={market} />
       {real ? <section><NotifySwitch side="venue" /></section> : null}
+      <section><h3>{t('contact.title')}</h3><p className="hint">{t('contact.text', { town: venue.town })}</p>
+        <ContactFields value={s.contact ?? NO_CONTACT} market={market} onChange={(contact) => set({ contact })} /></section>
       <section><Field label={t('set.about')}>{(fid) => <textarea id={fid} rows={3} maxLength={300} dir="auto" value={s.about} onChange={(e) => set({ about: e.target.value })} />}</Field>
         <h3>{t('set.features')}</h3><div className="chips">{VENUE_FEATURES.map((x) => <Chip key={x} on={s.features.includes(x)} onClick={() => set({ features: toggled(s.features, x) })}>{t(`feature.${x}`)}</Chip>)}</div>
         <h3>{t('set.diets')}</h3><div className="chips">{DIETS.map((x) => <Chip key={x} on={s.diets.includes(x)} onClick={() => set({ diets: toggled(s.diets, x) })}>{t(`diet.${x}`)}</Chip>)}</div></section>
       <PhotosSection venue={venue} />
       {real ? <OwnPage venue={venue} /> : null}
       {real ? <OwnerSections venue={venue} market={market} real={real} /> : null}
-      <div className="save-bar" data-on={s !== start || undefined}><Button busy={busy} disabled={s === start || !goodHours(s.services)} onClick={() => run(async () => {
-        await save.mutateAsync(s);
+      <div className="save-bar" data-on={s !== start || undefined}><Button busy={busy} disabled={s === start || !goodHours(s.services) || !reachable} onClick={() => run(async () => {
+        await save.mutateAsync(blank ? { ...s, contact: undefined } : s);
         say(t('set.saved', { price: f.money(sample, market.currency) }), 'good');
       })}>{t('set.save')}</Button></div>
     </div>

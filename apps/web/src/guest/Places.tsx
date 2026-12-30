@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import type { LatLng, Place } from '@sento/core';
 import { useApi } from '../api/context.tsx';
 import { useFormats, useText } from '../i18n/index.tsx';
-import { findAddresses, hasAddresses, type Address } from '../map/address.ts';
+import { doorOf, findAddresses, hasAddresses, type Address, type Door } from '../map/address.ts';
 import { atlas, places } from '../map/atlas.ts';
 import { CountryMap } from '../map/CountryMap.tsx';
 import { glide } from '../ui/calm.ts';
@@ -21,13 +21,14 @@ interface Suggestion extends Spot {
   detail: string;
   zoom: number;
   isTown: boolean;
+  door?: Door | null;
 }
 
 const ofPlace = (p: Place): Suggestion => ({
   key: `${p.name}${p.town}${p.province}`, title: p.name, detail: p.name === p.town ? p.province : p.town, at: p.at,
   label: p.name === p.town ? p.name : `${p.name}, ${p.town}`, zoom: p.name === p.town ? 12.6 : 14, isTown: p.name === p.town,
 });
-const ofAddress = (a: Address): Suggestion => ({ key: a.id, title: a.street, detail: a.rest, at: a.at, label: `${a.street}, ${a.rest}`, zoom: 16, isTown: false });
+const ofAddress = (a: Address): Suggestion => ({ key: a.id, title: a.street, detail: a.rest, at: a.at, label: `${a.street}, ${a.rest}`, zoom: 16, isTown: false, door: doorOf(a) });
 
 /** Towns and postcodes come with the app, so they answer at once. On the live site full addresses join them. */
 export function PlaceSearch({ label, onPick, keep = false }: { label: string; onPick: (s: Suggestion) => void; keep?: boolean }) {
@@ -105,7 +106,8 @@ export async function nameSpot(at: LatLng): Promise<{ area: string; town: string
 
 /** Pick a spot by name, by tapping the map, or by standing on it. */
 export function SpotPicker({ value, onChange, label, say = 'place.now' }: {
-  value: Spot | null; onChange: (s: Spot & { area: string; town: string }) => void; label: string;
+  /** `door` when they searched for an address. */
+  value: Spot | null; onChange: (s: Spot & { area: string; town: string; door?: Door | null }) => void; label: string;
   /** The sentence that repeats what was picked. */
   say?: 'place.now' | 'new.door';
 }) {
@@ -114,7 +116,7 @@ export function SpotPicker({ value, onChange, label, say = 'place.now' }: {
   const [state, setState] = useState<'idle' | 'asking' | 'refused' | 'far'>('idle');
   const [focus, setFocus] = useState(value ? { at: value.at, zoom: 13.2 } : null);
   const latest = useRef(0);
-  const choose = async (at: LatLng, zoom?: number, town?: string) => {
+  const choose = async (at: LatLng, zoom?: number, { town, door }: { town?: string | undefined; door?: Door | null | undefined } = {}) => {
     const turn = ++latest.current;
     if (zoom) setFocus({ at, zoom });
     const name = await nameSpot(at).catch(() => null);
@@ -122,7 +124,7 @@ export function SpotPicker({ value, onChange, label, say = 'place.now' }: {
     if (!name) return setState('far');
     setState('idle');
     // Somebody who searched for a town means the town, not the neighbourhood its middle happens to be in.
-    onChange({ at, ...name, ...(town ? { label: town } : {}) });
+    onChange({ at, ...name, ...(town ? { label: town } : {}), ...(door ? { door } : {}) });
   };
   const locate = () => {
     setState('asking');
@@ -130,7 +132,7 @@ export function SpotPicker({ value, onChange, label, say = 'place.now' }: {
   };
   return (
     <div className="place-picker">
-      <PlaceSearch label={label} onPick={(s) => void choose(s.at, s.zoom, s.isTown ? s.title : undefined)} />
+      <PlaceSearch label={label} onPick={(s) => void choose(s.at, s.zoom, { town: s.isTown ? s.title : undefined, door: s.door })} />
       <div className="map-box"><CountryMap home={value?.at} focus={focus} onDrop={(at) => void choose(at)} /></div>
       <p className="place-now" aria-live="polite">{value ? <><b>{t(say, { place: value.label })}</b> {t('place.tap')}</> : t('place.unset')}</p>
       {api.mode === 'live' ? <Button kind="line" icon="pin" busy={state === 'asking'} onClick={locate}>{t('place.locate')}</Button> : null}

@@ -212,6 +212,9 @@ launch.
 - Bars that serve alcohol stay hidden until a guest's birth date says they are old
   enough *in that country*, and never below 18. The server checks it again at
   every booking. The birth date can be set once.
+- Every real place has an address, a phone number and a KVK number on its page, with each booking, in the mail and in the
+  calendar. A search engine gets the same as schema.org data, and `/sitemap.xml` lists the pages. The invented places have
+  no address, because it could be somebody's, and search engines are asked to stay away as long as they are there.
 - Anybody can look around: the list, the map and every restaurant, but no bars that serve alcohol. An account is only for
   a table, a saved place or a bar. Where a visitor sets off from and the table they had in mind wait in their own browser
   tab, so signing up brings them back to that table.

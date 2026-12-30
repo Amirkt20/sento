@@ -5,6 +5,7 @@ import {
 } from '@sento/core';
 import { makeFloors, sampleVenues } from '@sento/seed';
 import { lookAt } from '../src/photos.ts';
+import { previewOf } from '../src/preview.ts';
 import { hideSamples, keepSamplesFresh, seed } from '../src/seed.ts';
 import { DAM, evening, FRIDAY, makeOperator, makeOwner, makeWorld, tableFor, type Person, type World } from './world.ts';
 
@@ -17,6 +18,7 @@ beforeEach(() => w.clock.to(evening('14:00')));
 
 const url = (path = '') => `/partner/venues/eu_rookrund${path}`;
 const settingsOf = ({ about, averagePerGuest, minAge, features, diets, deposit, services }: Venue): VenueSettings => ({ about, averagePerGuest, minAge, features, diets, deposit, services });
+const CONTACT = { street: 'Damrak 1', postcode: '1012lg', phone: '020-1234567', website: 'bellini.example' };
 const lookFor = (guest: Person, name: string, kind = 'restaurant') => guest.call<DiscoverResult>('POST', '/discover', { marketId: 'nl', near: DAM, kind, date: FRIDAY, time: '19:00', party: 2, sort: 'match', name });
 
 describe('who may do what', () => {
@@ -181,7 +183,7 @@ describe('what guests see', () => {
 
 describe('a new venue', () => {
   const input = (over: object = {}) => ({
-    name: 'Bar Bellini', kind: 'bar', marketId: 'nl', area: 'Jordaan', town: 'Amsterdam', registration: '12345678', location: DAM, tastes: [], drinks: ['wine'], moods: ['quiet'],
+    name: 'Bar Bellini', kind: 'bar', marketId: 'nl', area: 'Jordaan', town: 'Amsterdam', registration: '12345678', location: DAM, contact: CONTACT, tastes: [], drinks: ['wine'], moods: ['quiet'],
     tableService: true, counterService: false, floors: makeFloors('pub', 'draft'), ...over,
   });
 
@@ -225,6 +227,40 @@ describe('a new venue', () => {
     expect(w.mails.find((m) => m.to === owner.session.profile.email)!.text).toContain('The number belongs to a garage.');
     expect((await owner.call<Session>('GET', '/me')).body.venues).toMatchObject([{ state: 'declined' }]);
     expect((await (await w.join()).call('GET', `/venues/${made.body.id}`)).status).toBe(404);
+  });
+
+  it('tells guests how to find and reach it, on its page and with a booking', async () => {
+    const boss = await makeOperator(w);
+    const [owner, guest] = [await w.join('Vera'), await w.join()];
+    const { body: v } = await owner.call<Venue>('POST', '/partner/venues', input({ name: 'Bar Vera' }));
+    const contact = { street: 'Damrak 1', postcode: '1012 LG', phone: '020-1234567', website: 'https://bellini.example/' };
+    expect((await boss.call<VenueToReview[]>('GET', '/operator/venues')).body.find((x) => x.id === v.id)).toMatchObject({ contact });
+    await boss.call('POST', `/operator/venues/${v.id}`, { verdict: 'approve' });
+    expect((await guest.call<VenuePage>('GET', `/venues/${v.id}`)).body).toMatchObject({ contact, registration: '12345678' });
+    const booked = await w.book(guest, { venueId: v.id, tableId: tableFor(v, 2), startsAt: evening('19:00') });
+    expect(booked.venue.contact).toEqual(contact);
+    await w.tick();
+    const mail = w.mails.find((m) => m.to === guest.session.profile.email && m.subject.startsWith('Your table at Bar Vera'))!;
+    expect(mail.text).toContain('Bar Vera, Damrak 1, 1012 LG Amsterdam');
+    expect(mail.text).toContain('Phone: 020-1234567');
+    expect(mail.html).toContain('href="tel:+31201234567"');
+    expect(mail.calendar!.replace(/\r\n /g, '')).toContain('LOCATION:Bar Vera\\, Damrak 1\\, 1012 LG Amsterdam');
+
+    // A search engine reads the same, and gets to know no other place than the real ones.
+    const { facts } = (await previewOf(w.s, `/venue/${v.id}`, 'https://sento.example'))!;
+    expect(facts).toMatchObject({
+      '@type': 'BarOrPub', name: 'Bar Vera', url: `https://sento.example/venue/${v.id}`, telephone: '+31201234567', address: { streetAddress: 'Damrak 1', postalCode: '1012 LG', addressLocality: 'Amsterdam', addressCountry: 'NL' },
+    });
+    expect((await previewOf(w.s, '/venue/eu_rookrund', 'https://sento.example'))!.facts).toBeUndefined();
+    const real = (await w.s.venues.real()).map((x) => x.id);
+    expect(real).toContain(v.id);
+    expect(real).not.toContain('eu_rookrund');
+
+    // The owner corrects it. What is not sent stays, and what cannot be right is refused.
+    const save = (over: object) => owner.call<Venue & { error: { data: object } }>('PUT', `/partner/venues/${v.id}/settings`, { ...settingsOf(v), ...over });
+    expect((await save({ contact: { ...contact, phone: '06 12345678' } })).body.contact!.phone).toBe('06 12345678');
+    expect((await save({ about: 'Small and loud.' })).body).toMatchObject({ about: 'Small and loud.', contact: { phone: '06 12345678' } });
+    expect((await save({ contact: { ...contact, postcode: '12' } })).body.error.data).toEqual({ field: 'postcode' });
   });
 
   it('needs a real company number', async () => {
@@ -289,7 +325,7 @@ describe('pictures', () => {
 
   it('take little room until somebody has looked at the place', async () => {
     const owner = await w.join('Foto');
-    const place = (await owner.call<Venue>('POST', '/partner/venues', { name: 'Kiekje', kind: 'bar', marketId: 'nl', area: 'Jordaan', town: 'Amsterdam', registration: '12345678', location: DAM, tastes: [], drinks: ['wine'], moods: ['quiet'], tableService: true, counterService: false, floors: makeFloors('pub', 'draft') })).body;
+    const place = (await owner.call<Venue>('POST', '/partner/venues', { name: 'Kiekje', kind: 'bar', marketId: 'nl', area: 'Jordaan', town: 'Amsterdam', registration: '12345678', location: DAM, contact: CONTACT, tastes: [], drinks: ['wine'], moods: ['quiet'], tableService: true, counterService: false, floors: makeFloors('pub', 'draft') })).body;
     const pool = w.s.dbs.region('eu');
     await pool.query(`INSERT INTO photos (id, venue_id, type, width, height, bytes) SELECT 'eu_iroom' || i, $1, 'image/png', 200, 200, '' FROM generate_series(1, 19) i`, [place.id]);
     expect((await send(owner, place.id, png(300, 200))).status).toBe(200);

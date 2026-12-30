@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import {
-  DIETS, HOST, seatsOf, splitBill, tableOf,
+  addressOf, DIETS, HOST, routeTo, seatsOf, splitBill, tableOf,
   type Answer, type FloorTable, type GuestReservation, type Invitation, type TableGuest,
 } from '@sento/core';
 import { useAction, useApi, useInvitation, useMarkets } from '../api/context.tsx';
@@ -135,7 +135,7 @@ function JoinTable({ token, i }: { token: string; i: Invitation }) {
     <div className="screen join-screen">
       <div className="venue-art"><VenueTable look={i.venue.look} variant={i.venue.name.length} /></div>
       <h1>{t('join.title', { host: i.host })}</h1>
-      <p className="join-venue"><b>{i.venue.name}</b><span>{f.parts(i.venue.area, i.venue.town)}</span></p>
+      <p className="join-venue"><b>{i.venue.name}</b><span>{addressOf(i.venue)}</span></p>
       <p className="venue-line">{f.parts(f.day(toLocalDay(i.startsAt, market), toLocalDay(api.now(), market)), f.time(i.startsAt, market), t('join.where', { table: i.table.label, room: i.room }))}</p>
       {i.venue.entryAge > 0 ? <p className="hint"><Icon name="lock" size={16} />{t('join.age', { age: i.venue.entryAge })}</p> : null}
       <p className="strong">{t('invite.coming', { n: i.people.filter((p) => p.coming).length, party: i.party })}</p>
@@ -154,7 +154,7 @@ function JoinTable({ token, i }: { token: string; i: Invitation }) {
         <>
           <p className="good-note"><Icon name="check" size={18} />{draft.coming || i.mine?.coming ? t('join.saved_yes', { name: i.mine?.name ?? draft.name }) : t('join.saved_no', { host: i.host })}</p>
           <Chairs table={i.table} people={others} mine={i.mine?.seat ?? null} />
-          <a className="button line wide" target="_blank" rel="noreferrer" href={`https://www.google.com/maps/dir/?api=1&destination=${i.venue.location.lat},${i.venue.location.lng}`}><Icon name="map" size={18} /><span>{t('booking.route')}</span></a>
+          <a className="button line wide" target="_blank" rel="noreferrer" href={routeTo(i.venue)}><Icon name="map" size={18} /><span>{t('booking.route')}</span></a>
           <Button wide kind="line" onClick={() => (setDraft(i.mine ?? draft), setEditing(true))}>{t('join.change')}</Button>
         </>
       )}

@@ -99,7 +99,7 @@ export async function makeApp(s: Services, mailer: Mailer): Promise<FastifyInsta
     void reply.header('content-encoding', encoding).removeHeader('content-length');
     return encoding === 'br' ? brotliCompressSync(payload, { params: { [constants.BROTLI_PARAM_QUALITY]: 1 } }) : gzipSync(payload, { level: 1 });
   });
-  if (config.WEB_DIR) page = await web(app, config.WEB_DIR, { samples: config.SAMPLE_VENUES, origin: siteOf(config), about: (path) => previewOf(s, path) });
+  if (config.WEB_DIR) page = await web(app, config.WEB_DIR, { samples: config.SAMPLE_VENUES, origin: siteOf(config), about: (path) => previewOf(s, path, siteOf(config)), places: () => s.venues.real() });
   await app.register(swagger, {
     openapi: {
       openapi: '3.1.0',

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import files from '@fastify/static';
 import type { FastifyInstance, FastifyReply } from 'fastify';
+import { BRAND } from '@sento/core';
 import { esc } from './letter.ts';
 
 /** What the page may load and from where. The same list as at the edge: a test compares it with infra/terraform/modules/edge. */
@@ -24,12 +25,14 @@ const PAGE_HEADERS = {
   'cross-origin-resource-policy': 'same-origin',
 };
 
-/** What a chat shows of a link that somebody shares. */
+/** What a chat shows of a link that somebody shares, and a search engine of a place. */
 export interface Preview {
   title: string;
   text: string;
   /** A path on this site. */
   picture?: string | undefined;
+  /** What a search engine may know about a real place, in the words of schema.org. */
+  facts?: object | undefined;
 }
 
 /**
@@ -37,7 +40,7 @@ export interface Preview {
  * database. On a large one the same files stand on a CDN and this stays off.
  */
 export async function web(
-  app: FastifyInstance, folder: string, { samples, origin, about }: { samples: boolean; origin: string; about: (path: string) => Promise<Preview | null> },
+  app: FastifyInstance, folder: string, { samples, origin, about, places }: { samples: boolean; origin: string; about: (path: string) => Promise<Preview | null>; places: () => Promise<{ id: string; changed: string }[]> },
 ): Promise<(url: string, accept: string | undefined, reply: FastifyReply) => Promise<boolean>> {
   const root = resolve(folder);
   // Nobody should find an invented restaurant with a search engine.
@@ -55,8 +58,14 @@ export async function web(
   });
   // A chat only takes a picture with its whole address.
   const page = readFileSync(resolve(root, 'index.html'), 'utf8').replace('property="og:image" content="/', `property="og:image" content="${esc(origin)}/`);
-  const filled = ({ title, text, picture }: Preview): string => [['og:title', title], ['og:description', text], ...(picture ? [['og:image', origin + picture]] : [])]
-    .reduce((html, [name, value]) => html.replace(new RegExp(`(property="${name}" content=")[^"]*`), (_, start: string) => start + esc(value!)), page);
+  const filled = ({ title, text, picture, facts }: Preview): string => [['og:title', title], ['og:description', text], ...(picture ? [['og:image', origin + picture]] : [])]
+    .reduce((html, [name, value]) => html.replace(new RegExp(`(property="${name}" content=")[^"]*`), (_, start: string) => start + esc(value!)), page)
+    .replace(/<title>[^<]*/, () => `<title>${esc(title)} (${BRAND.name})`).replace(/(name="description" content=")[^"]*/, (_, start: string) => start + esc(text))
+    .replace('</head>', () => `${facts ? `<script type="application/ld+json">${JSON.stringify(facts).replaceAll('<', '\\u003c')}</script>` : ''}</head>`);
+
+  app.get('/robots.txt', { schema: { hide: true } }, (_request, reply) => reply.type('text/plain; charset=utf-8').send(`User-agent: *\nDisallow:\n${samples ? '' : `\nSitemap: ${origin}/sitemap.xml\n`}`));
+  app.get('/sitemap.xml', { schema: { hide: true } }, async (_request, reply) => reply.type('application/xml; charset=utf-8').header('cache-control', 'public, max-age=3600').send(
+    `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${(await places()).map((p) => `<url><loc>${esc(origin)}/venue/${p.id}</loc><lastmod>${p.changed}</lastmod></url>\n`).join('')}</urlset>\n`));
   // One page, many addresses: /booking/eu_..., /venue-app and so on. The app reads the address itself.
   return async (url, accept, reply) => {
     const path = url.split('?')[0]!;
@@ -65,7 +74,8 @@ export async function web(
     if (!(accept ?? '').includes('text/html') && !/^\/((venue|join)\/[^/]+)?$/.test(path)) return false;
     const preview = await about(path).catch(() => null);
     const html = preview ? filled(preview) : page;
-    void reply.code(200).headers({ ...headers, 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', etag: `"${createHash('sha256').update(html).digest('base64url').slice(0, 16)}"` }).send(html);
+    // An invitation is for whoever got the link, and not for everybody who searches.
+    void reply.code(200).headers({ ...headers, ...(path.startsWith('/join/') ? { 'x-robots-tag': 'noindex' } : {}), 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', etag: `"${createHash('sha256').update(html).digest('base64url').slice(0, 16)}"` }).send(html);
     return true;
   };
 }

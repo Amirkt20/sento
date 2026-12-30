@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  BRAND, canJoin, DRINKS, isRegistration, MOODS, TASTES, toLocal, type Drink, type Floor, type Market, type Mood, type NewVenue, type Taste, type VenueKind, type VenueRole,
+  BRAND, canJoin, DRINKS, isRegistration, MOODS, TASTES, toLocal, type Contact, type Drink, type Floor, type LatLng, type Market, type Mood, type NewVenue, type Taste, type VenueKind, type VenueRole,
 } from '@sento/core';
 import { makeFloors, TEMPLATES, type TemplateName } from '@sento/seed';
 import { useAction, useApi, useMarkets, useLive, useSession, useVenueAdmin } from '../api/context.tsx';
@@ -11,12 +11,14 @@ import { SpotPicker, type Spot } from '../guest/Places.tsx';
 import type { Viewing } from '../guest/VenueScreen.tsx';
 import { Welcome } from '../guest/Welcome.tsx';
 import { useLanguage } from '../i18n/index.tsx';
+import { doorAt, type Door } from '../map/address.ts';
 import { useArrive, useTitle } from '../ui/arrive.ts';
 import { Icon, type IconName } from '../ui/Icon.tsx';
 import { AppFrame, Button, Chip, Empty, Field, Loading, Segmented, Switch, useRun, useSay } from '../ui/kit.tsx';
 import { useLinks } from '../ui/links.tsx';
 import { Mark } from '../ui/Logo.tsx';
 import { Safe } from '../ui/Safe.tsx';
+import { ContactFields, goodContact, NO_CONTACT } from './Contact.tsx';
 import { ToCheck } from './ToCheck.tsx';
 import { InsightsTab, MenuTab, OffersTab, PlanTab, SettingsTab } from './Tabs.tsx';
 import { Tonight } from './Tonight.tsx';
@@ -48,6 +50,14 @@ function NewVenueForm({ market, onDone, onCancel }: { market: Market; onDone: (i
   const [step, setStep] = useState<'about' | 'plan'>('about');
   const [name, setName] = useState('');
   const [spot, setSpot] = useState<(Spot & { area: string; town: string }) | null>(null);
+  const [contact, setContact] = useState<Contact>(NO_CONTACT);
+  const turn = useRef(0);
+  /** What they searched for has the address in it. For a tap on the map we look up the nearest door. */
+  const setDoor = async (at: LatLng, known?: Door | null) => {
+    const mine = ++turn.current;
+    const door = known ?? await doorAt(at);
+    if (door && mine === turn.current) setContact((c) => ({ ...c, ...door }));
+  };
   const [registration, setRegistration] = useState('');
   const [kind, setKind] = useState<VenueKind>('restaurant');
   const [counter, setCounter] = useState(false);
@@ -73,7 +83,7 @@ function NewVenueForm({ market, onDone, onCancel }: { market: Market; onDone: (i
   };
   const page = useRef<HTMLDivElement>(null);
   useArrive(page, step);
-  const ready = name.trim() && spot?.area.trim() && known && allowed && (kind === 'bar' ? drinks.length > 0 : tastes.length > 0);
+  const ready = name.trim() && spot?.area.trim() && known && allowed && goodContact(contact, market) && (kind === 'bar' ? drinks.length > 0 : tastes.length > 0);
   return (
     <div className="edit-page new-venue" ref={page} tabIndex={-1}>
       <h2>{t(step === 'about' ? 'new.title' : 'new.plan')}</h2>
@@ -82,8 +92,9 @@ function NewVenueForm({ market, onDone, onCancel }: { market: Market; onDone: (i
           <Segmented label={t('new.kind')} value={kind} onChange={pickKind} options={[{ value: 'restaurant', label: t('new.restaurant'), icon: 'plate' }, { value: 'bar', label: t('new.bar'), icon: 'glass' }]} />
           <Field label={t('new.name')}>{(id) => <input id={id} value={name} maxLength={40} onChange={(e) => setName(e.target.value)} />}</Field>
           <h3>{t('new.where')}</h3><p className="hint">{t('new.where_hint')}</p>
-          <SpotPicker say="new.door" label={t('new.where')} value={spot} onChange={(s) => setSpot({ ...s, area: s.area || s.town })} />
+          <SpotPicker say="new.door" label={t('new.where')} value={spot} onChange={({ door, ...s }) => (setSpot({ ...s, area: s.area || s.town }), void setDoor(s.at, door))} />
           {spot ? <Field label={t('new.area')} hint={t('new.area_hint')}>{(id) => <input id={id} value={spot.area} maxLength={40} onChange={(e) => setSpot({ ...spot, area: e.target.value })} />}</Field> : null}
+          <ContactFields value={contact} market={market} onChange={setContact} />
           <Field label={t('new.registration')} hint={t('new.registration_hint')} error={registration.trim().length >= 8 && !known ? t('error.registration') : null}>
             {(id) => <input id={id} inputMode="numeric" autoComplete="off" maxLength={12} value={registration} onChange={(e) => setRegistration(e.target.value)} />}</Field>
           <Switch on={counter} onChange={setCounter} label={t('new.counter')} />
@@ -101,7 +112,7 @@ function NewVenueForm({ market, onDone, onCancel }: { market: Market; onDone: (i
           <div className="two-buttons"><Button kind="line" onClick={() => (setBase(floors), setStep('about'))}>{t('kit.back')}</Button>
             <Button busy={busy} onClick={() => run(async () => {
               const v = await create.mutateAsync({
-                name: name.trim(), area: spot!.area.trim(), town: spot!.town, location: spot!.at, registration: registration.trim(), kind, marketId: market.id,
+                name: name.trim(), area: spot!.area.trim(), town: spot!.town, location: spot!.at, contact, registration: registration.trim(), kind, marketId: market.id,
                 tastes, drinks, moods, tableService: true, counterService: counter, floors,
               });
               say(t(mode === 'live' ? 'new.review' : 'new.done', { name: v.name }), 'good');

@@ -1,7 +1,7 @@
 import {
   addDays, answer, bookingCode, BRAND, businessDate, canAnswer, canArrive, canCallOff, canMarkNoShow, canMove, canMoveTo, canRewrite, canSayLate, checkFloors, checkPromises, claimOf, closedOn, discoverAround,
-  entryAge, fits, hearsOfMove, HOST, isActive, LATE_STEP_MINUTES, mayList, MINUTE, openings, openVenue, overlaps, owedAfterRebooking, planByHand, planCancel, planChange, planHold,
-  seatingFor, SentoError, settleBill, stay, tableOf, tablesOf, termsAfterMove, termsOf, toListed, toLocal, townCounts, venuePage, viewerOf, windowAt, windowsOn, withoutDiets,
+  entryAge, fits, hearsOfMove, HOST, isActive, LATE_STEP_MINUTES, mayList, MINUTE, openings, openVenue, overlaps, owedAfterRebooking, placeInfo, planByHand, planCancel, planChange, planHold,
+  seatingFor, SentoError, settleBill, stay, tableOf, tablesOf, termsAfterMove, termsOf, tidyContact, toListed, toLocal, townCounts, venuePage, viewerOf, windowAt, windowsOn, withoutDiets,
   type Answer, type ChangeInput, type Claim, type Closure, type DiscoverQuery, type Floor, type FloorDay, type GuestProfile, type GuestReservation, type HandBooking, type HoldInput, type Invitation, type LiveEvent,
   type Market, type MenuSection, type Minor, type NewVenue, type Notice, type Offer, type Opening, type PayInput, type Photo, type Reservation, type SavedPlace, type SentoApi, type ServiceKey, type Session, type SpecialDay,
   type Venue, type VenueDay, type VenueInsights, type VenueKind, type VenueSettings, type WaitInput,
@@ -214,9 +214,7 @@ export class DemoWorld {
     return {
       ...r, guests: withoutDiets(r.guests),
       invite: Object.entries(this.invites).find(([, id]) => id === r.id)?.[0] ?? null,
-      venue: {
-        name: v.name, area: v.area, town: v.town, kind: v.kind, look: v.look, location: v.location, marketId: v.marketId, deposit: termsOf(r, v), averagePerGuest: v.averagePerGuest,
-      },
+      venue: { ...placeInfo(v), deposit: termsOf(r, v), averagePerGuest: v.averagePerGuest },
     };
   }
 
@@ -452,7 +450,7 @@ export class DemoWorld {
       const people = tableOf(r);
       return {
         host: people[0]!.name, startsAt: r.startsAt, endsAt: r.endsAt, party: r.party, open: canAnswer(r, this.now()),
-        venue: { id: v.id, name: v.name, area: v.area, town: v.town, kind: v.kind, look: v.look, location: v.location, marketId: v.marketId, entryAge: entryAge(v, marketById(v.marketId)) },
+        venue: { ...placeInfo(v), id: v.id, entryAge: entryAge(v, marketById(v.marketId)) },
         ...seating,
         people: people.map(({ id: who, name, coming, seat }) => ({ id: who, name, coming, seat })), mine: people.find((p) => p.id === friend) ?? null,
       };
@@ -611,7 +609,7 @@ export class DemoWorld {
       return venue;
     },
     removeOffer: (id: string, offerId: string): Venue => this.change(id, { offers: this.venue(id).offers.filter((o) => o.id !== offerId) }),
-    saveSettings: (id: string, settings: VenueSettings): Venue => this.change(id, settings),
+    saveSettings: (id: string, { contact, ...settings }: VenueSettings): Venue => this.change(id, { ...settings, ...(contact ? { contact: tidyContact(contact, marketById(this.venue(id).marketId).country) } : {}) }),
     booked: (id: string, { from, to }: Pick<Closure, 'from' | 'to'>): Reservation[] => {
       const days = Array.from({ length: Math.min(60, (Date.parse(to) - Date.parse(from)) / 86_400_000 + 1) }, (_, i) => addDays(from, i));
       return days.flatMap((d) => this.onDay(id, d));

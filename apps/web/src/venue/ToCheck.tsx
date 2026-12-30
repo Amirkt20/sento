@@ -1,12 +1,15 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import type { RealWorld, ReportedVenue, ReportVerdict, VenueToReview } from '@sento/core';
+import { addressOf, type RealWorld, type ReportedVenue, type ReportVerdict, type VenueToReview } from '@sento/core';
 import { useLanguage } from '../i18n/index.tsx';
 import { CountryMap } from '../map/CountryMap.tsx';
 import { Button, Empty, Field, Loading, Sheet, useRun, useSay } from '../ui/kit.tsx';
 
 const KEY = ['to-check'];
 const REPORTS = ['reported'];
+
+/** Whether somebody finds it there is the quickest way to see that it is real. */
+const search = (v: VenueToReview): string => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${v.name}, ${addressOf(v)}`)}`;
 
 function Place({ v, real }: { v: VenueToReview; real: RealWorld }) {
   const { t, f } = useLanguage();
@@ -21,8 +24,9 @@ function Place({ v, real }: { v: VenueToReview; real: RealWorld }) {
     <li className="to-check">
       <div><h3>{v.name}</h3>
         <p>{t('card.where', { what: t(v.kind === 'bar' ? 'new.bar' : 'new.restaurant'), area: f.parts(v.area, v.town) })}</p>
+        {v.contact ? <p>{f.parts(`${v.contact.street}, ${v.contact.postcode}`, v.contact.phone)}{v.contact.website ? <><br /><a href={v.contact.website} target="_blank" rel="noreferrer nofollow">{v.contact.website}</a></> : null}</p> : null}
         <p className="hint">{t('check.owner', { name: v.owner.name, email: v.owner.email })}</p>
-        <p><b>{t('check.number', { n: v.registration })}</b> <a href={`https://www.kvk.nl/zoeken/?source=all&q=${v.registration}`} target="_blank" rel="noreferrer">{t('check.lookup')}</a></p></div>
+        <p><b>{t('check.number', { n: v.registration })}</b> <a href={`https://www.kvk.nl/zoeken/?source=all&q=${v.registration}`} target="_blank" rel="noreferrer">{t('check.lookup')}</a> <a href={search(v)} target="_blank" rel="noreferrer">{t('check.maps')}</a></p></div>
       <div className="map-box"><CountryMap home={v.location} focus={{ at: v.location, zoom: 15 }} /></div>
       <div className="two-buttons"><Button kind="line" busy={busy} onClick={() => decide('decline')}>{t('check.decline')}</Button><Button icon="check" busy={busy} onClick={() => decide('approve')}>{t('check.approve')}</Button></div>
     </li>

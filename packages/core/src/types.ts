@@ -180,6 +180,18 @@ export interface Offer {
   photo?: Photo | null;
 }
 
+/** How to find and reach a place. */
+export interface Contact {
+  /** "Vrijthof 47" */
+  street: string;
+  /** "6211 LD" */
+  postcode: string;
+  /** The way people there write it. */
+  phone: string;
+  /** Empty when there is none. */
+  website: string;
+}
+
 export interface Venue {
   id: string;
   marketId: string;
@@ -190,6 +202,10 @@ export interface Venue {
   town: string;
   about: string;
   location: LatLng;
+  /** The invented places have none: what looks like an address or a number could be somebody's. */
+  contact?: Contact;
+  /** Its number at the Chamber of Commerce, because guests may know who they deal with. */
+  registration?: string;
   tastes: Taste[];
   drinks: Drink[];
   moods: Mood[];

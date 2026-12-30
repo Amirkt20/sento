@@ -136,6 +136,15 @@ describe('one program and one database', () => {
     // A place that is not there, or not open yet, is not given away.
     for (const path of ['/venue/eu_nothing', '/venue/nonsense', '/join/eu_nothing', '/join/%22%3E%3Cb%3E']) expect([path, ...await seen(path)]).toEqual([path, 200, 'Sit where you want', 'Any table', picture]);
     expect((await seen('/wp-admin'))[0]).toBe(404);
+    // An invitation is not for everybody who searches, and a site full of invented places is not either.
+    const robots = await fetch(`${base}/robots.txt`);
+    expect([robots.headers.get('content-type'), await robots.text()]).toEqual(['text/plain; charset=utf-8', 'User-agent: *\nDisallow:\n']);
+    const map = await (await fetch(`${base}/sitemap.xml`)).text();
+    expect(map).toContain('<urlset');
+    expect(map).not.toContain('eu_rookrund');
+    const html = await (await fetch(`${base}/venue/eu_rookrund`)).text();
+    expect(html).toContain('<title>Rook &#38; Rund (Sento)</title>');
+    expect(html).not.toContain('ld+json');
   });
 });
 

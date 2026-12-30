@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import {
   addDays, answer, BOOK_DAYS, bookingCode, BRAND, businessDate, canAnswer, canArrive, canCallOff, canMarkNoShow, canMove, canMoveTo, canRewrite, canSayLate, checkEntryAge, checkPromises, claimOf, closedOn, entryAge, hearsOfMove, HOST, LATE_STEP_MINUTES, MINUTE, planByHand, planCancel, planChange, planHold,
-  planStay, seatingFor, SentoError, settleBill, stay, tableOf, tablesOf, termsAfterMove, toLocal, windowsOn, withoutDiets,
+  placeInfo, planStay, seatingFor, SentoError, settleBill, stay, tableOf, tablesOf, termsAfterMove, toLocal, windowsOn, withoutDiets,
   type Answer, type ChangeInput, type Closure, type DepositPolicy, type DepositStatus, type Diet, type FloorTable, type GuestReservation, type HandBooking, type HoldInput, type HoldPlan, type Invitation, type Market, type Minor, type Notice, type Occasion, type PayInput, type Reservation,
   type ReservationSource, type ReservationStatus, type ServiceKey, type TableGuest, type Venue, type VenueDay, type VenueInsights, type WaitInput,
 } from '@sento/core';
@@ -157,7 +157,7 @@ export class Bookings {
 
   private async forGuest(r: Stored): Promise<GuestReservation> {
     const v = await this.d.venues.get(r.venueId);
-    return { ...r, guests: withoutDiets(r.guests), venue: { name: v.name, area: v.area, town: v.town, kind: v.kind, look: v.look, location: v.location, marketId: v.marketId, deposit: r.terms ?? v.deposit, averagePerGuest: v.averagePerGuest } };
+    return { ...r, guests: withoutDiets(r.guests), venue: { ...placeInfo(v), deposit: r.terms ?? v.deposit, averagePerGuest: v.averagePerGuest } };
   }
 
   /** Locks the guest's booking, lets `work` change it, and tells everyone who is watching. */
@@ -497,7 +497,7 @@ export class Bookings {
     const mine = people.find((p) => p.id === this.friend(key)) ?? null;
     return {
       host: people[0]!.name, startsAt: r.startsAt, endsAt: r.endsAt, party: r.party, open: canAnswer(r, this.d.now()),
-      venue: { id: v.id, name: v.name, area: v.area, town: v.town, kind: v.kind, look: v.look, location: v.location, marketId: v.marketId, entryAge: entryAge(v, await this.d.market(v.marketId)) },
+      venue: { ...placeInfo(v), id: v.id, entryAge: entryAge(v, await this.d.market(v.marketId)) },
       ...seating,
       people: people.map(({ id, name, coming, seat }) => ({ id, name, coming, seat })), mine,
     };

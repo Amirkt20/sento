@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  BRAND, calendarFile, canArrive, canChange, canSayLate, freeCancelUntil, graceEnds, planCancel, settleBill, toLocal,
+  addressOf, BRAND, calendarFile, canArrive, canChange, canSayLate, dialOf, freeCancelUntil, graceEnds, planCancel, routeTo, settleBill, toLocal,
   type GuestProfile, type GuestReservation, type Market, type Notice, type Occasion, type PayInput,
 } from '@sento/core';
 import { useAction, useApi, useMarkets, useNotices, useNow, useReservations } from '../api/context.tsx';
@@ -200,7 +200,7 @@ export function BookingScreen({ id, profile }: { id: string; profile: GuestProfi
       <div className="booking-top"><IconButton icon="back" label={t('kit.back')} onClick={() => nav.go({ name: 'bookings' })} /></div>
       <article className="ticket" data-status={r.status}>
         <header><span className="ticket-mark"><Mark size={46} /></span>
-          <p className="ticket-status">{t(`status.${key as 'confirmed'}`)}</p><h1>{r.venue.name}</h1><p>{f.parts(r.venue.area, r.venue.town)}</p></header>
+          <p className="ticket-status">{t(`status.${key as 'confirmed'}`)}</p><h1>{r.venue.name}</h1><p>{addressOf(r.venue)}</p></header>
         <dl>
           <div><dt>{t('booking.when')}</dt><dd>{when(r, market)}</dd></div><div><dt>{t('booking.table')}</dt><dd>{r.tableLabel}</dd></div><div><dt>{t('booking.party')}</dt><dd>{f.number(r.party)}</dd></div>
         </dl>
@@ -217,7 +217,8 @@ export function BookingScreen({ id, profile }: { id: string; profile: GuestProfi
           {r.arrivedAt ? <p className="good-note"><Icon name="check" size={18} />{t('booking.told')}</p> : null}
           {canSayLate(r.venue, r, now) ? <Button wide kind="soft" icon="clock" busy={busy} onClick={() => run(() => late.mutateAsync(r.id))}>{t('booking.late')}</Button> : null}
           {r.lateMinutes ? <p className="good-note"><Icon name="clock" size={18} />{t('booking.late_ok', { time: f.time(graceEnds(r.venue.deposit, start, r.lateMinutes), market) })}</p> : null}
-          <a className="button line wide" target="_blank" rel="noreferrer" href={`https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`}><Icon name="map" size={18} /><span>{t('booking.route')}</span></a>
+          <a className="button line wide" target="_blank" rel="noreferrer" href={routeTo(r.venue)}><Icon name="map" size={18} /><span>{t('booking.route')}</span></a>
+          {r.venue.contact ? <a className="button line wide" href={`tel:${dialOf(r.venue.contact.phone, market.country) ?? r.venue.contact.phone}`}><Icon name="phone" size={18} /><span>{t('booking.call', { name: r.venue.name })}</span></a> : null}
           {canChange(r, now) ? <Button wide kind="line" icon="edit" onClick={() => nav.go({ name: 'change', id: r.id })}>{t('booking.change')}</Button> : null}
           {api.mode === 'live' ? <CalendarButton r={r} /> : null}
           {now <= graceEnds(r.venue.deposit, start) && !r.arrivedAt ? <button type="button" className="text-link" onClick={() => setLeaving(true)}>{t('booking.cancel')}</button> : null}

@@ -26,6 +26,8 @@ export interface Ticket {
   venue: string;
   place: string;
   directions: string;
+  /** The number as people write it, and as a phone dials it. */
+  phone?: { text: string; dial: string } | undefined;
   day: string;
   time: string;
   table: string;
@@ -55,7 +57,7 @@ function words({ title, ticket: t, body, button, note, why }: Letter, sender: Se
     ...(t?.code ? [`Your code is ${t.code}. Show it when you arrive.`] : []),
     ...body,
     ...(button ? [`${button.text}: ${button.link}`] : []),
-    ...(t ? [`How to get there: ${t.directions}`] : []),
+    ...(t ? [`${t.phone ? `Phone: ${t.phone.text}\n` : ''}How to get there: ${t.directions}`] : []),
     ...(note ? [note] : []),
     `--\n${[why, ...run(sender)].join('\n')}\nWhat we keep about you: ${sender.web}/privacy`,
   ].join('\n\n')}\n`;
@@ -117,12 +119,12 @@ function press({ text, link }: { text: string; link: string }): string {
 }
 
 /** The ticket of the app: on the cloth, with their own table on it. */
-function card({ venue, place, directions, day, time, table, party, code }: Ticket): string {
+function card({ venue, place, directions, phone, day, time, table, party, code }: Ticket): string {
   return `<table ${TABLE} width="100%" bgcolor="${CANDLE}" style="margin:0 0 22px;border-radius:24px;background:${CANDLE};"><tr><td class="card" style="padding:26px 26px 24px;color:${AUBERGINE};">
 <table ${TABLE} width="100%"><tr>
 <td valign="top" style="${TEXT}font-size:16px;line-height:1.45;color:${AUBERGINE};">
 <h2 style="margin:0 0 2px;${DISPLAY}font-size:23px;line-height:1.15;color:${AUBERGINE};">${esc(venue)}</h2>
-${esc(place)}<br><a href="${esc(directions)}" style="color:${AUBERGINE};">How to get there</a>
+${esc(place)}<br><a href="${esc(directions)}" style="color:${AUBERGINE};">How to get there</a>${phone ? `<br><a href="tel:${esc(phone.dial)}" style="color:${AUBERGINE};">Call ${esc(phone.text)}</a>` : ''}
 <p style="margin:18px 0 0;${DISPLAY}font-size:21px;line-height:1.25;color:${AUBERGINE};">${esc(day)}<br>at ${esc(time)}</p>
 <p style="margin:4px 0 0;font-size:16px;line-height:1.45;color:${AUBERGINE};">Table ${esc(table)}, ${people(party)}</p>
 </td>

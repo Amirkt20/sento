@@ -115,8 +115,9 @@ const hours = z.object({
   days: weekdays,
 }).refine((h) => !h.enabled || hoursMakeSense(h), 'The times do not follow each other');
 const meals = z.array(hours).min(1).max(SERVICE_KEYS.length).refine((all) => new Set(all.map((x) => x.key)).size === all.length, 'The same meal is listed twice');
+const contact = z.object({ street: text(100), postcode: text(12), phone: text(30), website: text(200) });
 export const settings = z.object({
-  about: text(1000), averagePerGuest: money, minAge: z.number().int().min(0).max(99),
+  about: text(1000), contact: contact.optional(), averagePerGuest: money, minAge: z.number().int().min(0).max(99),
   features: list(z.enum(VENUE_FEATURES), VENUE_FEATURES.length), diets,
   deposit: z.object({
     mode: z.enum(['per_guest', 'per_table', 'none']), amount: money,
@@ -136,7 +137,7 @@ export const closure = z.object({ from: date, to: date, note: text(80).default('
   .refine((c) => c.from <= c.to && Date.parse(c.to) - Date.parse(c.from) <= 366 * 86_400_000, 'It ends before it starts, or lasts too long') satisfies z.ZodType<Closure>;
 
 export const newVenue = z.object({
-  name, kind, marketId: id, area: text(80).min(1), town: text(80).min(1), registration: text(20).min(1), location: latLng, tastes, drinks, moods,
+  name, kind, marketId: id, area: text(80).min(1), town: text(80).min(1), registration: text(20).min(1), location: latLng, contact, tastes, drinks, moods,
   tableService: z.boolean(), counterService: z.boolean(), floors: z.array(floor).min(1).max(12),
 }) satisfies z.ZodType<NewVenue>;
 

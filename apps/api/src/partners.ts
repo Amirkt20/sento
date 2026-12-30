@@ -1,5 +1,5 @@
 import {
-  checkFloors, openVenue, PHOTO_LIMIT, SentoError, tablesOf, toLocal, windowAt,
+  checkFloors, openVenue, PHOTO_LIMIT, SentoError, tablesOf, tidyContact, toLocal, windowAt,
   type Closure, type Market, type Floor, type Member, type MenuSection, type NewVenue, type Offer, type Photo, type ReservationStatus, type SpecialDay, type Statement, type Venue, type VenueBalance, type VenueRole, type VenueSettings, type VenueToReview,
 } from '@sento/core';
 import { newId, regionOf, type Databases, type Db } from './db.ts';
@@ -45,7 +45,7 @@ export class Partners {
       const { rows } = await db.query<{ n: number }>(
         `SELECT count(*) AS n FROM venue_members m JOIN venues v ON v.id = m.venue_id WHERE m.user_id = $1 AND m.role = 'owner' AND v.state = 'new'`, [user.id]);
       if (rows[0]!.n >= WAITING) throw new SentoError('one_at_a_time', 'We look at the places you have already sent first');
-      await this.d.venues.insert(db, venue, user.id, { state: 'new', registration: input.registration.replace(/\D/g, '') });
+      await this.d.venues.insert(db, venue, user.id, { state: 'new', registration: venue.registration! });
       db.enqueue('new_venue', { venueId: id });
     });
     await this.d.users.joinRegion(user.id, market.region);
@@ -104,8 +104,8 @@ export class Partners {
   }
 
   /** New hours and deposits apply to new bookings. Whoever has already booked keeps the terms they agreed to. */
-  saveSettings(venueId: string, settings: VenueSettings): Promise<Venue> {
-    return this.edit(venueId, () => settings);
+  saveSettings(venueId: string, { contact, ...settings }: VenueSettings): Promise<Venue> {
+    return this.edit(venueId, async ({ marketId }) => ({ ...settings, ...(contact ? { contact: tidyContact(contact, (await this.d.market(marketId)).country) } : {}) }));
   }
 
   /** Bookings that are there already still stand: only the venue can say what should happen to them. */
@@ -186,7 +186,7 @@ export class Partners {
 
   async waiting(): Promise<VenueToReview[]> {
     const parts = await this.d.dbs.reachable([...this.d.dbs.regions.keys()], (db) => db.query<Omit<VenueToReview, 'owner' | 'createdAt'> & { owner_id: string; created_at: Date }>(
-      `SELECT v.id, v.name, v.kind, v.doc->>'area' AS area, v.doc->>'town' AS town, v.doc->'location' AS location, COALESCE(v.registration, '') AS registration, v.created_at,
+      `SELECT v.id, v.name, v.kind, v.doc->>'area' AS area, v.doc->>'town' AS town, v.doc->'location' AS location, v.doc->'contact' AS contact, COALESCE(v.registration, '') AS registration, v.created_at,
               (SELECT user_id FROM venue_members m WHERE m.venue_id = v.id AND role = 'owner' ORDER BY user_id LIMIT 1) AS owner_id
          FROM venues v WHERE state = 'new' ORDER BY created_at LIMIT 100`));
     const rows = parts.flatMap((p) => p.rows);

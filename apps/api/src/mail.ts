@@ -1,5 +1,5 @@
 import { createTransport } from 'nodemailer';
-import { BRAND, calendarFile, formatMoney, freeCancelUntil, toLocal, type GuestReservation, type Market, type Notice, type ReportedVenue, type ReportReason, type ReportVerdict, type VenueToReview } from '@sento/core';
+import { addressOf, BRAND, calendarFile, dialOf, formatMoney, freeCancelUntil, routeTo, toLocal, type GuestReservation, type Market, type Notice, type ReportedVenue, type ReportReason, type ReportVerdict, type VenueToReview } from '@sento/core';
 import { siteOf, type Config } from './config.ts';
 import { write, type Letter, type Sender } from './letter.ts';
 
@@ -74,11 +74,11 @@ const BOOKED = 'You get this because you booked a table with this address.';
 export function mailFor(kind: Notice['kind'], r: GuestReservation, market: Market, sender: Sender, now: number): Written | null {
   const letter = letterFor(kind, r, market, sender, now);
   if (!letter || (kind !== 'confirmed' && kind !== 'changed' && kind !== 'moved')) return letter && write(letter, sender);
-  const { name, area, town, location } = r.venue;
+  const { name, location } = r.venue;
   return {
     ...write(letter, sender),
     calendar: calendarFile({
-      id: r.id, title: `${name}, table ${r.tableLabel}`, place: `${name}, ${area}, ${town}`, at: location, startsAt: r.startsAt, endsAt: r.endsAt,
+      id: r.id, title: `${name}, table ${r.tableLabel}`, place: `${name}, ${addressOf(r.venue)}`, at: location, startsAt: r.startsAt, endsAt: r.endsAt,
       text: `Table ${r.tableLabel} for ${r.party}. Your code is ${r.code}: show it at the door.`, link: `${sender.web}/booking/${r.id}`, remindMinutes: 120,
     }, now),
   };
@@ -88,11 +88,11 @@ export function mailFor(kind: Notice['kind'], r: GuestReservation, market: Marke
 export function letterFor(kind: Notice['kind'], r: GuestReservation, market: Market, sender: Sender, now: number): Letter | null {
   const dayOf = (at: number | string) => new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: market.timeZone }).format(new Date(at));
   const timeOf = (at: number | string) => toLocal(at, market.timeZone).time;
-  const { name, area, town, location: { lat, lng }, deposit: rules } = r.venue;
+  const { name, contact, deposit: rules } = r.venue;
   const [day, time, money, party] = [dayOf(r.startsAt), timeOf(r.startsAt), formatMoney(r.depositAmount, r.currency, 'en'), r.party === 1 ? 'one' : String(r.party)];
   const link = `${sender.web}/booking/${r.id}`;
   const ticket = {
-    venue: name, place: `${area}, ${town}`, directions: `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`,
+    venue: name, place: addressOf(r.venue), directions: routeTo(r.venue), phone: contact && { text: contact.phone, dial: dialOf(contact.phone, market.country) ?? contact.phone },
     day, time, table: r.tableLabel, party: r.party,
   };
   const evening = `${day} at ${time}, for ${party}`;
@@ -219,9 +219,9 @@ export const offlineMail = (name: string, offline: boolean, reason: string, send
   why: `You get this because you look after ${name}.`,
 }, sender);
 
-export const newVenueMail = (v: Pick<VenueToReview, 'name' | 'area' | 'town' | 'registration'>, sender: Sender): Written => write({
+export const newVenueMail = (v: Pick<VenueToReview, 'name' | 'area' | 'town' | 'contact' | 'registration'>, sender: Sender): Written => write({
   subject: `New place to check: ${v.name}, ${v.town}`, peek: `KVK ${v.registration}. Guests do not see it yet.`, title: 'A new place to check',
-  body: [`${v.name}, ${v.area}, ${v.town}. KVK ${v.registration}.`, 'Guests do not see it until you open it. You find it under "To check".'],
+  body: [`${v.name}, ${addressOf(v)}. KVK ${v.registration}.${v.contact ? ` Phone ${v.contact.phone}.` : ''}`, 'Guests do not see it until you open it. You find it under "To check".'],
   button: { text: 'Check it', link: `${sender.web}/venue-app` }, why: RUNS_IT,
 }, sender);
 

@@ -1,9 +1,10 @@
 import type { AlcoholAccess } from './age.ts';
 import type { Claim, Opening } from './availability.ts';
+import type { PlaceInfo } from './contact.ts';
 import type { Reason, SortKey } from './ranking.ts';
 import type { Answer } from './invitation.ts';
 import type {
-  Closure, DepositPolicy, Diet, Drink, Floor, FloorTable, GuestProfile, LatLng, Market, MenuSection, Minor, Mood, Occasion, Offer, Photo,
+  Closure, Contact, DepositPolicy, Diet, Drink, Floor, FloorTable, GuestProfile, LatLng, Market, MenuSection, Minor, Mood, Occasion, Offer, Photo,
   Reservation, ServiceHours, ServiceKey, SpecialDay, TableGuest, Taste, Venue, VenueFeature, VenueKind, VenueLook, VenueState,
 } from './types.ts';
 
@@ -146,7 +147,7 @@ export interface WaitInput {
 }
 
 export interface GuestReservation extends Reservation {
-  venue: Pick<Venue, 'name' | 'area' | 'town' | 'kind' | 'look' | 'location' | 'marketId' | 'deposit' | 'averagePerGuest'>;
+  venue: PlaceInfo & Pick<Venue, 'deposit' | 'averagePerGuest'>;
   /** The end of the link that friends open. Null until the guest first shares it. */
   invite: string | null;
 }
@@ -159,7 +160,7 @@ export interface Invitation {
   party: number;
   /** Whether it still takes answers. */
   open: boolean;
-  venue: Pick<Venue, 'id' | 'name' | 'area' | 'town' | 'kind' | 'look' | 'location' | 'marketId'> & { entryAge: number };
+  venue: PlaceInfo & { id: string; entryAge: number };
   room: string;
   table: FloorTable;
   people: Pick<TableGuest, 'id' | 'name' | 'coming' | 'seat'>[];
@@ -216,6 +217,7 @@ export interface NewVenue {
   area: string;
   town: string;
   location: LatLng;
+  contact: Contact;
   tastes: Taste[];
   drinks: Drink[];
   moods: Mood[];
@@ -228,6 +230,8 @@ export interface NewVenue {
 
 export interface VenueSettings {
   about: string;
+  /** Left out: it stays as it is. */
+  contact?: Contact;
   averagePerGuest: Minor;
   minAge: number;
   features: VenueFeature[];
@@ -355,6 +359,7 @@ export interface VenueToReview {
   area: string;
   town: string;
   location: LatLng;
+  contact: Contact | null;
   registration: string;
   owner: { name: string; email: string };
   createdAt: string;

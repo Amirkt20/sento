@@ -106,7 +106,7 @@ describe('what a mail says', () => {
   const read = (html: string) => html.replace(/<(style|title)>.*?<\/\1>|<[^>]+>/gs, ' ').replace(/&#(\d+);/g, (_, n: string) => String.fromCharCode(Number(n))).replaceAll('&nbsp;', ' ').replace(/[\s\u2007\u034f]+/g, ' ');
   const all = [
     ...(['confirmed', 'reminder', 'table_opened', 'deposit_returned', 'called_off', 'deposit_kept'] as const).map((kind) => mailFor(kind, booking(), market, sender, now)!),
-    resetMail('https://sento.example/reset/abc', 30, sender), refundFailedMail(booking(), 3000, { email: 'noor@example.com' }, sender), newVenueMail({ name: 'Bar Bellini', area: 'Centrum', town: 'Amsterdam', registration: '12345678' }, sender),
+    resetMail('https://sento.example/reset/abc', 30, sender), refundFailedMail(booking(), 3000, { email: 'noor@example.com' }, sender), newVenueMail({ name: 'Bar Bellini', area: 'Centrum', town: 'Amsterdam', contact: null, registration: '12345678' }, sender),
     verdictMail('Bar Bellini', 'approve', '', sender), verdictMail('Bar Bellini', 'decline', 'The number belongs to a garage.', sender),
   ];
 

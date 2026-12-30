@@ -63,7 +63,8 @@ database is deleted after a month. So this is a place to try things, not to live
    `/terms`, and answers to our mails go to the second one. What those pages say is in
    `apps/web/src/i18n/en.ts`. Let a lawyer read it before you take real money.
 5. **A domain.** Point it at the host, set `WEB_ORIGIN`, and add it to Google's list of origins.
-6. Set `SAMPLE_VENUES=no` when the first real places are in.
+6. Set `SAMPLE_VENUES=no` when the first real places are in. From then on search engines may show the site. Add it once to
+   Google Search Console with `/sitemap.xml`, which lists every real place.
 
 `npm run check` tries the keys in your `.env`, with Stripe's test keys only: it charges a test card, sends part of it
 back, goes to the bank and closes the payment there, opens a payout account and closes it again, and sends an email to a
@@ -138,6 +139,7 @@ the previous version working: add first, use it, and remove in a later deploy.
 | Errors in the log | The log group of that region, for example `/sento-eu/server`. A failed refund or payout is retried for ever, more and more slowly; the message says why. |
 | Requests answered with a server error, or slow | Is a database near its largest size? Then the log. |
 | Servers that do not answer | The last deploy, then the log |
+| An email that there is a new place to check | The venue app, under **To check**. Look up its KVK number, and find it on Google Maps. Ring the number that Google or its own website gives, not the one in the form: anybody can list somebody else's restaurant. Then approve or decline it. |
 | An email that somebody reported a place | The venue app, under **To check**. Look at the page of the place. Leave it, or take it offline and say why. If it was never real, call off its bookings there: the guests get everything back. |
 | An email that a refund came back | The guest's bank did not take it, and the money is in your Stripe balance again. Ask the guest for another account. |
 | Database near its largest size | Raise `database_max`. If one region stays busy, plan to split it. |

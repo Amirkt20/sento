@@ -660,10 +660,18 @@ test.describe('both sides', () => {
     await venue.getByRole('combobox', { name: 'Where is your door?' }).fill('1012');
     await venue.locator('[role=listbox]').getByRole('option').first().click();
     await expect(venue.getByText(/^Your door is in .*Amsterdam/)).toBeVisible();
+    await venue.getByLabel('Street and number').fill('Damrak 1');
+    await venue.getByLabel('Postcode').fill('1012lg');
+    await venue.getByLabel('Phone number').fill('020 1234');
+    await venue.getByLabel('Website, if you have one').fill('testbar.example');
+    await expect(venue.getByText('A Dutch number has ten digits.')).toBeVisible();
     await venue.getByLabel('Chamber of Commerce number').fill('1234567');
     await expect(next).toBeDisabled();
     await venue.getByLabel('Chamber of Commerce number').fill('12345678');
     await venue.getByRole('button', { name: 'bitter cocktails' }).click();
+    await expect(next).toBeDisabled();
+    await venue.getByLabel('Phone number').fill('020 123 4567');
+    await expect(next).toBeEnabled();
     await venue.getByRole('switch', { name: 'Guests order at a counter' }).click();
     await expect(venue.getByRole('alert')).toContainText('only list places with table service');
     await expect(next).toBeDisabled();
@@ -672,7 +680,33 @@ test.describe('both sides', () => {
     await venue.getByRole('button', { name: 'Open for bookings' }).click();
     await expect(venue.locator('.host-venue select')).toContainText('Testbar Noord');
     await guest.getByRole('button', { name: 'Bars' }).click();
-    await expect(guest.locator('.card', { hasText: 'Testbar Noord' })).toBeVisible();
+    await guest.locator('.card', { hasText: 'Testbar Noord' }).locator('.card-main').click();
+
+    // Guests read where it is, and ring it with one press. An invented place has no address.
+    const reach = guest.locator('.venue-block', { hasText: 'Address and phone' });
+    await expect(reach).toContainText('Damrak 1, 1012 LG Amsterdam');
+    await expect(reach.getByRole('link', { name: '020 123 4567' })).toHaveAttribute('href', 'tel:+31201234567');
+    await expect(reach.getByRole('link', { name: 'testbar.example' })).toHaveAttribute('href', 'https://testbar.example/');
+    await expect(reach.getByRole('link', { name: 'Directions' })).toHaveAttribute('href', /destination=Damrak%201%2C%201012%20LG%20Amsterdam$/);
+    await expect(reach).toContainText('Chamber of Commerce number 12345678');
+    await guest.locator('.table[data-look="free"]').first().click();
+    await guest.getByRole('button', { name: /^Hold it for/ }).click();
+    await guest.getByRole('button', { name: /^Pay €/ }).click();
+    await expect(guest.locator('.ticket')).toContainText('Damrak 1, 1012 LG Amsterdam');
+    await expect(guest.getByRole('link', { name: 'Call Testbar Noord' })).toHaveAttribute('href', 'tel:+31201234567');
+
+    // They have another number now.
+    await venue.getByRole('button', { name: 'Settings' }).click();
+    await venue.getByLabel('Phone number').fill('06 12345678');
+    await venue.getByRole('button', { name: 'Save changes' }).click();
+    await guest.getByRole('button', { name: 'Explore' }).click();
+    await guest.locator('.card', { hasText: 'Testbar Noord' }).locator('.card-main').click();
+    await expect(reach.getByRole('link', { name: '06 12345678' })).toHaveAttribute('href', 'tel:+31612345678');
+    await guest.getByRole('button', { name: 'Back' }).click();
+    await guest.getByRole('button', { name: 'Restaurants' }).click();
+    await guest.locator('.card', { hasText: 'Rook & Rund' }).locator('.card-main').click();
+    await expect(guest.getByRole('heading', { name: 'Opening hours' })).toBeVisible();
+    await expect(guest.getByRole('heading', { name: 'Address and phone' })).toHaveCount(0);
   });
 
   test('no table for eight: join the list, and get the one that opens', async ({ page }) => {

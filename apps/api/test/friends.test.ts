@@ -32,7 +32,7 @@ describe('a link for friends', () => {
     expect(seen.body).toMatchObject({ host: 'Sam', party: 4, open: true, venue: { name: 'Rook & Rund', town: 'Amsterdam' }, table: { id: r.tableId }, people: [{ id: 'host', name: 'Sam', coming: true }], mine: null });
     expect(JSON.stringify(seen.body)).not.toMatch(/deposit|code|email|diets|guestId/);
     // The same in the group chat, before anybody opens it.
-    expect(await previewOf(w.s, `/join/${link}`)).toEqual({ title: 'Sam invites you to Rook & Rund', text: 'Friday 8 January at 19:00, Oude Pijp, Amsterdam. Say whether you are coming, and pick your chair.' });
+    expect(await previewOf(w.s, `/join/${link}`, 'https://sento.example')).toEqual({ title: 'Sam invites you to Rook & Rund', text: 'Friday 8 January at 19:00, Oude Pijp, Amsterdam. Say whether you are coming, and pick your chair.' });
   });
 
   it('lets them answer without an account, take a chair, and change their mind', async () => {

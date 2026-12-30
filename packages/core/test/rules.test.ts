@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ageOn, alcoholAccess, ambienceOf, arrivals, averageRating, bookingCode, calendarFile, canJoin, canMove, cancelOutcome, checkFloors, hoursMakeSense, isOn,
+  addressOf, ageOn, alcoholAccess, ambienceOf, arrivals, averageRating, bookingCode, calendarFile, canJoin, canMove, cancelOutcome, checkFloors, dialOf, hoursMakeSense, isOn,
   collide, depositFor, distanceMetres, drinkingAge, entryAge, fits, formatMoney, graceEnds, houseSides, inSun, isRegistration, mealFor, menuFor,
-  middleOf, nearestOpenings, nextDay, offerOn, offersAhead, openings, overlaps, placeBook, politeTime, readWish, score, seatsOf, serviceWindow, settleBill, sortRanked, splitBill,
-  splitPlace, statementFile, stay, steadyRating, suggestAverage, sunAt, sunSpell, tableState, toInstant, toLocal, travel, windowAt, windowsOn,
+  middleOf, nearestOpenings, nextDay, offerOn, offersAhead, openings, overlaps, placeBook, politeTime, postcodeOf, readWish, routeTo, score, seatsOf, serviceWindow, settleBill, sortRanked, splitBill,
+  splitPlace, statementFile, stay, steadyRating, suggestAverage, sunAt, sunSpell, tableState, tidyContact, toInstant, toLocal, travel, websiteOf, windowAt, windowsOn,
   type Claim, type DepositPolicy, type Floor, type FloorTable, type Offer, type ServiceHours, type StatementLine,
 } from '../src/index.ts';
 
@@ -360,6 +360,41 @@ describe('offers and events', () => {
     expect(mealFor(jazz, { ...place, closed: [{ from: '2027-01-08', to: '2027-01-15', note: '' }] }, AMS, at('2027-01-05', '12:00'))).toBe(at('2027-01-16', '18:00'));
     expect(mealFor(offer('sunday', { days: [0] }), place, AMS, at('2027-01-05', '12:00'))).toBeNull(); // they are shut on Sundays
     expect(mealFor(offer('summer', { from: '2027-07-01', to: '2027-07-31' }), place, AMS, at('2027-01-05', '12:00'))).toBeNull(); // nobody can book that far ahead
+  });
+});
+
+describe('how to reach a place', () => {
+  it('reads a postcode in any of the ways people write it', () => {
+    expect(['6211LD', '6211 ld', ' 6211  ld '].map((x) => postcodeOf(x, 'NL'))).toEqual(['6211 LD', '6211 LD', '6211 LD']);
+    expect(['0211 LD', '6211', '6211 L', '6211 LDX', ''].map((x) => postcodeOf(x, 'NL'))).toEqual([null, null, null, null, null]);
+  });
+  it('dials a number from anywhere, however it is written', () => {
+    for (const x of ['043 321 1234', '043-3211234', '+31 43 321 1234', '+31 (0)43 321 12 34', '0031433211234', '(043) 321.12.34']) expect(dialOf(x, 'NL')).toBe('+31433211234');
+    expect(dialOf('+32 2 555 12 12', 'NL')).toBe('+3225551212'); // across the border
+    expect(['321 1234', '043 321 123', '+31 43 321 123', '000 000 0000', 'ring the bell', ''].map((x) => dialOf(x, 'NL'))).toEqual([null, null, null, null, null, null]);
+  });
+  it('takes a website with or without its beginning, and nothing that only looks like one', () => {
+    expect([websiteOf('dekade.nl'), websiteOf('http://www.dekade.nl/menu')]).toEqual(['https://dekade.nl/', 'http://www.dekade.nl/menu']);
+    expect(['dekade', 'de kade.nl', 'javascript:alert(1)', 'https://me:secret@dekade.nl', 'ftp://dekade.nl', ''].map(websiteOf)).toEqual([null, null, null, null, null, null]);
+  });
+  it('says which field cannot be right', () => {
+    const c = { street: ' Vrijthof  47 ', postcode: '6211ld', phone: ' 043  321 1234', website: 'dekade.nl' };
+    expect(tidyContact(c, 'NL')).toEqual({ street: 'Vrijthof 47', postcode: '6211 LD', phone: '043 321 1234', website: 'https://dekade.nl/' });
+    const wrong = (over: object) => {
+      try {
+        return tidyContact({ ...c, ...over }, 'NL');
+      } catch (e) {
+        return (e as { data: { field: string } }).data.field;
+      }
+    };
+    expect([wrong({ street: '' }), wrong({ postcode: '12' }), wrong({ phone: '1' }), wrong({ website: 'x y' })]).toEqual(['street', 'postcode', 'phone', 'website']);
+  });
+  it('leads to the door, or to the point on the map when there is no address', () => {
+    const v = { area: 'Binnenstad', town: 'Maastricht', location: { lat: 50.8489, lng: 5.6888 } };
+    const contact = { street: 'Vrijthof 47', postcode: '6211 LD', phone: '043 321 1234', website: '' };
+    expect([addressOf(v), addressOf({ ...v, contact })]).toEqual(['Binnenstad, Maastricht', 'Vrijthof 47, 6211 LD Maastricht']);
+    expect(routeTo(v)).toMatch(/destination=50\.8489,5\.6888$/);
+    expect(routeTo({ ...v, contact })).toMatch(/destination=Vrijthof%2047%2C%206211%20LD%20Maastricht$/);
   });
 });
 

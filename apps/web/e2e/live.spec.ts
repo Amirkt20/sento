@@ -290,6 +290,11 @@ test('an owner opens a new bar, the operator lets it in, a colleague joins, and 
   await owner.page.getByLabel('Name').fill(name);
   await owner.page.getByRole('combobox', { name: 'Where is your door?' }).fill('1015');
   await suggestion(owner.page).click();
+  await owner.page.getByLabel('Street and number').fill('Prinsengracht 1');
+  await owner.page.getByLabel('Postcode').fill('1015 A');
+  await owner.page.getByLabel('Phone number').fill('020 123 4567');
+  await expect(owner.page.getByText('A postcode looks like 1012 AB.')).toBeVisible();
+  await owner.page.getByLabel('Postcode').fill('1015 AA');
   await owner.page.getByLabel('Chamber of Commerce number').fill('12345678');
   await owner.page.locator('.new-venue .chip').first().click();
   await owner.page.getByRole('button', { name: 'Continue' }).click();
@@ -575,17 +580,21 @@ test('losing the connection for a while loses nothing', async ({ browser }) => {
 
 test('streets and addresses come from the land registry, when it answers', async ({ browser }) => {
   const tiles: string[] = [];
+  const asked: string[] = [];
   const { page, problems } = await guest(browser, 'Sterre Street', '1990-01-01', 'Utrecht', async (p) => {
     await p.context().unroute(/pdok\.nl/);
     await p.context().route('https://service.pdok.nl/**', (route) => {
       tiles.push(route.request().url());
       return route.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64') });
     });
-    // Exactly what the service says for this question.
-    await p.context().route('https://api.pdok.nl/**', (route) => route.fulfill({
-      contentType: 'application/json', headers: { 'access-control-allow-origin': '*' },
-      body: JSON.stringify({ response: { numFound: 1, docs: [{ weergavenaam: 'Damrak 1, 1012LG Amsterdam', id: 'adr-8f4d573be765b4c80dd635ba73747903', centroide_ll: 'POINT(4.89803846 52.37714446)' }] } }),
-    }));
+    // Exactly what the service says for these two questions.
+    await p.context().route('https://api.pdok.nl/**', (route) => {
+      const what = new URL(route.request().url()).pathname.split('/').pop()!;
+      asked.push(what);
+      const doc = what === 'reverse' ? { weergavenaam: 'Vrijthof 15, 6211LD Maastricht', id: 'adr-f071c08b21d710b3f6b4cb5b7e704ecd' }
+        : { weergavenaam: 'Damrak 1, 1012LG Amsterdam', id: 'adr-8f4d573be765b4c80dd635ba73747903', centroide_ll: 'POINT(4.89803846 52.37714446)' };
+      return route.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ response: { numFound: 1, docs: [doc] } }) });
+    });
   });
   await page.locator('.place-button').click();
   await expect.poll(() => tiles.length).toBeGreaterThan(3);
@@ -594,6 +603,23 @@ test('streets and addresses come from the land registry, when it answers', async
   await page.getByRole('option', { name: 'Damrak 1' }).click();
   await page.getByRole('button', { name: 'Start from here' }).click();
   await expect(page.locator('.place-button')).toContainText('Amsterdam');
+  // Where a guest lives is not looked up: we only ask what they type.
+  expect(asked).not.toContain('reverse');
+
+  // For a place that lists itself the address fills itself in, from what they typed or from a tap on their door.
+  await page.goto('/venue-app');
+  await page.locator('.scroller').getByRole('button', { name: 'New place' }).click();
+  await page.getByRole('combobox', { name: 'Where is your door?' }).fill('damrak 1');
+  await page.getByRole('option', { name: 'Damrak 1' }).click();
+  await expect(page.getByLabel('Street and number')).toHaveValue('Damrak 1');
+  await expect(page.getByLabel('Postcode')).toHaveValue('1012 LG');
+  expect(asked).not.toContain('reverse');
+  const me = page.locator('.map-me');
+  const spot = async () => JSON.stringify(await me.boundingBox());
+  await expect.poll(async () => await spot() === (await page.waitForTimeout(150), await spot()) && !(await me.getAttribute('data-far'))).toBe(true); // the map has landed
+  await page.locator('.map').click({ position: { x: 60, y: 60 } });
+  await expect(page.getByLabel('Street and number')).toHaveValue('Vrijthof 15');
+  await expect(page.getByLabel('Postcode')).toHaveValue('6211 LD');
   expect(problems).toEqual([]);
 });
 

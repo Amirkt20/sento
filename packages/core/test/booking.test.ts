@@ -38,7 +38,7 @@ const booking = (over: Partial<Reservation> = {}): Reservation => ({
 
 describe('a new venue', () => {
   const open = (over: Partial<NewVenue> = {}) => openVenue('eu_new', {
-    name: 'Kade', kind: 'restaurant', marketId: nl.id, area: 'Jordaan', town: 'Amsterdam', location: AMSTERDAM, tastes: ['pasta'], drinks: [], moods: [],
+    name: 'Kade', kind: 'restaurant', marketId: nl.id, area: 'Jordaan', town: 'Amsterdam', location: AMSTERDAM, contact: { street: 'Kade 1', postcode: '1015aa', phone: '020 123 4567', website: '' }, tastes: ['pasta'], drinks: [], moods: [],
     tableService: true, counterService: false, registration: '12345678', floors: venue('eu_rookrund').floors, ...over,
   }, nl);
 
@@ -61,6 +61,10 @@ describe('a new venue', () => {
     expect(code(() => open({ counterService: true }))).toBe('not_table_service');
     expect(code(() => open({ registration: '1234' }))).toBe('invalid');
     expect(code(() => open({ floors: [] }))).toBe('floor_invalid');
+  });
+  it('says where it is and who it is', () => {
+    expect(open({ registration: '1234 5678' })).toMatchObject({ registration: '12345678', contact: { street: 'Kade 1', postcode: '1015 AA', phone: '020 123 4567', website: '' } });
+    expect(code(() => open({ contact: { street: 'Kade 1', postcode: '1015 AA', phone: '', website: '' } }))).toBe('invalid');
   });
 });
 

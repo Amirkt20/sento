@@ -14,6 +14,7 @@ import { useDaysText, useHoursText, useOfferDates } from '../ui/hours.ts';
 import { Icon } from '../ui/Icon.tsx';
 import { Button, Chip, Empty, IconButton, Loading, Segmented, Stepper, useExplain, useRun, useSay } from '../ui/kit.tsx';
 import { NotifyOffer } from '../ui/Notify.tsx';
+import { Reach } from './Reach.tsx';
 import { DayStrip, kindLine, Rating, Way } from './Explore.tsx';
 import { ReportLink } from './Report.tsx';
 import { useNav } from './nav.ts';
@@ -379,12 +380,13 @@ export function VenueScreen({ id, at, profile, onLook, onJoin }: { id: string; a
       <div className="venue-rest"><section className="venue-block"><h2>{t('menu.title')}</h2>
         {v.access !== 'ok' && v.servesAlcohol && v.access !== 'not_sold' ? <p className="hint">{t('menu.no_alcohol_shown')}</p> : null}
         <Menu menu={v.menu} diets={profile?.diets ?? []} currency={v.market.currency} /></section>
-      <section className="venue-block"><h2>{t('venue.good')}</h2>
-        <ul className="ticks">{v.features.map((x) => <li key={x}><Icon name="check" size={17} />{t(`feature.${x}`)}</li>)}{v.diets.map((x) => <li key={x}><Icon name="check" size={17} />{t(`diet.${x}`)}</li>)}</ul></section>
+      {v.features.length + v.diets.length ? <section className="venue-block"><h2>{t('venue.good')}</h2>
+        <ul className="ticks">{v.features.map((x) => <li key={x}><Icon name="check" size={17} />{t(`feature.${x}`)}</li>)}{v.diets.map((x) => <li key={x}><Icon name="check" size={17} />{t(`diet.${x}`)}</li>)}</ul></section> : null}
       <section className="venue-block"><h2>{t('venue.hours')}</h2>
         <dl className="hours">{hours.map((s) => <div key={s.key}><dt>{t(`service.${s.key}`)}</dt><dd>{clock(s.opens)}–{clock(s.closes)}<small>{f.parts(daysText(s.days), t('venue.last', { time: clock(s.lastSeating) }))}</small></dd></div>)}</dl>
         {special.map((s) => <p key={s.date} className="hint"><b>{f.day(s.date, today)}</b>: <span dir="auto">{[hoursText(s.services), s.note].filter(Boolean).join('. ')}</span></p>)}
         {shut.map((c) => <p key={c.from} className="hint">{t('venue.closed', { days: c.from === c.to ? f.day(c.from, today) : t('offer.range', { from: f.day(c.from, today), to: f.day(c.to, today) }) })} <span dir="auto">{c.note}</span></p>)}</section>
+        <Reach venue={v} market={v.market} />
         <ReportLink venueId={v.id} />
       </div>
     </div>

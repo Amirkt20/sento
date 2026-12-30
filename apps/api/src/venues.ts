@@ -205,6 +205,15 @@ export class Venues {
     return [...towns.values()].sort((a, b) => b.places - a.places);
   }
 
+  /** Every real place that guests can see, for search engines. One file may hold fifty thousand. */
+  real(): Promise<{ id: string; changed: string }[]> {
+    return this.cache.get('real', { shared: 3600, local: 600, grace: 3600 }, async () => {
+      const parts = await this.dbs.reachable([...this.dbs.regions.keys()], (db) => db.query<{ id: string; changed: string }>(
+        `SELECT id, to_char(updated_at, 'YYYY-MM-DD') AS changed FROM venues WHERE state = 'open' AND NOT doc @> '{"sample": true}' ORDER BY id LIMIT 50000`));
+      return parts.flatMap((p) => p.rows).slice(0, 50_000);
+    });
+  }
+
   /** A new rating shows on the venue's page at once. The list catches up within minutes, which is soon enough for a tenth of a star. */
   async rated(id: string): Promise<void> {
     await this.cache.drop(`venue:${id}`);
