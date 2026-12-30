@@ -9,7 +9,7 @@ import { VenueTable } from '../art/Tabletop.tsx';
 import { FloorPlan, type Look } from '../floor/FloorPlan.tsx';
 import { useFormats, useText } from '../i18n/index.tsx';
 import { useTitle } from '../ui/arrive.ts';
-import { glide } from '../ui/calm.ts';
+import { glide, reveal } from '../ui/calm.ts';
 import { useHoursText } from '../ui/hours.ts';
 import { Icon } from '../ui/Icon.tsx';
 import { Button, Chip, Empty, IconButton, Loading, Segmented, Stepper, useExplain, useRun, useSay } from '../ui/kit.tsx';
@@ -20,16 +20,6 @@ import { useNav } from './nav.ts';
 import { usePlan } from './plan.tsx';
 
 const spread = (id: string) => [...id].reduce((h, c) => (h * 33 + c.charCodeAt(0)) % 997, 5);
-
-/** Keep the chosen table clear of the bar at the bottom. Scrolls the app's own list only, never the page around it. */
-function reveal(table: Element | null | undefined): void {
-  const list = table?.closest('.scroller');
-  if (!table || !list) return;
-  const [a, b] = [table.getBoundingClientRect(), list.getBoundingClientRect()];
-  const spare = 120;
-  const by = a.bottom > b.bottom - spare ? a.bottom - b.bottom + spare : a.top < b.top + 20 ? a.top - b.top - 20 : 0;
-  if (by !== 0) list.scrollBy({ top: by, behavior: glide() });
-}
 
 /** The free table that suits this party best: not oversized, near a window, quiet, and in the sun when there is any. */
 function bestTable(floors: readonly Floor[], isFree: (t: FloorTable) => boolean, party: number, sun: Sun | null): FloorTable | null {

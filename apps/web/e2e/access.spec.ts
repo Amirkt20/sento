@@ -87,6 +87,15 @@ test('every screen of a venue has names, headings and enough contrast', async ({
   const { guest, venue } = await tour(page);
   await visit(guest, 'Rook & Rund');
   await fine(page, 'The floor', '.tablet');
+  await table(venue, await emptyTable(guest)).click();
+  await venue.getByRole('button', { name: 'Booked by phone' }).click();
+  await fine(page, 'A booking by phone', '.tablet');
+  await venue.getByLabel('Phone number').fill('06 1234 5678');
+  await venue.getByRole('button', { name: 'Write it down' }).click();
+  await fine(page, 'What the venue wrote down', '.tablet');
+  await venue.getByRole('button', { name: 'Move to another table' }).click();
+  await fine(page, 'Choosing another table', '.tablet');
+  await venue.getByRole('group', { name: /^Tap a free table/ }).getByRole('button', { name: 'Cancel' }).click();
   for (const tab of ['Plan', 'Menu', 'Offers', 'Settings', 'Insights']) {
     await venue.getByRole('button', { name: tab, exact: true }).click();
     await expect(venue.locator('main > *').first()).toBeVisible();

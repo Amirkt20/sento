@@ -210,6 +210,8 @@ export function httpApi({ base = '', approve }: Options = {}): SentoApi {
     callOff: (id, reservation) => call('POST', venue(id, `/reservations/${reservation}/call-off`)),
     markNoShow: (id, reservation) => call('POST', venue(id, `/reservations/${reservation}/no-show`)),
     takeTable: (id, table, date, service, source) => call('POST', venue(id, `/tables/${table}/take`), { date, service, source }),
+    writeDown: (id, booking, reservation) => (reservation ? call('PUT', venue(id, `/reservations/${reservation}`), booking) : call('POST', venue(id, '/reservations'), booking)),
+    moveTo: (id, reservation, tableId) => call('POST', venue(id, `/reservations/${reservation}/move`), { tableId }),
     freeTable: (id, reservation) => call('DELETE', venue(id, `/reservations/${reservation}`)),
     saveFloors: (id, floors) => call('PUT', venue(id, '/floors'), { floors }),
     saveMenu: (id, menu) => call('PUT', venue(id, '/menu'), { menu }),

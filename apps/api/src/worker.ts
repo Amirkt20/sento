@@ -255,16 +255,18 @@ export class Worker {
     if (!letter || until <= now) return;
     await this.s.push.tell([userId], 'guest', {
       title: letter.subject, body: letter.peek, path: `/${notice.kind === 'table_opened' ? 'checkout' : 'booking'}/${r.id}`, tag: `${r.id}-${notice.kind}`,
-    }, { ttl: (until - now) / 1000, urgent: ['table_opened', 'reminder', 'called_off'].includes(notice.kind) });
+    }, { ttl: (until - now) / 1000, urgent: ['table_opened', 'reminder', 'called_off', 'moved'].includes(notice.kind) });
   }
 
-  private async tidy(pool: pg.Pool): Promise<void> {
+  async tidy(pool: pg.Pool): Promise<void> {
     await pool.query(`DELETE FROM idempotency WHERE created_at < now() - interval '1 day'`);
     await pool.query(`DELETE FROM jobs WHERE done_at < now() - interval '30 days'`);
     await pool.query('DELETE FROM notices WHERE created_at < now() - make_interval(days => $1)', [KEEP_DAYS.notices]);
     await pool.query('DELETE FROM waitlist WHERE business_date < $1', [businessDate(this.s.now() - 2 * 86_400_000, 'UTC')]);
     // Friends' names and diets were for one evening. A month later nobody needs them.
     await pool.query(`UPDATE reservations SET guests = '[]', invite = NULL WHERE invite IS NOT NULL AND starts_at < now() - make_interval(days => $1)`, [KEEP_DAYS.friends]);
+    // Somebody who booked by phone never had anything to do with us. The venue needs their name for that evening, and after that nobody does.
+    await pool.query(`UPDATE reservations SET guest_name = '', guest_phone = NULL, note = '' WHERE source = 'phone' AND guest_name || note || COALESCE(guest_phone, '') <> '' AND starts_at < now() - make_interval(days => $1)`, [KEEP_DAYS.friends]);
     await pool.query('DELETE FROM reports WHERE done_at < now() - make_interval(days => $1)', [KEEP_DAYS.reports]);
     await this.s.photos.tidy(pool);
     await this.s.dbs.directory.query('DELETE FROM refresh_tokens WHERE expires_at < now()');

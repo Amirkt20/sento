@@ -1,9 +1,9 @@
 import {
-  addDays, answer, bookingCode, BRAND, businessDate, canAnswer, canArrive, canCallOff, canMarkNoShow, canMove, canSayLate, checkFloors, claimOf, closedOn, discoverAround,
-  entryAge, fits, HOST, isActive, LATE_STEP_MINUTES, mayList, MINUTE, openings, openVenue, overlaps, owedAfterRebooking, planCancel, planChange, planHold,
-  seatingFor, SentoError, settleBill, stay, tableOf, tablesOf, termsOf, toListed, toLocal, townCounts, venuePage, viewerOf, windowAt, windowsOn, withoutDiets,
-  type Answer, type ChangeInput, type Claim, type Closure, type DiscoverQuery, type Floor, type FloorDay, type GuestProfile, type GuestReservation, type HoldInput, type Invitation, type LiveEvent,
-  type MenuSection, type Minor, type NewVenue, type Notice, type Offer, type Opening, type PayInput, type Photo, type Reservation, type SentoApi, type ServiceKey, type Session, type SpecialDay,
+  addDays, answer, bookingCode, BRAND, businessDate, canAnswer, canArrive, canCallOff, canMarkNoShow, canMove, canMoveTo, canRewrite, canSayLate, checkFloors, claimOf, closedOn, discoverAround,
+  entryAge, fits, hearsOfMove, HOST, isActive, LATE_STEP_MINUTES, mayList, MINUTE, openings, openVenue, overlaps, owedAfterRebooking, planByHand, planCancel, planChange, planHold,
+  seatingFor, SentoError, settleBill, stay, tableOf, tablesOf, termsAfterMove, termsOf, toListed, toLocal, townCounts, venuePage, viewerOf, windowAt, windowsOn, withoutDiets,
+  type Answer, type ChangeInput, type Claim, type Closure, type DiscoverQuery, type Floor, type FloorDay, type GuestProfile, type GuestReservation, type HandBooking, type HoldInput, type Invitation, type LiveEvent,
+  type Market, type MenuSection, type Minor, type NewVenue, type Notice, type Offer, type Opening, type PayInput, type Photo, type Reservation, type SentoApi, type ServiceKey, type Session, type SpecialDay,
   type Venue, type VenueDay, type VenueInsights, type VenueKind, type VenueSettings, type WaitInput,
 } from '@sento/core';
 import { MARKETS, marketById, sampleInsights, sampleReservations, sampleVenues, seeded } from '@sento/seed';
@@ -171,8 +171,12 @@ export class DemoWorld {
   private claims(venueId: string, date: string): Claim[] {
     const venue = this.venue(venueId);
     const market = marketById(venue.marketId);
+    return this.claimsOf(this.onDay(venueId, date), venue, market);
+  }
+
+  private claimsOf(bookings: readonly Reservation[], venue: Venue, market: Market): Claim[] {
     const now = this.now();
-    return this.onDay(venueId, date)
+    return bookings
       .filter((r) => r.status !== 'held' || Date.parse(r.holdExpiresAt!) > now)
       .map((r) => claimOf(r, venue, market))
       .filter((c): c is Claim => c !== null);
@@ -245,6 +249,13 @@ export class DemoWorld {
     }
   }
 
+  private mustBeFree(venueId: string, tableId: string, range: { from: number; to: number }, but?: string): void {
+    const venue = this.venue(venueId);
+    const market = marketById(venue.marketId);
+    const others = this.onDay(venueId, businessDate(range.from, market.timeZone)).filter((r) => r.tableId === tableId && r.id !== but);
+    if (this.claimsOf(others, venue, market).some((c) => overlaps(c, range))) throw new SentoError('table_taken', 'Somebody has this table');
+  }
+
   /** A table came free: hold it for the first guest on the waiting list it fits. */
   private offerFreed(r: Reservation): void {
     const venue = this.venue(r.venueId);
@@ -275,7 +286,7 @@ export class DemoWorld {
       startsAt: new Date(plan.startsAt).toISOString(), endsAt: new Date(plan.claim.to).toISOString(), source: 'app',
       status: 'held', holdExpiresAt: new Date(now + minutes * MINUTE).toISOString(), arrivedAt: null, lateMinutes: 0,
       depositAmount: plan.deposit, depositStatus: plan.deposit > 0 ? 'due' : 'none', terms: venue.deposit, billTotal: null, currency: market.currency,
-      occasion: null, note: '', diets: [], guests: [], reviewed: false,
+      occasion: null, note: '', phone: null, diets: [], guests: [], reviewed: false,
       createdAt: new Date(now).toISOString(),
     });
   }
@@ -476,7 +487,7 @@ export class DemoWorld {
       if (!canCallOff(r)) throw new SentoError('not_allowed_now');
       const done = this.put({ ...r, status: 'cancelled', depositStatus: r.depositStatus === 'paid' ? 'refunded' : r.depositStatus });
       this.tell('called_off', done);
-      if (!closedOn(this.venue(r.venueId).closed, businessDate(r.startsAt, marketById(this.venue(r.venueId).marketId).timeZone))) this.put({ ...r, id: newId('r'), code: bookingCode(), guestId: null, guestName: '', party: 0, source: 'block', arrivedAt: null, lateMinutes: 0, depositAmount: 0, depositStatus: 'none', occasion: null, note: '', diets: [], guests: [] });
+      if (!closedOn(this.venue(r.venueId).closed, businessDate(r.startsAt, marketById(this.venue(r.venueId).marketId).timeZone))) this.put({ ...r, id: newId('r'), code: bookingCode(), guestId: null, guestName: '', party: 0, source: 'block', arrivedAt: null, lateMinutes: 0, depositAmount: 0, depositStatus: 'none', occasion: null, note: '', phone: null, diets: [], guests: [] });
       return done;
     },
     noShow: (id: string): Reservation => {
@@ -486,27 +497,59 @@ export class DemoWorld {
       this.tell('deposit_kept', done);
       return done;
     },
-    take: (venueId: string, tableId: string, date: string, service: ServiceKey, source: 'walk_in' | 'phone' | 'block'): Reservation => {
+    take: (venueId: string, tableId: string, date: string, service: ServiceKey, source: 'walk_in' | 'block'): Reservation => {
       const venue = this.venue(venueId);
       const market = marketById(venue.marketId);
       const table = tablesOf(venue.floors).find((t) => t.id === tableId);
       const window = windowsOn(venue, date, market.timeZone).find((w) => w.key === service);
       if (!table || !window) throw new SentoError('not_found');
       const now = this.now();
-      const start = Math.max(window.opens, Math.min(now, window.lastSeating));
-      // Walk-ins sit down now for one turn. A phone booking or a block takes the whole service.
-      const range = source === 'walk_in' && now >= window.opens ? stay(window, start) : { from: Math.max(window.opens, Math.min(now, window.closes - MINUTE)), to: window.closes };
-      if (this.claims(venueId, date).some((c) => c.tableId === tableId && overlaps(c, range))) throw new SentoError('table_taken');
+      if (now >= window.closes) throw new SentoError('not_allowed_now');
+      // Walk-ins sit down for one turn. A block takes the rest of the service.
+      const range = source === 'walk_in' ? stay(window, Math.max(window.opens, Math.min(now, window.lastSeating))) : { from: Math.max(window.opens, now), to: window.closes };
+      this.mustBeFree(venueId, tableId, range);
       const r = this.put({
         id: newId('r'), code: bookingCode(), venueId, tableId, tableLabel: table.label, guestId: null, guestName: '',
         party: source === 'block' ? 0 : table.seats > 2 ? table.minParty + 1 : table.seats, service,
         startsAt: new Date(range.from).toISOString(), endsAt: new Date(range.to).toISOString(), source,
         status: source === 'walk_in' && now >= window.opens ? 'seated' : 'confirmed', holdExpiresAt: null, arrivedAt: null, lateMinutes: 0,
-        depositAmount: 0, depositStatus: 'none', terms: null, billTotal: null, currency: market.currency, occasion: null, note: '', diets: [], guests: [], reviewed: false,
+        depositAmount: 0, depositStatus: 'none', terms: null, billTotal: null, currency: market.currency, occasion: null, note: '', phone: null, diets: [], guests: [], reviewed: false,
         createdAt: new Date(now).toISOString(),
       });
       if (source !== 'block') this.refundRebooked({ tableId, ...range });
       return r;
+    },
+    writeDown: (venueId: string, input: HandBooking, id?: string): Reservation => {
+      const venue = this.venue(venueId);
+      const market = marketById(venue.marketId);
+      const { table, service, startsAt, claim } = planByHand({ venue, market, input, now: this.now() });
+      const before = id ? this.find(id) : null;
+      if (before && !canRewrite(before)) throw new SentoError('not_allowed_now');
+      this.mustBeFree(venueId, table.id, claim, id);
+      const done = this.put({
+        id: newId('r'), code: bookingCode(), venueId, guestId: null, source: 'phone', status: 'confirmed', holdExpiresAt: null, arrivedAt: null, lateMinutes: 0, depositAmount: 0, depositStatus: 'none', terms: null,
+        billTotal: null, currency: market.currency, occasion: null, diets: [], guests: [], reviewed: false, createdAt: new Date(this.now()).toISOString(), ...before,
+        tableId: table.id, tableLabel: table.label, party: input.party, service, startsAt: new Date(startsAt).toISOString(), endsAt: new Date(claim.to).toISOString(),
+        guestName: input.name, phone: input.phone || null, note: input.note,
+      });
+      this.refundRebooked({ tableId: table.id, from: claim.from, to: claim.to });
+      if (before) this.offerFreed(before);
+      return done;
+    },
+    moveTo: (id: string, tableId: string): Reservation => {
+      const r = this.find(id);
+      if (!canMoveTo(r)) throw new SentoError('not_allowed_now');
+      const venue = this.venue(r.venueId);
+      const table = tablesOf(venue.floors).find((t) => t.id === tableId);
+      if (!table) throw new SentoError('not_found');
+      if (r.tableId === tableId) return r;
+      this.mustBeFree(r.venueId, tableId, claimOf(r, venue, marketById(venue.marketId))!);
+      const told = hearsOfMove(r);
+      const done = this.put({ ...r, tableId, tableLabel: table.label, guests: r.guests.map((g) => ({ ...g, seat: g.id === HOST ? 0 : null })), ...(told ? { terms: termsAfterMove(r, venue) } : {}) });
+      this.refundRebooked({ tableId, from: Date.parse(r.startsAt), to: Date.parse(r.endsAt) });
+      this.offerFreed(r);
+      if (told) this.tell('moved', done);
+      return done;
     },
     free: (reservationId: string): void => {
       const r = this.find(reservationId);
@@ -539,22 +582,23 @@ export class DemoWorld {
     saveSettings: (id: string, settings: VenueSettings): Venue => this.change(id, settings),
     booked: (id: string, { from, to }: Pick<Closure, 'from' | 'to'>): Reservation[] => {
       const days = Array.from({ length: Math.min(60, (Date.parse(to) - Date.parse(from)) / 86_400_000 + 1) }, (_, i) => addDays(from, i));
-      return days.flatMap((d) => this.onDay(id, d)).filter(canCallOff);
+      return days.flatMap((d) => this.onDay(id, d));
     },
-    closeDays: (id: string, days: Closure): { venue: Venue; bookings: number } => {
+    closeDays: (id: string, days: Closure): { venue: Venue; bookings: number; calls: number } => {
       const venue = this.change(id, { closed: [...(this.venue(id).closed ?? []).filter((c) => c.from !== days.from), days].sort((a, b) => a.from.localeCompare(b.from)) });
-      return { venue, bookings: this.host.booked(id, days).length };
+      const coming = this.host.booked(id, days);
+      return { venue, bookings: coming.filter(canCallOff).length, calls: coming.filter(canRewrite).length };
     },
     setDay: (id: string, day: SpecialDay): { venue: Venue; outside: number } => {
       const venue = this.change(id, { special: [...(this.venue(id).special ?? []).filter((s) => s.date !== day.date), day].sort((a, b) => a.date.localeCompare(b.date)) });
       const { timeZone } = marketById(venue.marketId);
-      const booked = [...this.bookings.values()].filter((r) => r.venueId === id && r.source === 'app' && r.status === 'confirmed' && businessDate(r.startsAt, timeZone) === day.date);
+      const booked = [...this.bookings.values()].filter((r) => r.venueId === id && (canCallOff(r) || canRewrite(r)) && businessDate(r.startsAt, timeZone) === day.date);
       return { venue, outside: booked.filter((r) => !windowAt(venue, Date.parse(r.startsAt), timeZone)).length };
     },
     clearDay: (id: string, date: string): Venue => this.change(id, { special: (this.venue(id).special ?? []).filter((s) => s.date !== date) }),
     openDays: (id: string, from: string): Venue => this.change(id, { closed: (this.venue(id).closed ?? []).filter((c) => c.from !== from) }),
     callOffDays: (id: string, days: Pick<Closure, 'from' | 'to'>): { calledOff: number } => {
-      const all = this.host.booked(id, days);
+      const all = this.host.booked(id, days).filter(canCallOff);
       for (const r of all) this.host.callOff(r.id);
       return { calledOff: all.length };
     },
@@ -642,6 +686,8 @@ export function demoApi(world: DemoWorld, side: 'guest' | 'venue'): SentoApi {
     callOff: async (_venue, id) => host.callOff(id),
     markNoShow: async (_venue, id) => host.noShow(id),
     takeTable: async (id, table, date, service, source) => host.take(id, table, date, service, source),
+    writeDown: async (id, booking, reservation) => host.writeDown(id, booking, reservation),
+    moveTo: async (_venue, id, tableId) => host.moveTo(id, tableId),
     freeTable: async (_venue, id) => host.free(id),
     saveFloors: async (id, floors) => host.saveFloors(id, floors),
     saveMenu: async (id, menu) => host.saveMenu(id, menu),

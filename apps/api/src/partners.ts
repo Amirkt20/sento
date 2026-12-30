@@ -104,7 +104,7 @@ export class Partners {
   }
 
   /** Bookings that are there already still stand: only the venue can say what should happen to them. */
-  async closeDays(venueId: string, days: Closure): Promise<{ venue: Venue; bookings: number }> {
+  async closeDays(venueId: string, days: Closure): Promise<{ venue: Venue; bookings: number; calls: number }> {
     const venue = await this.edit(venueId, async (v) => {
       const today = toLocal(this.d.now(), (await this.d.market(v.marketId)).timeZone).date;
       if (days.to < today) throw new SentoError('invalid', 'These days have passed');
@@ -112,9 +112,10 @@ export class Partners {
       if (others.length >= 50) throw new SentoError('no_room', 'Too many closed days');
       return { closed: [...others, days].sort((a, b) => a.from.localeCompare(b.from)) };
     });
-    const { rows } = await this.d.dbs.forId(venueId).query<{ n: number }>(
-      `SELECT count(*) AS n FROM reservations WHERE venue_id = $1 AND business_date BETWEEN $2 AND $3 AND source = 'app' AND status = 'confirmed'`, [venueId, days.from, days.to]);
-    return { venue, bookings: rows[0]!.n };
+    const { rows } = await this.d.dbs.forId(venueId).query<{ bookings: number; calls: number }>(
+      `SELECT count(*) FILTER (WHERE source = 'app') AS bookings, count(*) FILTER (WHERE source = 'phone') AS calls
+         FROM reservations WHERE venue_id = $1 AND business_date BETWEEN $2 AND $3 AND status = 'confirmed'`, [venueId, days.from, days.to]);
+    return { venue, ...rows[0]! };
   }
 
   openDays(venueId: string, from: string): Promise<Venue> {
@@ -132,7 +133,7 @@ export class Partners {
       return { special: [...others, day].sort((a, b) => a.date.localeCompare(b.date)) };
     });
     const { rows } = await this.d.dbs.forId(venueId).query<{ starts_at: Date }>(
-      `SELECT starts_at FROM reservations WHERE venue_id = $1 AND business_date = $2 AND source = 'app' AND status = 'confirmed'`, [venueId, day.date]);
+      `SELECT starts_at FROM reservations WHERE venue_id = $1 AND business_date = $2 AND source IN ('app', 'phone') AND status = 'confirmed'`, [venueId, day.date]);
     return { venue, outside: rows.filter((r) => !windowAt(venue, r.starts_at.getTime(), timeZone)).length };
   }
 

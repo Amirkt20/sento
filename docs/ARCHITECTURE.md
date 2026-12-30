@@ -69,7 +69,10 @@ gets it.
 
 A guest who changes a booking keeps the old table until the new one is theirs: it is one row
 that moves, in one step. Two guests who want to swap would each wait for the other, so everybody
-queues for the two tables in the same order.
+queues for the two tables in the same order. A venue that gives guests another table takes the same road.
+
+What staff write down themselves, because somebody rang, has fewer rules than a booking in the app: any table,
+any number of people. They know their own room. Two things still hold: the place is open, and nobody else has the table.
 
 ## Money
 
@@ -95,6 +98,8 @@ queues for the two tables in the same order.
   booking only moves within its day, and moving to a later hour does not make cancelling free again.
 - **A venue can call a booking off.** Then the guest gets everything back, however
   late it is, and the table stays out of the app for that time.
+- **A guest chose their own table.** When the venue gives them another one, they hear about it, and from then on they
+  can cancel for free until the booking begins.
 - **Pretend money stays pretend.** Every payment and every payout account remembers
   whether it was made without Stripe, in Stripe's test mode, or for real. The worker
   only sends money back or out for payments of the kind that the site takes now.
@@ -175,9 +180,9 @@ bookings on the evening everybody asked about, 50 connections at once:
 
 | | per second | half were answered within |
 | --- | --- | --- |
-| The list of places near me | 287 | 175 ms |
-| A floor plan | 4,700 | 10 ms |
-| Tables booked, from hold to paid | 176 | 108 ms for each step |
+| The list of places near me | 280 | 180 ms |
+| A floor plan | 4,900 | 9 ms |
+| Tables booked, from hold to paid | 158 | 126 ms for each step |
 
 No table was given twice, and the books added up to zero.
 
@@ -207,6 +212,8 @@ launch.
 - Google sign-in takes an address back from anybody who registered it with a
   password before, because Google proves who owns it and a sign-up form does not.
 - Where somebody is standing never appears in an address, so it never lands in a log.
+- Somebody who books by phone never agreed to anything with us. Their name and number are for the venue alone, and gone
+  thirty days after the evening.
 - Guests can download everything stored about them, and delete their account.
   Venues keep the amounts their books need, with nobody's name on them.
 

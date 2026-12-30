@@ -1,6 +1,6 @@
 import {
   DIETS, DRINKS, hoursMakeSense, MOODS, PHOTO_LIMIT, REPORT_REASONS, SERVICE_KEYS, TABLE_FEATURES, TASTES, VENUE_FEATURES,
-  type Answer, type ChangeInput, type Closure, type DiscoverQuery, type Floor, type GuestProfile, type HoldInput, type MenuSection, type NewVenue, type Offer, type PayInput,
+  type Answer, type ChangeInput, type Closure, type DiscoverQuery, type Floor, type GuestProfile, type HandBooking, type HoldInput, type MenuSection, type NewVenue, type Offer, type PayInput,
   type Problem, type PushDevice, type ReportInput, type SpecialDay, type VenueSettings, type WaitInput,
 } from '@sento/core';
 import { z } from 'zod';
@@ -56,6 +56,8 @@ export const problem = z.object({ message: z.string().min(1).max(300), stack: z.
 
 export const change = z.object({ tableId: id, startsAt: z.iso.datetime({ offset: true }), party }) satisfies z.ZodType<ChangeInput>;
 export const hold = change.extend({ venueId: id }) satisfies z.ZodType<HoldInput>;
+export const byHand = change.extend({ name: text(80).default(''), phone: text(30).default(''), note: text(300).default('') }) satisfies z.ZodType<HandBooking>;
+export const elsewhere = z.object({ tableId: id });
 export const pay = z.object({
   paymentMethod: z.string().max(200).optional(),
   occasion: z.enum(['birthday', 'anniversary', 'business', 'date']).nullable().optional(),
@@ -140,5 +142,5 @@ export const judgement = z.object({ verdict: z.enum(['fine', 'offline', 'online'
 export const verdict = z.object({ verdict: z.enum(['approve', 'decline']), reason: text(500).default('') });
 export const checkIn = z.object({ code: z.string().trim().min(1).max(80) });
 export const bill = z.object({ total: money });
-export const take = z.object({ date, service, source: z.enum(['walk_in', 'phone', 'block']) });
+export const take = z.object({ date, service, source: z.enum(['walk_in', 'block']) });
 export const member = z.object({ email, role: z.enum(['owner', 'manager', 'host']) });

@@ -357,6 +357,9 @@ export async function makeApp(s: Services, mailer: Mailer): Promise<FastifyInsta
       venue.post('/reservations/:booking/bill', { ...host, schema: { tags: ['venue'], ...atBooking, body: S.bill } }, async (r) => bookings.closeBill(r.params.id, r.params.booking, r.body.total));
       venue.post('/reservations/:booking/call-off', { ...host, schema: { tags: ['venue'], ...atBooking, description: 'The guest gets everything back, and the table leaves the app for that time.' } }, async (r) => bookings.callOff(r.params.id, r.params.booking));
       venue.post('/reservations/:booking/no-show', { ...host, schema: { tags: ['venue'], ...atBooking } }, async (r) => bookings.noShow(r.params.id, r.params.booking));
+      venue.post('/reservations', { ...host, schema: { tags: ['venue'], ...at, body: S.byHand, description: 'A booking by phone or at the door, as the venue writes it down.' } }, async (r) => bookings.writeDown(r.params.id, r.body));
+      venue.put('/reservations/:booking', { ...host, schema: { tags: ['venue'], ...atBooking, body: S.byHand, description: 'A booking by phone, when they ring again: this is how it stands now.' } }, async (r) => bookings.rewrite(r.params.id, r.params.booking, r.body));
+      venue.post('/reservations/:booking/move', { ...host, schema: { tags: ['venue'], ...atBooking, body: S.elsewhere, description: 'The same guests at the same time, at another table. A guest from the app hears about it.' } }, async (r) => bookings.moveTo(r.params.id, r.params.booking, r.body.tableId));
       venue.delete('/reservations/:booking', { ...host, schema: { tags: ['venue'], ...atBooking, description: 'Lifts a walk-in, phone booking or block.' } }, async (r, reply) => {
         await bookings.free(r.params.id, r.params.booking);
         return reply.code(204).send();

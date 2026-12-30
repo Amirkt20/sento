@@ -1,9 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import {
-  addDays, answer, BOOK_DAYS, bookingCode, BRAND, businessDate, canAnswer, canArrive, canCallOff, canMarkNoShow, canMove, canSayLate, checkEntryAge, claimOf, closedOn, entryAge, HOST, LATE_STEP_MINUTES, MINUTE, planCancel, planChange, planHold,
-  planStay, seatingFor, SentoError, settleBill, stay, tableOf, tablesOf, toLocal, windowsOn, withoutDiets,
-  type Answer, type ChangeInput, type Closure, type DepositPolicy, type DepositStatus, type Diet, type GuestReservation, type HoldInput, type Invitation, type Market, type Minor, type Notice, type Occasion, type PayInput, type Reservation,
+  addDays, answer, BOOK_DAYS, bookingCode, BRAND, businessDate, canAnswer, canArrive, canCallOff, canMarkNoShow, canMove, canMoveTo, canRewrite, canSayLate, checkEntryAge, claimOf, closedOn, entryAge, hearsOfMove, HOST, LATE_STEP_MINUTES, MINUTE, planByHand, planCancel, planChange, planHold,
+  planStay, seatingFor, SentoError, settleBill, stay, tableOf, tablesOf, termsAfterMove, toLocal, windowsOn, withoutDiets,
+  type Answer, type ChangeInput, type Closure, type DepositPolicy, type DepositStatus, type Diet, type FloorTable, type GuestReservation, type HandBooking, type HoldInput, type HoldPlan, type Invitation, type Market, type Minor, type Notice, type Occasion, type PayInput, type Reservation,
   type ReservationSource, type ReservationStatus, type ServiceKey, type TableGuest, type Venue, type VenueDay, type VenueInsights, type WaitInput,
 } from '@sento/core';
 import { siteOf, type Config } from './config.ts';
@@ -19,13 +19,21 @@ interface Row {
   id: string; code: string; venue_id: string; table_id: string; table_label: string; guest_id: string | null; guest_name: string;
   party: number; service: ServiceKey; starts_at: Date; ends_at: Date; source: ReservationSource; status: ReservationStatus;
   hold_expires_at: Date | null; arrived_at: Date | null; late_minutes: number; deposit_amount: number; deposit_status: DepositStatus; terms: DepositPolicy | null;
-  bill_total: number | null; currency: string; occasion: Occasion | null; note: string; diets: Diet[]; guests: TableGuest[]; invite: string | null; reviewed: boolean; created_at: Date;
+  bill_total: number | null; currency: string; occasion: Occasion | null; note: string; guest_phone: string | null; diets: Diet[]; guests: TableGuest[]; invite: string | null; reviewed: boolean; created_at: Date;
 }
 
 const COLUMNS = `id, code, venue_id, table_id, table_label, guest_id, guest_name, party, service, starts_at, upper(during) AS ends_at, source, status,
-  hold_expires_at, arrived_at, late_minutes, deposit_amount, deposit_status, terms, bill_total, currency, occasion, note, diets, guests, invite, reviewed, created_at`;
+  hold_expires_at, arrived_at, late_minutes, deposit_amount, deposit_status, terms, bill_total, currency, occasion, note, guest_phone, diets, guests, invite, reviewed, created_at`;
 
 const iso = (d: Date | null) => d?.toISOString() ?? null;
+/** Another table has other chairs, so friends choose again. */
+const otherChairs = (guests: readonly TableGuest[]): TableGuest[] => guests.map((g) => ({ ...g, seat: g.id === HOST ? 0 : null }));
+
+/** Where and when, as the table of bookings has it. */
+const whereOf = (table: FloorTable) => ({ table_id: table.id, table_label: table.label });
+const whenOf = ({ service, startsAt, claim }: Pick<HoldPlan, 'service' | 'startsAt' | 'claim'>, { timeZone }: Pick<Market, 'timeZone'>) => ({
+  service, business_date: businessDate(startsAt, timeZone), starts_at: new Date(startsAt), during: `[${new Date(claim.from).toISOString()},${new Date(claim.to).toISOString()})`,
+});
 
 /** A booking as we keep it. The link for friends is for the guest alone. */
 type Stored = Reservation & Pick<GuestReservation, 'invite'>;
@@ -36,7 +44,7 @@ function toReservation(r: Row): Stored {
     id: r.id, code: r.code, venueId: r.venue_id, tableId: r.table_id, tableLabel: r.table_label, guestId: r.guest_id, guestName: r.guest_name,
     party: r.party, service: r.service, startsAt: r.starts_at.toISOString(), endsAt: r.ends_at.toISOString(), source: r.source, status: r.status,
     holdExpiresAt: iso(r.hold_expires_at), arrivedAt: iso(r.arrived_at), lateMinutes: r.late_minutes, depositAmount: r.deposit_amount,
-    depositStatus: r.deposit_status, terms: r.terms, billTotal: r.bill_total, currency: r.currency, occasion: r.occasion, note: r.note, diets: r.diets, guests: r.guests,
+    depositStatus: r.deposit_status, terms: r.terms, billTotal: r.bill_total, currency: r.currency, occasion: r.occasion, note: r.note, phone: r.guest_phone, diets: r.diets, guests: r.guests,
     invite: r.invite, reviewed: r.reviewed, createdAt: r.created_at.toISOString(),
   };
 }
@@ -53,7 +61,7 @@ export interface BookingDeps {
 }
 
 interface NewRow {
-  venue: Venue; market: Market; tableId: string; guest: Pick<User, 'id' | 'name'> | null; party: number; service: ServiceKey;
+  venue: Venue; market: Market; tableId: string; guest: { id: string | null; name: string } | null; party: number; service: ServiceKey;
   startsAt: number; claim: { from: number; to: number }; source: ReservationSource; status: ReservationStatus; holdMinutes?: number; deposit: Minor;
 }
 
@@ -106,6 +114,12 @@ export class Bookings {
    */
   private async queueFor(tx: Tx, tableId: string): Promise<void> {
     await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [tableId]);
+  }
+
+  /** Also waits for an owner who is removing this table right now. */
+  private async mustBeThere(tx: Tx, tableId: string): Promise<void> {
+    const { rowCount } = await tx.query('SELECT 1 FROM tables WHERE id = $1 AND removed_at IS NULL FOR SHARE', [tableId]);
+    if (!rowCount) throw new SentoError('not_found', 'No such table');
   }
 
   private async lock(tx: Tx, id: string): Promise<Stored> {
@@ -365,18 +379,14 @@ export class Bookings {
         // Perhaps they had this very table on hold, for a second booking that they did not need after all.
         await tx.query(`UPDATE reservations SET status = 'cancelled', deposit_status = 'none', updated_at = $5 WHERE status = 'held' AND guest_id = $1 AND table_id = $2 AND during && tstzrange($3, $4)`,
           [user.id, plan.table.id, new Date(plan.claim.from), new Date(plan.claim.to), new Date(this.d.now())]);
-        // Also waits for an owner who is removing this table right now.
-        const { rowCount: there } = await tx.query('SELECT 1 FROM tables WHERE id = $1 AND removed_at IS NULL FOR SHARE', [plan.table.id]);
-        if (!there) throw new SentoError('not_found', 'No such table');
-        const date = businessDate(plan.startsAt, market.timeZone);
-        const { rowCount: same } = await tx.query('SELECT 1 FROM reservations WHERE venue_id = $1 AND business_date = $2 AND code = $3 AND id <> $4', [venue.id, date, r.code, id]);
+        await this.mustBeThere(tx, plan.table.id);
+        const when = whenOf(plan, market);
+        const { rowCount: same } = await tx.query('SELECT 1 FROM reservations WHERE venue_id = $1 AND business_date = $2 AND code = $3 AND id <> $4', [venue.id, when.business_date, r.code, id]);
         const done = await this.update(tx, id, {
-          table_id: plan.table.id, table_label: plan.table.label, party: input.party, service: plan.service, business_date: date, starts_at: new Date(plan.startsAt),
-          during: `[${new Date(plan.claim.from).toISOString()},${new Date(plan.claim.to).toISOString()})`, late_minutes: 0, deposit_amount: plan.deposit, terms: JSON.stringify(plan.terms),
+          ...whereOf(plan.table), ...when, party: input.party, late_minutes: 0, deposit_amount: plan.deposit, terms: JSON.stringify(plan.terms),
           // Somebody else has this code on the new day. As good as never, but then two guests would show the same one at the door.
           ...(same ? { code: bookingCode() } : {}),
-          // Another table has other chairs.
-          ...(plan.table.id === r.tableId ? {} : { guests: JSON.stringify(r.guests.map((g) => ({ ...g, seat: g.id === HOST ? 0 : null }))) }),
+          ...(plan.table.id === r.tableId ? {} : { guests: JSON.stringify(otherChairs(r.guests)) }),
         });
         if (plan.back > 0) await this.refund(tx, r, plan.back, 'the new table asks for less');
         await this.refundRebooked(tx, done);
@@ -653,28 +663,92 @@ export class Bookings {
     return done;
   }
 
-  async take(venueId: string, tableId: string, date: string, service: ServiceKey, source: 'walk_in' | 'phone' | 'block'): Promise<Reservation> {
+  async take(venueId: string, tableId: string, date: string, service: ServiceKey, source: 'walk_in' | 'block'): Promise<Reservation> {
     const venue = await this.d.venues.get(venueId);
     const market = await this.d.market(venue.marketId);
     const table = tablesOf(venue.floors).find((t) => t.id === tableId);
     const window = windowsOn(venue, date, market.timeZone).find((w) => w.key === service);
     if (!table || !window) throw new SentoError('not_found', 'No such table or meal');
     const now = this.d.now();
-    const sitting = source === 'walk_in' && now >= window.opens;
-    const start = Math.max(window.opens, Math.min(now, window.lastSeating));
-    // Walk-ins sit down now for one turn. A phone booking or a block takes the rest of the service.
-    const claim = sitting ? stay(window, start) : { from: Math.max(window.opens, Math.min(now, window.closes - MINUTE)), to: window.closes };
+    if (now >= window.closes) throw new SentoError('not_allowed_now', 'That time has passed');
+    // Walk-ins sit down for one turn. A block takes the rest of the service.
+    const claim = source === 'walk_in' ? stay(window, Math.max(window.opens, Math.min(now, window.lastSeating))) : { from: Math.max(window.opens, now), to: window.closes };
+    return this.unlessTaken(transaction(this.d.dbs.forId(venueId), async (tx) => {
+      await this.queueFor(tx, tableId);
+      await this.clearWay(tx, tableId, claim, null);
+      const r = await this.insert(tx, {
+        venue, market, tableId, guest: null, party: source === 'block' ? 0 : table.seats > 2 ? table.minParty + 1 : table.seats,
+        service, startsAt: claim.from, claim, source, status: source === 'walk_in' && now >= window.opens ? 'seated' : 'confirmed', deposit: 0,
+      });
+      if (source !== 'block') await this.refundRebooked(tx, r);
+      return r;
+    }));
+  }
+
+  /** By phone, or by somebody who walks in to book. */
+  async writeDown(venueId: string, input: HandBooking): Promise<Reservation> {
+    const venue = await this.d.venues.get(venueId);
+    const market = await this.d.market(venue.marketId);
+    const { table, service, startsAt, claim } = planByHand({ venue, market, input, now: this.d.now() });
+    return this.unlessTaken(transaction(this.d.dbs.forId(venueId), async (tx) => {
+      await this.queueFor(tx, table.id);
+      await this.clearWay(tx, table.id, claim, null);
+      const r = await this.insert(tx, { venue, market, tableId: table.id, guest: { id: null, name: input.name }, party: input.party, service, startsAt, claim, source: 'phone', status: 'confirmed', deposit: 0 });
+      await this.refundRebooked(tx, r);
+      return this.update(tx, r.id, { guest_phone: input.phone || null, note: input.note });
+    }));
+  }
+
+  /** They rang again: one more person, or half an hour later. */
+  async rewrite(venueId: string, id: string, input: HandBooking): Promise<Reservation> {
+    const venue = await this.d.venues.get(venueId);
+    const market = await this.d.market(venue.marketId);
+    const plan = planByHand({ venue, market, input, now: this.d.now() });
+    return this.elsewhere(venueId, id, plan.table.id, async (tx, r) => {
+      if (!canRewrite(r)) throw new SentoError('not_allowed_now');
+      await this.clearWay(tx, plan.table.id, plan.claim, null);
+      return this.update(tx, id, { ...whereOf(plan.table), ...whenOf(plan, market), party: input.party, guest_name: input.name, guest_phone: input.phone || null, note: input.note });
+    });
+  }
+
+  /** Another table for the same guests, at the same time. */
+  async moveTo(venueId: string, id: string, tableId: string): Promise<Reservation> {
+    const venue = await this.d.venues.get(venueId);
+    const market = await this.d.market(venue.marketId);
+    const table = tablesOf(venue.floors).find((t) => t.id === tableId);
+    if (!table) throw new SentoError('not_found', 'No such table');
+    return this.elsewhere(venueId, id, tableId, async (tx, r) => {
+      if (!canMoveTo(r)) throw new SentoError('not_allowed_now');
+      if (r.tableId === tableId) return r;
+      await this.clearWay(tx, tableId, claimOf(r, venue, market)!, null);
+      const told = hearsOfMove(r);
+      const done = await this.update(tx, id, { ...whereOf(table), guests: JSON.stringify(otherChairs(r.guests)), ...(told ? { terms: JSON.stringify(termsAfterMove(r, venue)) } : {}) });
+      if (told) await this.tell(tx, done, 'moved');
+      return done;
+    });
+  }
+
+  /** The venue gives a booking another place in the evening. What it leaves behind goes to whoever is waiting for it. */
+  private async elsewhere(venueId: string, id: string, tableId: string, work: (tx: Tx, r: Stored) => Promise<Stored>): Promise<Reservation> {
+    const pool = this.d.dbs.forId(venueId);
+    const { rows: [now] } = await pool.query<{ table_id: string }>('SELECT table_id FROM reservations WHERE id = $1 AND venue_id = $2', [id, venueId]);
+    if (!now) throw new SentoError('not_found', 'No such booking');
+    return this.unlessTaken(transaction(pool, async (tx) => {
+      // In the same order for everybody, as when a guest changes a booking.
+      for (const table of [now.table_id, tableId].sort()) await this.queueFor(tx, table);
+      const r = await this.lock(tx, id);
+      await this.mustBeThere(tx, tableId);
+      const done = await work(tx, r);
+      await this.refundRebooked(tx, done);
+      await this.offerFreed(tx, r);
+      this.changed(tx, done);
+      return done;
+    }));
+  }
+
+  private async unlessTaken(work: Promise<Stored>): Promise<Reservation> {
     try {
-      return forStaff(await transaction(this.d.dbs.forId(venueId), async (tx) => {
-        await this.queueFor(tx, tableId);
-        await this.clearWay(tx, tableId, claim, null);
-        const r = await this.insert(tx, {
-          venue, market, tableId, guest: null, party: source === 'block' ? 0 : table.seats > 2 ? table.minParty + 1 : table.seats,
-          service, startsAt: claim.from, claim, source, status: sitting ? 'seated' : 'confirmed', deposit: 0,
-        });
-        if (source !== 'block') await this.refundRebooked(tx, r);
-        return r;
-      }));
+      return forStaff(await work);
     } catch (error) {
       if (isConflict(error, 'one_party_per_table')) throw new SentoError('table_taken', 'Somebody has this table');
       throw error;

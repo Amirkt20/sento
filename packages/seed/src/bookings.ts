@@ -49,7 +49,7 @@ export function sampleReservations(venue: Venue, market: Market, date: string): 
           endsAt: new Date(range.to).toISOString(),
           source: 'app', status: 'confirmed', holdExpiresAt: null, arrivedAt: null, lateMinutes: 0,
           depositAmount: deposit, terms: null, depositStatus: deposit > 0 ? 'paid' : 'none', billTotal: null, currency: market.currency,
-          occasion: rnd() < 0.08 ? 'birthday' : rnd() < 0.05 ? 'anniversary' : null, note: '', diets: [], guests: [], reviewed: false,
+          occasion: rnd() < 0.08 ? 'birthday' : rnd() < 0.05 ? 'anniversary' : null, note: '', phone: null, diets: [], guests: [], reviewed: false,
           createdAt: new Date(at - (2 + rnd() * 90) * 3_600_000).toISOString(),
         });
       }

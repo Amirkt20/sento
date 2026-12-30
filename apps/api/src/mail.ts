@@ -73,7 +73,7 @@ const BOOKED = 'You get this because you booked a table with this address.';
 /** Every notice in the app also goes out by email, because the app may be closed when it matters. */
 export function mailFor(kind: Notice['kind'], r: GuestReservation, market: Market, sender: Sender, now: number): Written | null {
   const letter = letterFor(kind, r, market, sender, now);
-  if (!letter || (kind !== 'confirmed' && kind !== 'changed')) return letter && write(letter, sender);
+  if (!letter || (kind !== 'confirmed' && kind !== 'changed' && kind !== 'moved')) return letter && write(letter, sender);
   const { name, area, town, location } = r.venue;
   return {
     ...write(letter, sender),
@@ -121,6 +121,12 @@ export function letterFor(kind: Notice['kind'], r: GuestReservation, market: Mar
           `This is how it stands now, and ${name} knows. Open the file with this mail to put the new time in your calendar.`,
           ...(r.depositAmount > 0 ? [`Your deposit of ${money} came along. It comes off your bill.`, cancel] : []),
         ],
+        button,
+      });
+    case 'moved':
+      return letter({
+        subject: `${name}: you have table ${r.tableLabel}`, peek: `${day} at ${time}. Everything else stays the same.`, title: 'You have another table', ticket: { ...ticket, code: r.code },
+        body: [`${name} had to give you another table. The day, the time and your code stay the same.`, r.depositAmount > 0 ? `Does this one not suit you? Then cancel before ${day} at ${time}, and you get all of your ${money} back.` : 'Does this one not suit you? Then change your booking, or give the table back in the app.'],
         button,
       });
     case 'reminder':

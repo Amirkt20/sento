@@ -112,6 +112,13 @@ export interface HoldInput {
 /** The same place, but another table, time or number of people. */
 export type ChangeInput = Omit<HoldInput, 'venueId'>;
 
+/** A booking that somebody made by phone or at the door, as the venue writes it down. The name, the number and the note may be empty. */
+export interface HandBooking extends ChangeInput {
+  name: string;
+  phone: string;
+  note: string;
+}
+
 /** What the guest adds while paying. */
 export interface PayInput {
   /** From the payment form, in live mode. */
@@ -153,7 +160,7 @@ export interface Invitation {
 
 export interface Notice {
   id: string;
-  kind: 'confirmed' | 'changed' | 'table_opened' | 'deposit_returned' | 'deposit_kept' | 'called_off' | 'offer' | 'reminder';
+  kind: 'confirmed' | 'changed' | 'moved' | 'table_opened' | 'deposit_returned' | 'deposit_kept' | 'called_off' | 'offer' | 'reminder';
   at: string;
   venueId: string;
   venueName: string;
@@ -409,8 +416,12 @@ export interface SentoApi {
   markNoShow(venueId: string, reservationId: string): Promise<Reservation>;
   /** The guest gets everything back, and the table leaves the app for as long as they had it. */
   callOff(venueId: string, reservationId: string): Promise<Reservation>;
-  /** Take a table out of the app for one service: a walk-in, a phone booking, a broken chair. */
-  takeTable(venueId: string, tableId: string, date: string, service: ServiceKey, source: 'walk_in' | 'phone' | 'block'): Promise<Reservation>;
+  /** Writes down a booking by phone. With `reservationId`: the same guests rang again, and this is how it stands now. */
+  writeDown(venueId: string, booking: HandBooking, reservationId?: string): Promise<Reservation>;
+  /** The same guests at the same time, at another table. A guest from the app hears about it. */
+  moveTo(venueId: string, reservationId: string, tableId: string): Promise<Reservation>;
+  /** Take a table out of the app: for a walk-in, who sits down for one turn, or because of a broken chair, for the whole service. */
+  takeTable(venueId: string, tableId: string, date: string, service: ServiceKey, source: 'walk_in' | 'block'): Promise<Reservation>;
   /** Put it back. Guests see it as free at once. */
   freeTable(venueId: string, reservationId: string): Promise<void>;
   saveFloors(venueId: string, floors: Floor[]): Promise<Venue>;
@@ -418,8 +429,8 @@ export interface SentoApi {
   saveOffer(venueId: string, offer: Offer): Promise<Venue>;
   removeOffer(venueId: string, offerId: string): Promise<Venue>;
   saveSettings(venueId: string, settings: VenueSettings): Promise<Venue>;
-  /** Shut for a run of days. Bookings that are there already still stand; `bookings` says how many. */
-  closeDays(venueId: string, days: Closure): Promise<{ venue: Venue; bookings: number }>;
+  /** Shut for a run of days. What is booked already still stands. `bookings`: how many in the app. `calls`: how many by phone, who only the venue can tell. */
+  closeDays(venueId: string, days: Closure): Promise<{ venue: Venue; bookings: number; calls: number }>;
   /** Open again on the days that began on this date. */
   openDays(venueId: string, from: string): Promise<Venue>;
   /** Gives one day hours of its own. Says how many guests have booked at a time that is not in them: they still come. */

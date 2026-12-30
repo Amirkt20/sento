@@ -79,6 +79,38 @@ export function planCancel(venue: Pick<Venue, 'deposit'>, r: Pick<Reservation, '
   return terms.refundIfRebooked ? { status: 'passed_on', deposit: 'paid' } : { status: 'cancelled', deposit: 'kept' };
 }
 
+/** A booking that the venue writes down itself. It knows its own room, so how many people fit is up to them. It only has to be open. */
+export function planByHand(args: { venue: Venue; market: Market; input: ChangeInput; now: number }): Omit<HoldPlan, 'deposit'> {
+  const { venue, market, input, now } = args;
+  const startsAt = Date.parse(input.startsAt);
+  const window = Number.isFinite(startsAt) ? windowAt(venue, startsAt, market.timeZone) : null;
+  if (!window) throw new SentoError('invalid', 'The venue does not seat guests at that time');
+  if (closedOn(venue.closed, window.date)) throw new SentoError('closed_that_day', 'The venue is closed that day');
+  const claim = stay(window, startsAt);
+  if (claim.to <= now) throw new SentoError('not_allowed_now', 'That time has passed');
+  const table = tablesOf(venue.floors).find((t) => t.id === input.tableId);
+  if (!table) throw new SentoError('not_found', 'No such table');
+  return { table, startsAt, service: window.key, claim };
+}
+
+/** Whether the venue can write something else down: whoever booked in the app changes it there. */
+export function canRewrite(r: Pick<Reservation, 'status' | 'source'>): boolean {
+  return r.source === 'phone' && r.status === 'confirmed';
+}
+
+/** Whether the venue can give these guests another table: they are coming, or they are there. */
+export function canMoveTo(r: Pick<Reservation, 'status' | 'source'>): boolean {
+  return r.source !== 'block' && (r.status === 'confirmed' || r.status === 'seated');
+}
+
+/** Somebody who booked in the app chose this very table. So when they get another one, they hear about it: the rest are told in person. */
+export function hearsOfMove(r: Pick<Reservation, 'status' | 'source' | 'arrivedAt'>): boolean {
+  return r.source === 'app' && r.status === 'confirmed' && !r.arrivedAt;
+}
+
+/** And then they can still say no, for free and until the end. */
+export const termsAfterMove = (r: Pick<Reservation, 'terms'>, venue: Pick<Venue, 'deposit'>): DepositPolicy => ({ ...termsOf(r, venue), freeCancelHours: 0 });
+
 /** So far ahead that it has always passed: this booking cannot be cancelled for free any more. */
 const NEVER_FREE_HOURS = 24 * 365 * 100;
 

@@ -20,7 +20,7 @@ function usePrivacy(): Part[] {
   return [
     ...(settings.company ? [[t('legal.who'), t('privacy.company', { company: settings.company, name })] as Part] : []),
     [t('privacy.what'), t('privacy.account'), t('privacy.birth', { age: ACCOUNT_MIN_AGE }), t('privacy.taste'), t('privacy.bookings'),
-      t('privacy.friends', { days: KEEP_DAYS.friends }), t('privacy.address', { days: KEEP_DAYS.logs }), t('privacy.problem'), t('privacy.report', { days: KEEP_DAYS.reports }), Boolean(settings.push) && t('privacy.push')],
+      t('privacy.friends', { days: KEEP_DAYS.friends }), t('privacy.phone', { days: KEEP_DAYS.friends }), t('privacy.address', { days: KEEP_DAYS.logs }), t('privacy.problem'), t('privacy.report', { days: KEEP_DAYS.reports }), Boolean(settings.push) && t('privacy.push')],
     [t('privacy.sees'), t('privacy.venue'), t('privacy.hosts'), Boolean(settings.google) && t('privacy.google', { name }), Boolean(settings.stripe) && t('privacy.stripe'),
       (settings.addresses || Boolean(settings.mapTiles)) && t('privacy.map'), Boolean(settings.push) && t('privacy.push_sees')],
     [t('privacy.long'), t('privacy.until'), t('privacy.backups', { days: KEEP_DAYS.backups })],

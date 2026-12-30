@@ -279,6 +279,80 @@ test.describe('both sides', () => {
     expect(problems).toEqual([]);
   });
 
+  test('somebody rings: written down with name and number, changed when they ring again, and seated', async ({ page }) => {
+    const { guest, venue, problems } = await tour(page);
+    await visit(guest, 'Rook & Rund');
+    const label = await emptyTable(guest);
+    await table(venue, label).click();
+    await venue.getByRole('button', { name: 'Booked by phone' }).click();
+    const sheet = venue.getByRole('dialog', { name: 'A booking by phone' });
+    await sheet.getByRole('button', { name: '19:00' }).click();
+    await sheet.getByRole('button', { name: 'More' }).click();
+    await sheet.getByLabel('Name').fill('Familie de Groot');
+    await sheet.getByLabel('Phone number').fill('06 1234 5678');
+    await sheet.getByLabel('Note').fill('High chair');
+    await sheet.getByRole('button', { name: 'Write it down' }).click();
+    await expect(venue.locator('.messages')).toContainText(`Written down: table ${label} at 19:00.`);
+    const card = venue.locator('.host-booking');
+    await expect(card).toContainText('Familie de Groot');
+    await expect(card.getByRole('link', { name: '06 1234 5678' })).toHaveAttribute('href', 'tel:0612345678');
+    await expect(venue.locator('.arrivals li', { hasText: 'Familie de Groot' })).toContainText('19:00');
+    // The guest app shows a table that is taken, and nothing about who has it.
+    await expect(table(guest, label)).toHaveAttribute('data-look', 'taken');
+    await expect(guest).not.toContainText('Groot');
+
+    await card.getByRole('button', { name: 'Change' }).click();
+    await expect(sheet.getByLabel('Name')).toHaveValue('Familie de Groot');
+    await expect(sheet.getByRole('button', { name: '19:00' })).toHaveAttribute('aria-pressed', 'true');
+    await sheet.getByRole('button', { name: '21:30' }).click();
+    await sheet.getByRole('button', { name: 'Save' }).click();
+    await expect(card).toContainText('21:30');
+    // In the meantime somebody else can sit there: written down for half past five, and gone again.
+    await venue.getByRole('button', { name: 'Booked by phone' }).click();
+    await sheet.getByRole('button', { name: '17:30' }).click();
+    await sheet.getByRole('button', { name: 'Write it down' }).click();
+    await expect(card).toHaveCount(2);
+    await card.first().getByRole('button', { name: 'They are not coming' }).click();
+    await expect(card).toHaveCount(1);
+    await card.getByRole('button', { name: 'Seat them' }).click();
+    await expect(table(venue, label)).toHaveAttribute('data-look', 'seated');
+    await card.getByRole('button', { name: 'They have left' }).click();
+    await expect(table(venue, label)).toHaveAttribute('data-look', 'free');
+    expect(problems).toEqual([]);
+  });
+
+  test('the venue needs that table: the guest gets another one, hears of it, and may still say no for free', async ({ page }) => {
+    const { guest, venue, problems } = await tour(page);
+    const label = await book(guest, 'Rook & Rund');
+    await table(venue, label).click();
+    await venue.getByRole('button', { name: 'Move to another table' }).click();
+    const note = venue.getByRole('group', { name: 'Tap a free table for Sam Rivers.' });
+    await expect(note).toBeFocused();
+    await expect(table(venue, label)).toHaveAttribute('data-look', 'yours');
+    // Second thoughts bring them back to where they were.
+    await note.getByRole('button', { name: 'Cancel' }).click();
+    await expect(venue.getByRole('button', { name: 'Move to another table' })).toBeFocused();
+    await venue.getByRole('button', { name: 'Move to another table' }).click();
+    const taken = venue.locator('.table[data-look="taken"]').first();
+    const other = await taken.getAttribute('data-table');
+    await taken.click();
+    await expect(venue.locator('.messages')).toContainText(`Table ${other} is not free at that time.`);
+    const free = venue.locator('.table[data-look="free"]').first();
+    const next = (await free.getAttribute('data-table'))!;
+    await free.click();
+    await expect(venue.locator('.messages')).toContainText(`Sam Rivers now has table ${next}.`);
+    await expect(venue.locator('.host-booking', { hasText: 'Sam Rivers' })).toBeVisible();
+    await expect(table(venue, label)).toHaveAttribute('data-look', 'free');
+    await expect(guest.locator('.ticket')).toContainText(next);
+    await expect(guest.getByText('Rook & Rund has given you another table.')).toBeVisible();
+    // Tonight is too late to cancel for free, but not for a table that they did not choose.
+    await guest.getByRole('button', { name: 'I cannot make it' }).click();
+    await expect(guest.getByRole('dialog')).toContainText('You get the full');
+    await guest.getByRole('button', { name: 'Cancel booking' }).click();
+    await expect(guest.locator('.ticket-deposit')).toContainText('on its way back');
+    expect(problems).toEqual([]);
+  });
+
   test('cancelling late passes the table on, and a walk-in earns the deposit back', async ({ page }) => {
     const { guest, venue } = await tour(page);
     const label = await book(guest, 'Rook & Rund');
@@ -289,6 +363,7 @@ test.describe('both sides', () => {
     await expect(table(venue, label)).toHaveAttribute('data-look', 'free');
     await table(venue, label).click();
     await venue.getByRole('button', { name: 'Booked by phone' }).click();
+    await venue.getByRole('button', { name: 'Write it down' }).click();
     await expect(guest.locator('.ticket-deposit')).toContainText('on its way back');
   });
 
@@ -385,9 +460,22 @@ test.describe('both sides', () => {
   test('a burst pipe: closing this one evening from the floor, and a weekly day off', async ({ page }) => {
     const { guest, venue } = await tour(page);
     await visit(guest, 'Rook & Rund');
+    const label = await emptyTable(guest);
+    await table(venue, label).click();
+    await venue.getByRole('button', { name: 'Booked by phone' }).click();
+    await venue.getByLabel('Phone number').fill('06 1234 5678');
+    await venue.getByRole('button', { name: 'Write it down' }).click();
     await venue.getByRole('button', { name: 'Close on this day' }).click();
     await venue.getByRole('dialog', { name: 'Close on this day?' }).getByRole('button', { name: 'Close on this day' }).click();
     await expect(venue.locator('.closed-day')).toContainText('Closed: Today.');
+    // The guests in the app can be told with one press. This one cannot, so the number stays at hand.
+    await expect(venue.locator('.closed-day')).toContainText('1 guest booked by phone. We cannot tell them, so give them a ring.');
+    await venue.getByRole('button', { name: /^Call off/ }).click();
+    await venue.getByRole('dialog').getByRole('button', { name: /^Call off/ }).click();
+    await expect(venue.getByRole('link', { name: '06 1234 5678' })).toBeVisible();
+    await venue.getByRole('button', { name: 'They are not coming' }).click();
+    await expect(venue.locator('.floor-plan')).toHaveCount(0);
+    await expect(venue.locator('.closed-day')).not.toContainText('by phone');
     await expect(guest.getByRole('heading', { name: 'Closed that day' })).toBeVisible();
     await venue.getByRole('button', { name: 'Settings' }).click();
     for (const meal of await venue.getByRole('group', { name: 'Days of the week' }).all()) await meal.getByRole('button', { name: 'Monday' }).click();
@@ -498,11 +586,12 @@ test.describe('both sides', () => {
     }
     await table(venue, '8').click();
     await venue.getByRole('button', { name: 'Booked by phone' }).click();
+    await venue.getByRole('button', { name: 'Write it down' }).click();
     await guest.locator('.picker-party').getByRole('button', { name: 'More' }).click({ clickCount: 6 });
     await expect(guest.locator('.picker-party output')).toHaveText('8');
     await guest.getByRole('button', { name: 'Tell me if one opens' }).click();
     await expect(venue.getByText('1 guest is waiting for a table.')).toBeVisible();
-    await venue.getByRole('button', { name: 'Put it back in the app' }).click();
+    await venue.getByRole('button', { name: 'They are not coming' }).click();
     await expect(guest.locator('.messages')).toContainText('A table opened at Het Stille Uur');
     await guest.getByRole('button', { name: 'Bookings' }).click();
     await expect(guest.locator('.booking-row em')).toHaveText('Waiting for payment');

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { DiscoverResult, GuestReservation, Notice, Reservation, Venue, VenueDay, VenuePage } from '@sento/core';
-import { DAM, evening, FRIDAY, makeOwner, makeWorld, tableFor, type Person, type World } from './world.ts';
+import { DAM, evening, FRIDAY, makeOwner, makeWorld, request, tableFor, type Person, type World } from './world.ts';
 
 let w: World;
 beforeAll(async () => {
@@ -530,8 +530,8 @@ describe('the evening, from the other side of the bar', () => {
   it('takes a table out of the app and puts it back', async () => {
     const owner = await makeOwner(w);
     const tableId = tableFor(w.venue('eu_rookrund'), 2);
-    const taken = await owner.call<Reservation>('POST', `/partner/venues/eu_rookrund/tables/${tableId}/take`, { date: FRIDAY, service: 'dinner', source: 'phone' });
-    expect(taken.body).toMatchObject({ status: 'confirmed', source: 'phone', guestId: null });
+    const taken = await owner.call<Reservation>('POST', `/partner/venues/eu_rookrund/tables/${tableId}/take`, { date: FRIDAY, service: 'dinner', source: 'block' });
+    expect(taken.body).toMatchObject({ status: 'confirmed', source: 'block', guestId: null, party: 0 });
     expect((await w.hold(await w.join())).body.error.code).toBe('table_taken');
     expect((await owner.call('DELETE', `/partner/venues/eu_rookrund/reservations/${taken.body.id}`)).status).toBe(204);
     expect((await w.hold(await w.join())).status).toBe(200);
@@ -555,6 +555,18 @@ describe('the evening, from the other side of the bar', () => {
     expect((await w.hold(await w.join(), { startsAt: evening('20:00') })).status).toBe(200);
   });
 
+  it('seats a walk-in at a table that is booked for later, as long as they have a whole turn', async () => {
+    const owner = await makeOwner(w);
+    await w.book(await w.join(), { startsAt: evening('20:00') });
+    const seat = () => owner.call<Reservation & { error: { code: string } }>('POST', `/partner/venues/eu_rookrund/tables/${tableFor(w.venue('eu_rookrund'), 2)}/take`, { date: FRIDAY, service: 'dinner', source: 'walk_in' });
+    w.clock.to(evening('18:10'));
+    expect((await seat()).body.error.code).toBe('table_taken');
+    w.clock.to(evening('17:55'));
+    expect((await seat()).body).toMatchObject({ status: 'seated', startsAt: evening('17:55'), endsAt: evening('19:55') });
+    w.clock.to(evening('23:59'));
+    expect((await seat()).body.error.code).toBe('not_allowed_now');
+  });
+
   it('shows names to the venue and never to other guests', async () => {
     const [guest, owner] = [await w.join('Noor Secret'), await makeOwner(w)];
     await w.book(guest);
@@ -571,6 +583,166 @@ describe('the evening, from the other side of the bar', () => {
     const check = (code: string) => owner.call('POST', '/partner/venues/eu_rookrund/check-in', { code });
     expect((await check(tomorrow.code)).body.error.code).toBe('wrong_code');
     expect((await check('AAAAA')).body.error.code).toBe('wrong_code');
+  });
+});
+
+describe('a booking by phone', () => {
+  const base = '/partner/venues/eu_rookrund';
+  const t = (n: number) => `eu_rookrund_t${n}`;
+  const call = { tableId: t(4), startsAt: evening('19:00'), party: 5, name: ' Familie de Groot ', phone: '06 1234 5678', note: 'High chair' };
+  type Result = Reservation & { error: { code: string } };
+  const write = (who: Person, input: object = call) => who.call<Result>('POST', `${base}/reservations`, input);
+  const rewrite = (who: Person, id: string, input: object) => who.call<Result>('PUT', `${base}/reservations/${id}`, input);
+
+  it('is written down with a name, a number and a time, and only that time is gone', async () => {
+    const [host, guest] = [await makeOwner(w, 'eu_rookrund', 'host'), await w.join()];
+    const { status, body: r } = await write(host);
+    // Five people at a table for four: the venue knows its own chairs.
+    expect([status, r]).toMatchObject([200, { source: 'phone', status: 'confirmed', guestName: 'Familie de Groot', phone: '06 1234 5678', note: 'High chair', party: 5, tableLabel: '4', endsAt: evening('21:00'), depositAmount: 0, guestId: null }]);
+    expect((await w.hold(guest, { tableId: t(4), party: 4, startsAt: evening('20:30') })).body.error.code).toBe('table_taken');
+    expect((await w.hold(guest, { tableId: t(4), party: 4, startsAt: evening('21:00') })).status).toBe(200);
+    // Whoever looks for a table sees that it is taken, and by whom is nobody's business.
+    const floor = JSON.stringify((await guest.call('GET', `/venues/eu_rookrund/floor?date=${FRIDAY}`)).body);
+    expect(floor).not.toMatch(/Groot|1234|High chair/);
+    w.clock.to(evening('19:05'));
+    expect((await host.call<Result>('POST', `${base}/check-in`, { code: r.id })).body.status).toBe('seated');
+    expect((await host.call('DELETE', `${base}/reservations/${r.id}`)).status).toBe(204);
+    expect(await w.read(r.id)).toMatchObject({ status: 'completed' });
+    await w.tick();
+    expect(w.mails).toEqual([]);
+  });
+
+  it('needs nothing but a table, a time and how many', async () => {
+    const owner = await makeOwner(w);
+    expect((await write(owner, { tableId: t(4), startsAt: evening('19:00'), party: 2 })).body).toMatchObject({ guestName: '', phone: null, note: '' });
+    const code = async (input: object) => (await write(owner, { ...call, tableId: t(5), ...input })).body.error?.code;
+    expect(await code({ tableId: t(4) })).toBe('table_taken');
+    expect(await code({ tableId: 'eu_rookrund_t99' })).toBe('not_found');
+    expect(await code({ startsAt: evening('16:00') })).toBe('invalid'); // between lunch and dinner
+    expect(await code({ party: 0 })).toBe('invalid');
+    expect(await code({ startsAt: evening('12:00', '2027-01-07') })).toBe('not_allowed_now'); // yesterday
+    await owner.call('POST', `${base}/closed`, { from: '2027-01-09', to: '2027-01-09', note: '' });
+    expect(await code({ startsAt: evening('19:00', '2027-01-09') })).toBe('closed_that_day');
+    await owner.call('DELETE', `${base}/closed/2027-01-09`);
+    expect((await write(await w.join())).body.error.code).toBe('forbidden');
+  });
+
+  it('can change when they ring again, and what they leave behind is free at once', async () => {
+    const [owner, waiting, guest] = [await makeOwner(w), await w.join(), await w.join()];
+    const { body: r } = await write(owner);
+    await waiting.call('POST', '/waitlist', { venueId: 'eu_rookrund', date: FRIDAY, service: 'dinner', party: 4 });
+    const later = await rewrite(owner, r.id, { ...call, tableId: t(5), startsAt: evening('21:30'), party: 3, name: 'De Groot', phone: '', note: '' });
+    expect(later.body).toMatchObject({ id: r.id, code: r.code, tableLabel: '5', party: 3, startsAt: evening('21:30'), guestName: 'De Groot', phone: null, note: '' });
+    // The table they had goes to whoever was waiting for one.
+    expect((await waiting.call<GuestReservation[]>('GET', '/reservations')).body).toMatchObject([{ tableId: t(4), startsAt: evening('19:00'), status: 'held' }]);
+    // One more person, and everything else as it was.
+    expect((await rewrite(owner, r.id, { ...call, tableId: t(5), startsAt: evening('21:30'), party: 4 })).body).toMatchObject({ party: 4, guestName: 'Familie de Groot' });
+
+    const theirs = await w.book(guest, { tableId: t(6), party: 4 });
+    expect((await rewrite(owner, r.id, { ...call, tableId: t(6), startsAt: evening('18:00') })).body.error.code).toBe('table_taken');
+    expect((await rewrite(owner, theirs.id, call)).body.error.code).toBe('not_allowed_now');
+    expect((await rewrite(await makeOwner(w, 'eu_stilleuur'), r.id, call)).body.error.code).toBe('forbidden');
+    const other = await makeOwner(w, 'eu_stilleuur');
+    expect((await other.call<Result>('PUT', `/partner/venues/eu_stilleuur/reservations/${r.id}`, { ...call, tableId: tableFor(w.venue('eu_stilleuur'), 2) })).body.error.code).toBe('not_found');
+  });
+
+  it('counts when the place shuts, because only the venue can tell these guests', async () => {
+    const owner = await makeOwner(w);
+    await write(owner, { ...call, startsAt: evening('19:00', '2027-01-15') });
+    await w.book(await w.join(), { startsAt: evening('19:00', '2027-01-15') });
+    const day = { date: '2027-01-15', services: [], note: '' };
+    const shut = await owner.call<{ bookings: number; calls: number }>('POST', `${base}/closed`, { from: day.date, to: day.date, note: '' });
+    expect(shut.body).toMatchObject({ bookings: 1, calls: 1 });
+    expect((await owner.call<{ calledOff: number }>('POST', `${base}/closed/call-off`, { from: day.date, to: day.date })).body.calledOff).toBe(1);
+    await owner.call('DELETE', `${base}/closed/${day.date}`);
+  });
+
+  it('is forgotten a month later, except that somebody was there', async () => {
+    const owner = await makeOwner(w);
+    const [old, recent] = [(await write(owner)).body, (await write(owner, { ...call, tableId: t(5) })).body];
+    const db = w.s.dbs.region('eu');
+    for (const [id, days] of [[old.id, 31], [recent.id, 29]] as const) await db.query(`UPDATE reservations SET starts_at = now() - make_interval(days => $2) WHERE id = $1`, [id, days]);
+    await w.worker.tidy(db);
+    expect(await w.read(old.id)).toMatchObject({ guest_name: '', guest_phone: null, note: '', party: 5 });
+    expect(await w.read(recent.id)).toMatchObject({ guest_name: 'Familie de Groot', guest_phone: '06 1234 5678', note: 'High chair' });
+  });
+});
+
+describe('another table, because the venue needs this one', () => {
+  const base = '/partner/venues/eu_rookrund';
+  const t = (n: number) => `eu_rookrund_t${n}`;
+  type Result = Reservation & { error: { code: string } };
+  const move = (who: Person, id: string, tableId: string) => who.call<Result>('POST', `${base}/reservations/${id}/move`, { tableId });
+
+  it('keeps the time, the code and the deposit, and the guest hears of it and may say no', async () => {
+    const [guest, next, host] = [await w.join(), await w.join(), await makeOwner(w, 'eu_rookrund', 'host')];
+    const r = await w.book(guest, { tableId: t(4), party: 4 });
+    const { invite } = (await guest.call<GuestReservation>('POST', `/reservations/${r.id}/invite`)).body;
+    expect((await request(w.app, 'PUT', `/join/${invite}`, { name: 'Noor', coming: true, seat: 2, diets: [] }, { 'x-friend': 'noor-0123456789abcdef' })).status).toBe(200);
+    w.clock.to(evening('14:01'));
+    const { body } = await move(host, r.id, t(5));
+    expect(body).toMatchObject({ id: r.id, code: r.code, tableId: t(5), tableLabel: '5', startsAt: r.startsAt, endsAt: r.endsAt, depositStatus: 'paid', depositAmount: 6000, status: 'confirmed' });
+    expect((await w.hold(next, { tableId: t(4), party: 4 })).status).toBe(200);
+    await w.tick();
+    expect(await notices(guest)).toEqual(['moved', 'confirmed']);
+    const mail = w.mails.find((m) => m.subject.includes('you have table 5'))!;
+    expect(mail.text).toContain('you get all of your €60 back');
+    expect(mail.calendar).toContain('table 5');
+    // An hour before, with rules that say a day. But this is not the table that they chose.
+    w.clock.to(evening('18:00'));
+    const [mine] = (await guest.call<GuestReservation[]>('GET', '/reservations')).body;
+    expect([mine!.venue.deposit.freeCancelHours, mine!.guests.find((g) => g.name === 'Noor')]).toEqual([0, expect.objectContaining({ coming: true, seat: null })]);
+    expect((await guest.call<GuestReservation>('POST', `/reservations/${r.id}/cancel`)).body).toMatchObject({ status: 'cancelled', depositStatus: 'refunded' });
+    await w.tick();
+    expect(w.payments.refunds).toEqual([expect.objectContaining({ ref: `fake_${r.id}`, amount: 6000 })]);
+  });
+
+  it('says nothing to guests who are there: somebody walks them over', async () => {
+    const [guest, owner] = [await w.join(), await makeOwner(w)];
+    const r = await w.book(guest, { tableId: t(4), party: 4 });
+    w.clock.to(evening('19:00'));
+    await owner.call('POST', `${base}/check-in`, { code: r.code });
+    expect((await move(owner, r.id, t(5))).body).toMatchObject({ status: 'seated', tableLabel: '5', terms: r.terms });
+    await w.tick();
+    expect(await notices(guest)).toEqual(['confirmed']);
+    // And the bill goes to where they are now.
+    expect((await owner.call<Result>('POST', `${base}/reservations/${r.id}/bill`, { total: 9000 })).body).toMatchObject({ status: 'completed', tableLabel: '5', depositStatus: 'credited' });
+  });
+
+  it('works for a booking by phone and a walk-in, but not onto somebody else, for a block, or elsewhere', async () => {
+    const [guest, owner] = [await w.join(), await makeOwner(w)];
+    const theirs = await w.book(guest, { tableId: t(6), party: 4 });
+    const phone = (await owner.call<Result>('POST', `${base}/reservations`, { tableId: t(4), startsAt: evening('19:00'), party: 3, name: 'De Wit' })).body;
+    expect((await move(owner, phone.id, t(6))).body.error.code).toBe('table_taken');
+    expect((await move(owner, phone.id, 'eu_rookrund_t99')).body.error.code).toBe('not_found');
+    expect((await move(owner, 'eu_r_nobody', t(5))).body.error.code).toBe('not_found');
+    expect((await move(owner, phone.id, t(5))).body).toMatchObject({ tableLabel: '5', guestName: 'De Wit' });
+    expect((await move(owner, phone.id, t(5))).status).toBe(200); // pressed twice
+    const block = (await owner.call<Result>('POST', `${base}/tables/${t(4)}/take`, { date: FRIDAY, service: 'dinner', source: 'block' })).body;
+    expect((await move(owner, block.id, t(7))).body.error.code).toBe('not_allowed_now');
+    expect((await move(guest, theirs.id, t(7))).body.error.code).toBe('forbidden');
+    w.clock.to(evening('18:00'));
+    const walkIn = (await owner.call<Result>('POST', `${base}/tables/${t(1)}/take`, { date: FRIDAY, service: 'dinner', source: 'walk_in' })).body;
+    expect((await move(owner, walkIn.id, t(2))).body).toMatchObject({ status: 'seated', tableLabel: '2' });
+  });
+
+  it('gives a table to one of them when two hosts move at once, and lets two parties swap by way of a free one', async () => {
+    const owner = await makeOwner(w);
+    const [a, b] = await Promise.all([4, 5].map(async (n) => w.book(await w.join(), { tableId: t(n), party: 4 })));
+    const both = await Promise.all([move(owner, a!.id, t(6)), move(owner, b!.id, t(6))]);
+    expect(both.map((x) => x.status).sort()).toEqual([200, 409]);
+    const [first, second] = both[0]!.status === 200 ? [a!, b!] : [b!, a!];
+    expect((await move(owner, second.id, first.tableId)).status).toBe(200);
+    expect((await move(owner, first.id, second.tableId)).status).toBe(200);
+    expect([(await w.read(a!.id))['table_id'], (await w.read(b!.id))['table_id']]).toEqual([b!.tableId, a!.tableId]);
+  });
+
+  it('gives the old table to whoever is waiting for one', async () => {
+    const [guest, waiting, owner] = [await w.join(), await w.join(), await makeOwner(w)];
+    const r = await w.book(guest, { tableId: t(4), party: 4 });
+    await waiting.call('POST', '/waitlist', { venueId: 'eu_rookrund', date: FRIDAY, service: 'dinner', party: 4 });
+    await move(owner, r.id, t(5));
+    expect((await waiting.call<GuestReservation[]>('GET', '/reservations')).body).toMatchObject([{ tableId: t(4), status: 'held' }]);
   });
 });
 

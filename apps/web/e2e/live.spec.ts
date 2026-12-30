@@ -187,6 +187,41 @@ test('a table taken by one guest changes colour on another guest’s phone, and 
   expect([...a.problems, ...b.problems, ...host.problems]).toEqual([]);
 });
 
+test('the venue gives a guest another table, and their phone shows it while they look at it', async ({ browser }) => {
+  const { page, problems } = await guest(browser, 'Ida Moved');
+  const host = await newPage(browser, { width: 1000, height: 900 });
+  await signIn(host.page, OPERATOR, '/venue-app');
+  await host.page.locator('.host-venue select').selectOption({ label: 'Rook & Rund' });
+  await visit(page, 'Rook & Rund', 5);
+  const [date, label] = [await page.locator('.day-later input').inputValue(), await book(page)];
+  await host.page.locator('.day-later input').fill(date);
+  await host.page.locator('.tonight-top .segmented').getByRole('button', { name: 'Dinner' }).click();
+  await host.page.locator('.arrivals button', { hasText: 'Ida Moved' }).click();
+  await host.page.getByRole('button', { name: 'Move to another table' }).click();
+  await expect(table(host.page, label)).toHaveAttribute('data-look', 'yours');
+  const free = host.page.locator('.table[data-look="free"]').first();
+  const next = (await free.getAttribute('data-table'))!;
+  await free.click();
+  await expect(host.page.locator('.messages')).toContainText(`Ida Moved now has table ${next}.`);
+  await expect(page.locator('.ticket')).toContainText(next, { timeout: 5000 });
+  await expect(page.getByText('Rook & Rund has given you another table.')).toBeVisible();
+
+  // Now that table is free, and somebody rings.
+  await table(host.page, label).click();
+  await host.page.getByRole('button', { name: 'Booked by phone' }).click();
+  const name = `Familie ${unique()}`;
+  await host.page.getByLabel('Name').fill(name);
+  await host.page.getByRole('button', { name: 'Write it down' }).click();
+  await expect(host.page.locator('.arrivals li', { hasText: name })).toContainText(label);
+  await host.page.locator('.host-booking', { hasText: name }).getByRole('button', { name: 'Change' }).click();
+  await host.page.getByLabel('Phone number').fill('020 123 4567');
+  await host.page.getByRole('button', { name: 'Save' }).click();
+  await expect(host.page.getByRole('link', { name: '020 123 4567' })).toBeVisible();
+  await host.page.locator('.host-booking', { hasText: name }).getByRole('button', { name: 'They are not coming' }).click();
+  await expect(host.page.locator('.arrivals li', { hasText: name })).toHaveCount(0);
+  expect([...problems, ...host.problems]).toEqual([]);
+});
+
 test('friends answer without an account, and the host’s phone shows it at once', async ({ browser }) => {
   const host = await guest(browser, 'Hanna Host');
   await visit(host.page, 'Rook & Rund', 5);

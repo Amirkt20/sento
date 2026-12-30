@@ -299,6 +299,8 @@ export interface Reservation {
   currency: string;
   occasion: Occasion | null;
   note: string;
+  /** Only for a booking that the venue wrote down itself. */
+  phone: string | null;
   /** Diets the guest chose to share with the kitchen. */
   diets: Diet[];
   /** Everybody who answered the invitation. The guest who booked is not in this list. */
