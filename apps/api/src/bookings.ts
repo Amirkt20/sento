@@ -150,6 +150,13 @@ export class Bookings {
     if (!rowCount) throw new SentoError('not_found', 'No such table');
   }
 
+  /** One table, one party: also when the first one stays longer than planned. After `queueFor`, so that two hosts cannot both look first. */
+  private async mustHaveLeft(tx: Tx, venueId: string, date: string, tables: readonly string[], but: string | null = null): Promise<void> {
+    const { rows } = await tx.query<{ label: string }>(
+      `SELECT table_label AS label FROM reservations WHERE venue_id = $1 AND business_date = $2 AND status = 'seated' AND id IS DISTINCT FROM $3 AND COALESCE(parts, ARRAY[table_id]) && $4 LIMIT 1`, [venueId, date, but, tables]);
+    if (rows[0]) throw new SentoError('still_taken', 'Somebody still sits at this table', { labels: [rows[0].label] });
+  }
+
   private async lock(tx: Tx, id: string): Promise<Stored> {
     await this.queueFor(tx, [], id);
     const { rows } = await tx.query<Row>(`SELECT ${COLUMNS} FROM reservations WHERE id = $1 FOR UPDATE`, [id]);
@@ -655,6 +662,7 @@ export class Bookings {
     if (!rows[0]) throw new SentoError('wrong_code', 'No booking with that code today');
     return this.asStaff(venueId, rows[0].id, async (tx, r) => {
       if (!canMove(r.status, 'seated')) throw new SentoError('not_allowed_now');
+      await this.mustHaveLeft(tx, venueId, today, tablesFor(r), r.id);
       return this.update(tx, r.id, { status: 'seated', arrived_at: r.arrivedAt ?? new Date(this.d.now()) });
     });
   }
@@ -749,9 +757,11 @@ export class Bookings {
     return this.unlessTaken(transaction(this.d.dbs.forId(venueId), async (tx) => {
       await this.queueFor(tx, [tableId]);
       await this.clearWay(tx, partsOf(table), claim, null);
+      const sitsDown = source === 'walk_in' && now >= window.opens;
+      if (sitsDown) await this.mustHaveLeft(tx, venueId, date, partsOf(table));
       const r = await this.insert(tx, {
         venue, market, tableId, guest: null, party: source === 'block' ? 0 : table.seats > 2 ? table.minParty + 1 : table.seats,
-        service, startsAt: claim.from, claim, source, status: source === 'walk_in' && now >= window.opens ? 'seated' : 'confirmed', deposit: 0,
+        service, startsAt: claim.from, claim, source, status: sitsDown ? 'seated' : 'confirmed', deposit: 0,
       });
       if (source !== 'block') await this.refundRebooked(tx, r);
       return r;
@@ -794,6 +804,7 @@ export class Bookings {
       if (!canMoveTo(r)) throw new SentoError('not_allowed_now');
       if (r.tableId === tableId) return r;
       await this.clearWay(tx, partsOf(table), claimOf(r, venue, market)!, null);
+      if (r.status === 'seated') await this.mustHaveLeft(tx, venueId, businessDate(r.startsAt, market.timeZone), partsOf(table), id);
       const told = hearsOfMove(r);
       const done = await this.update(tx, id, { ...whereOf(table), guests: JSON.stringify(otherChairs(r.guests)), ...(told ? { terms: JSON.stringify(termsAfterMove(r, venue)) } : {}) });
       if (told) await this.tell(tx, done, 'moved');

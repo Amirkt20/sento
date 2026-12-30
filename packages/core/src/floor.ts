@@ -180,6 +180,9 @@ export function tablesOf(floors: readonly Floor[]): FloorTable[] {
 export const partsOf = (table: Pick<FloorTable, 'id' | 'parts'>): readonly string[] => table.parts ?? [table.id];
 /** The same for a booking. */
 export const tablesFor = (r: Pick<Reservation, 'tableId' | 'parts'>): readonly string[] => r.parts ?? [r.tableId];
+/** Who sits at one of these tables now, also when they stay longer than was planned and nothing says any more that it is theirs. */
+export const stillAt = <R extends Pick<Reservation, 'id' | 'status' | 'tableId' | 'parts'>>(bookings: readonly R[], tables: readonly string[], but?: string): R | undefined =>
+  bookings.find((r) => r.id !== but && r.status === 'seated' && tablesFor(r).some((t) => tables.includes(t)));
 
 /** Tables that go together, as the one long table they are for a group. Null when one of them has left the plan. */
 export function asOneTable(floor: Pick<Floor, 'tables'>, { id, tables, seats, minParty }: JoinedTables): FloorTable | null {

@@ -133,6 +133,7 @@ booking with the code for the door also opens without internet.
 - Check guests in with their code. See their name, what they paid, a birthday, a diet, and how often they have been before.
 - Write down who rings, seat walk-ins, give guests another table, take a table out of the app and put it back.
 - Enter the bill: the deposit is taken off, and the table is free again for the next guests.
+- Somebody stays longer than planned? The next guests are not seated at that table until its bill is closed.
 - A chart of when everybody comes in, and the list on paper for the door and the kitchen.
 - When the wifi fails, the tablet still says who is coming.
 
@@ -328,7 +329,7 @@ API and the worker, the way they run on many servers.
 | `npm run check` | Tries your own Stripe and Resend keys, with test money. |
 | `npm run build:demo` | Builds the demo: a folder of plain files for any web host. |
 
-There are about 400 tests of the rules and the server, and 75 that use the app in a real browser. GitHub runs all of them
+There are about 400 tests of the rules and the server, and almost 80 that use the app in a real browser. GitHub runs all of them
 at every change. `stack`, `test:api`, `test:live` and `load` need the ordinary packages for their databases:
 `apt install postgresql redis-server`, or `brew install postgresql@16 redis`. The browser tests need
 `npx playwright install chromium` once.

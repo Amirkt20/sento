@@ -3,7 +3,7 @@ import {
   addressOf, ageOn, alcoholAccess, ambienceOf, aroundChair, arrivals, asOneTable, averageRating, bestChair, bookingCode, calendarFile, canJoin, chairsAt, canMove, cancelOutcome, checkFloors, dialOf, hoursMakeSense, isOn,
   collide, depositFor, distanceMetres, drinkingAge, entryAge, fits, formatMoney, graceEnds, houseSides, inSun, isRegistration, mealFor, menuFor,
   largestFirst, middleOf, minutesTo, nearestOpenings, nextDay, offerOn, offersAhead, openings, overlaps, placeBook, placesOf, politeTime, postcodeOf, readWish, routeTo, score, seatsOf, serviceWindow, settleBill, sortRanked, splitBill,
-  splitPlace, statementFile, stay, steadyRating, suggestAverage, sunAt, sunSpell, tableState, tidyContact, tidyJoined, toInstant, toLocal, travel, websiteOf, windowAt, windowsOn,
+  splitPlace, statementFile, stay, steadyRating, stillAt, suggestAverage, sunAt, sunSpell, tableState, tidyContact, tidyJoined, toInstant, toLocal, travel, websiteOf, windowAt, windowsOn,
   type Claim, type DepositPolicy, type Floor, type FloorFixture, type FloorTable, type Offer, type ServiceHours, type StatementLine,
 } from '../src/index.ts';
 
@@ -194,6 +194,14 @@ describe('reservation moves', () => {
     expect(canMove('confirmed', 'seated')).toBe(true);
     expect(canMove('no_show', 'seated')).toBe(false);
     expect(canMove('completed', 'cancelled')).toBe(false);
+  });
+  it('knows who still sits at a table, also when it is part of a long one', () => {
+    const evening: Parameters<typeof stillAt>[0] = [
+      { id: 'gone', status: 'completed', tableId: 't1' }, { id: 'later', status: 'confirmed', tableId: 't4' },
+      { id: 'one', status: 'seated', tableId: 't3' }, { id: 'group', status: 'seated', tableId: 'j1', parts: ['t2', 't1'] },
+    ];
+    expect([['t1'], ['t3', 't4'], ['t4'], ['j1']].map((tables) => stillAt(evening, tables)?.id)).toEqual(['group', 'one', undefined, undefined]);
+    expect(stillAt(evening, ['t3'], 'one')).toBeUndefined();
   });
   it('makes codes that can be read aloud', () => {
     for (let i = 0; i < 200; i++) expect(bookingCode()).toMatch(/^[234679ACDEFGHJKMNPQRTUVWXYZ]{5}$/);

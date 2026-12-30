@@ -316,6 +316,57 @@ test.describe('both sides', () => {
     expect(problems).toEqual([]);
   });
 
+  test('somebody stays longer than planned: the next guests wait until that table is free', async ({ page }) => {
+    const { guest, venue, problems } = await tour(page);
+    await visit(guest, 'Rook & Rund');
+    const label = await emptyTable(guest);
+    await page.clock.setSystemTime(new Date('2027-01-08T18:20:00+01:00'));
+    await page.clock.runFor(16_000);
+    await table(venue, label).click();
+    await venue.getByRole('button', { name: 'Seat a walk-in' }).click();
+    await expect(table(venue, label)).toHaveAttribute('data-look', 'seated');
+    await guest.locator('.time-strip button', { hasText: '20:30' }).click();
+    await table(guest, label).click();
+    await guest.getByRole('button', { name: /^Hold it for/ }).click();
+    await guest.getByRole('button', { name: /^Pay/ }).click();
+    await page.getByRole('button', { name: /^Skip to arrival/ }).click();
+    await guest.getByRole('button', { name: 'I am here' }).click();
+    const panel = venue.locator('.table-panel');
+    const theirs = panel.locator('.host-booking', { hasText: 'Sam Rivers' });
+    await expect(theirs).toContainText('Somebody still sits here. Wait until they have left, or give these guests another table.');
+    await expect(theirs.getByRole('button', { name: 'Seat them' })).toHaveCount(0);
+    await expect(theirs.getByRole('button', { name: 'Move to another table' })).toBeVisible();
+    // Their code does not get them in either.
+    await venue.getByLabel('Guest’s code').fill((await guest.locator('.ticket-code b').textContent())!);
+    await venue.getByRole('button', { name: 'Check in' }).click();
+    await expect(venue.locator('.messages')).toContainText(`Somebody still sits at table ${label}.`);
+    await panel.getByRole('button', { name: 'They have left' }).click();
+    await theirs.getByRole('button', { name: 'Seat them' }).click();
+    await expect(guest.locator('.ticket-status')).toHaveText('Enjoy');
+    expect(problems).toEqual([]);
+  });
+
+  test('guests from lunch who are still there at dinner keep their table on the plan', async ({ page }) => {
+    const { venue, problems } = await tour(page);
+    const at = async (time: string) => {
+      await page.clock.setSystemTime(new Date(`2027-01-09T${time}:00+01:00`));
+      await page.clock.runFor(16_000);
+    };
+    await at('14:00');
+    await expect(venue.getByRole('button', { name: 'Lunch', pressed: true })).toBeVisible();
+    const label = await emptyTable(venue);
+    await table(venue, label).click();
+    await venue.getByRole('button', { name: 'Seat a walk-in' }).click();
+    await expect(table(venue, label)).toHaveAttribute('data-look', 'seated');
+    await at('17:40');
+    await expect(venue.getByRole('button', { name: 'Dinner', pressed: true })).toBeVisible();
+    await expect(table(venue, label)).toHaveAttribute('data-look', 'seated');
+    await expect(venue.getByRole('button', { name: 'Seat a walk-in' })).toHaveCount(0);
+    await venue.getByRole('button', { name: 'They have left' }).click();
+    await expect(table(venue, label)).not.toHaveAttribute('data-look', 'seated');
+    expect(problems).toEqual([]);
+  });
+
   test('a booking goes to another table tonight, and the venue sees it at once', async ({ page }) => {
     const { guest, venue, problems } = await tour(page);
     const label = await book(guest, 'Rook & Rund');

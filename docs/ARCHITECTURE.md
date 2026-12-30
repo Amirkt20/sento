@@ -82,6 +82,11 @@ queues for the two tables in the same order. A venue that gives guests another t
 What staff write down themselves, because somebody rang, has fewer rules than a booking in the app: any table,
 any number of people. They know their own room. Two things still hold: the place is open, and nobody else has the table.
 
+**An evening does not keep to its plan.** Claims are about times, and guests who like it stay longer. So seating somebody
+also asks who sits at that table now: guests at the door, a walk-in and guests who get another table all wait until the
+bill of the party before them is closed. The server asks after queueing for the table, so two hosts who press at the same
+moment cannot seat two parties. A bill that everybody forgot closes itself two hours after the end.
+
 **A kitchen is a limit of another kind.** A venue can say how many guests may come in within the same half hour
 (`packages/core/src/pace.ts`). No constraint can count that, so bookings in the app for one venue and one time queue for
 a lock, and then count who else comes. Twenty-four guests who ask at once for a kitchen that takes six: three couples

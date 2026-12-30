@@ -135,6 +135,23 @@ describe('tables that go together', () => {
     expect((await owner.call<Reservation>('POST', `${at}/reservations`, { ...byPhone, startsAt: evening('19:00', '2027-01-16') })).body).toMatchObject({ tableLabel: '11+12', source: 'phone' });
   });
 
+  it('are only for the group when everybody has left, and nobody else sits down while the group is there', async () => {
+    const [owner, early, late] = [await makeOwner(w), await w.join(), await w.join()];
+    const [one, nine, next] = [await w.book(early, { tableId: T11, party: 4, startsAt: evening('17:30') }), await group(await w.join(), 9, evening('19:30')), await w.book(late, { tableId: T12, party: 5, startsAt: evening('21:30') })];
+    const seat = async (r: { code: string }) => (await owner.call<Reservation & { error?: object }>('POST', `${at}/check-in`, { code: r.code })).body;
+    const leave = (r: { id: string }) => owner.call('POST', `${at}/reservations/${r.id}/bill`, { total: 90_000 });
+    w.clock.to(evening('17:30'));
+    expect(await seat(one)).toMatchObject({ status: 'seated' });
+    w.clock.to(evening('19:35'));
+    expect(await seat(nine)).toMatchObject({ error: { code: 'still_taken', data: { labels: ['11'] } } });
+    await leave(one);
+    expect(await seat(nine)).toMatchObject({ status: 'seated' });
+    w.clock.to(evening('21:35'));
+    expect(await seat(next)).toMatchObject({ error: { code: 'still_taken', data: { labels: ['11+12'] } } });
+    await leave(nine);
+    expect(await seat(next)).toMatchObject({ status: 'seated' });
+  });
+
   it('count for each table in what the venue sees afterwards', async () => {
     const [owner, guest] = [await makeOwner(w), await w.join()];
     const r = await group(guest);

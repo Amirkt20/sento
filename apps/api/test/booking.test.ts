@@ -587,6 +587,37 @@ describe('the evening, from the other side of the bar', () => {
     expect((await seat()).body.error.code).toBe('not_allowed_now');
   });
 
+  it('never has two parties at one table, also when the first one stays longer than planned', async () => {
+    const owner = await makeOwner(w);
+    const t = (n: number) => `eu_rookrund_t${n}`;
+    const book = async (table: number, from: string) => w.book(await w.join(), { tableId: t(table), party: 4, startsAt: evening(from) });
+    const post = async (path: string, body: object) => (await owner.call<Reservation & { error?: { code: string } }>('POST', `/partner/venues/eu_rookrund${path}`, body)).body;
+    const seat = async (r: { code: string }) => (({ status, error }) => error?.code ?? status)(await post('/check-in', { code: r.code }));
+    const walkIn = (table: number) => post(`/tables/${t(table)}/take`, { date: FRIDAY, service: 'dinner', source: 'walk_in' });
+    const [early, late, alone] = [await book(4, '17:30'), await book(4, '19:30'), await book(6, '17:30')];
+    w.clock.to(evening('17:30'));
+    expect([await seat(early), await seat(alone)]).toEqual(['seated', 'seated']);
+    // They are at their dessert when the next ones are at the door.
+    w.clock.to(evening('19:40'));
+    expect(await seat(late)).toBe('still_taken');
+    // Nobody has booked table 6 for later. Even so, nobody else sits down there, whether they walk in or come from another table.
+    expect((await walkIn(6)).error?.code).toBe('still_taken');
+    const others = await walkIn(5);
+    expect((await post(`/reservations/${others.id}/move`, { tableId: t(6) })).error?.code).toBe('still_taken');
+    // The bill is what frees a table.
+    await post(`/reservations/${early.id}/bill`, { total: 20000 });
+    await post(`/reservations/${alone.id}/bill`, { total: 20000 });
+    expect([await seat(late), (await walkIn(6)).status]).toEqual(['seated', 'seated']);
+  });
+
+  it('seats one of two parties when two hosts are quick', async () => {
+    const [one, other] = [await makeOwner(w), await makeOwner(w)];
+    const [a, b] = [await w.book(await w.join(), { startsAt: evening('17:30') }), await w.book(await w.join(), { startsAt: evening('19:30') })];
+    w.clock.to(evening('19:25'));
+    const both = await Promise.all([one.call('POST', '/partner/venues/eu_rookrund/check-in', { code: a.code }), other.call('POST', '/partner/venues/eu_rookrund/check-in', { code: b.code })]);
+    expect(both.map((x) => x.status).sort()).toEqual([200, 409]);
+  });
+
   it('shows names to the venue and never to other guests', async () => {
     const [guest, owner] = [await w.join('Noor Secret'), await makeOwner(w)];
     await w.book(guest);
