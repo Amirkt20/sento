@@ -170,7 +170,7 @@ export class Worker {
       case 'transfer': return this.transfer(pool, job);
       case 'remind': return this.s.bookings.remind(job.payload.reservationId as string, job.payload.startsAt as string | undefined);
       case 'notify': return this.mail(job.payload as { userId: string; notice: Notice });
-      case 'push': return this.push(job.payload as { userId: string; notice: Notice });
+      case 'push': return 'offer' in job.payload ? this.pushOffer(job.payload as { userIds: string[]; offer: { venueId: string; name: string; title: string } }) : this.push(job.payload as { userId: string; notice: Notice });
       case 'news': {
         const { reservationId, what } = job.payload as { reservationId: string; what: News };
         const r = await this.s.bookings.byId(reservationId);
@@ -251,10 +251,12 @@ export class Worker {
     if (mail) await this.mailer.send({ to: user.email, ...mail, key: notice.id });
   }
 
+  /** To many people at once. When one phone cannot be reached and all of it is tried again, the others get the same message in the same place, without a sound. */
+  private async pushOffer({ userIds, offer: { venueId, name, title } }: { userIds: string[]; offer: { venueId: string; name: string; title: string } }): Promise<void> {
+    await this.s.push.tell(userIds, 'guest', { title: `New at ${name}`, body: title, path: `/venue/${venueId}`, tag: `${venueId}-offer` }, { ttl: 12 * 3600, urgent: false });
+  }
+
   private async push({ userId, notice }: { userId: string; notice: Notice }): Promise<void> {
-    if (notice.kind === 'offer') {
-      return void await this.s.push.tell([userId], 'guest', { title: `New at ${notice.venueName}`, body: notice.title!, path: `/venue/${notice.venueId}`, tag: `${notice.venueId}-offer` }, { ttl: 12 * 3600, urgent: false });
-    }
     if (!notice.reservationId) return;
     const [r, now] = [await this.s.bookings.byId(notice.reservationId), this.s.now()];
     const letter = letterFor(notice.kind, r, await this.s.market(r.venue.marketId), this.sender, now);

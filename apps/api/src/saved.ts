@@ -71,6 +71,7 @@ export class Saved {
       if (!title || v.state !== 'open') return null;
       const { rows } = await tx.query<{ user_id: string }>('SELECT user_id FROM saved WHERE venue_id = $1 AND news AND user_id > $2 ORDER BY user_id LIMIT $3', [venueId, first ? '' : payload.after, AT_ONCE]);
       for (const { user_id } of rows) tx.notify(user_id, 'offer', { venueId, venueName: v.name, reservationId: null, title }, now);
+      if (rows.length) tx.enqueue('push', { userIds: rows.map((r) => r.user_id), offer: { venueId, name: v.name, title } });
       if (first && rows.length) await tx.query('UPDATE venues SET told_at = $2 WHERE id = $1', [venueId, new Date(now)]);
       if (rows.length === AT_ONCE) tx.enqueue('offer', { venueId, name: v.name, title, after: rows.at(-1)!.user_id } satisfies Payload);
       return null;

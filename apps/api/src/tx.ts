@@ -52,8 +52,9 @@ export class Tx implements Db {
     const notice: Notice = { id: newId(`${regionOf(about.venueId)}_n`), kind, at: new Date(now).toISOString(), title: null, ...about };
     this.notices.push({ id: notice.id, user_id: userId, kind, venue_id: about.venueId, venue_name: about.venueName, reservation_id: about.reservationId, created_at: notice.at, title: notice.title });
     this.emit(channelFor.user(userId), { type: 'notice', notice });
-    // Nobody asked for emails about offers.
-    if (kind !== 'offer') this.enqueue('notify', { userId, notice });
+    // Nobody asked for emails about offers, and the phones of everybody who saved a place are told all at once.
+    if (kind === 'offer') return;
+    this.enqueue('notify', { userId, notice });
     // They are looking at the app when they book or change something, so their phone need not say it as well.
     if (kind !== 'confirmed' && kind !== 'changed') this.enqueue('push', { userId, notice });
   }

@@ -91,8 +91,8 @@ describe('a new offer', () => {
     await w.tick();
     expect(await heard(fan)).toEqual(['offer Free dessert']);
     expect([await heard(quiet), await heard(stranger), w.mails, w.errors]).toEqual([[], [], [], []]);
-    const { rows } = await w.s.dbs.region('eu').query<{ payload: { userId: string } }>(`SELECT payload FROM jobs WHERE kind = 'push'`);
-    expect(rows.map((r) => r.payload.userId)).toEqual([fan.id]);
+    const { rows } = await w.s.dbs.region('eu').query<{ payload: { userIds: string[] } }>(`SELECT payload FROM jobs WHERE kind = 'push'`);
+    expect(rows.map((r) => r.payload.userIds)).toEqual([[fan.id]]);
     // Changing it is not news.
     await publish(owner, { ...offer('Free desert'), title: 'Free dessert and coffee' });
     later(60);
@@ -156,6 +156,9 @@ describe('a new offer', () => {
     await w.tick();
     const { rows: [n] } = await db.query<{ all: number; people: number }>(`SELECT count(*) AS all, count(DISTINCT user_id) AS people FROM notices WHERE kind = 'offer' AND title = 'For the crowd'`);
     expect(n).toEqual({ all: 1201, people: 1201 });
-    expect((await db.query(`SELECT 1 FROM jobs WHERE kind = 'offer' AND done_at IS NULL`)).rowCount).toBe(0);
+    expect((await db.query(`SELECT 1 FROM jobs WHERE done_at IS NULL`)).rowCount).toBe(0);
+    // Their phones are told in groups as well, not one by one.
+    const { rows: groups } = await db.query<{ n: number }>(`SELECT jsonb_array_length(payload->'userIds') AS n FROM jobs WHERE kind = 'push' ORDER BY id`);
+    expect(groups.map((g) => g.n)).toEqual([500, 500, 201]);
   });
 });

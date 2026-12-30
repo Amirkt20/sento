@@ -54,6 +54,8 @@ export function isCarrier(address: string): boolean {
 
 /** How many devices one person can have. The one that has been quiet for longest makes room. */
 const DEVICES = 10;
+/** So many knocks on the carriers' doors at the same time. */
+const AT_ONCE = 50;
 
 interface Options {
   /** For how many seconds it still makes sense to deliver it. */
@@ -103,7 +105,8 @@ export class Push {
   async tell(userIds: readonly string[], side: 'guest' | 'venue', message: Message, options: Options): Promise<number> {
     if (!userIds.length) return 0;
     const { rows } = await this.dbs.directory.query<PushDevice>(`SELECT endpoint, p256dh, auth, guest, venue FROM devices WHERE user_id = ANY($1) AND ${side}`, [userIds]);
-    const results = await Promise.allSettled(rows.map((device) => this.deliver(device, message, options)));
+    const results: PromiseSettledResult<void>[] = [];
+    for (let i = 0; i < rows.length; i += AT_ONCE) results.push(...await Promise.allSettled(rows.slice(i, i + AT_ONCE).map((device) => this.deliver(device, message, options))));
     const failed = results.find((r) => r.status === 'rejected');
     if (failed) throw failed.reason;
     return rows.length;
