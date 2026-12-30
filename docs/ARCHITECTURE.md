@@ -139,6 +139,10 @@ table always asks Postgres.
 Floor plans are cached by version. Any change to a venue raises its version
 *before* people are told to look again, so nobody is sent to an old copy.
 
+Whoever changes a booking holds one connection to Postgres and may then want to know the rules of the venue.
+If that needed a second connection from the same pool, a crowd could take all of them and wait for each other. So such
+look-ups have two connections of their own (`aside` in `db.ts`). A test with nine people and two connections keeps it that way.
+
 Redis holds nothing that is not also in Postgres. Without it the app is slower and
 live updates pause; nothing is lost.
 

@@ -30,11 +30,12 @@ export function newId(prefix: string): string {
 export class Databases {
   readonly directory: pg.Pool;
   readonly regions = new Map<string, pg.Pool>();
+  private readonly asides = new Map<string, pg.Pool>();
 
   constructor(config: Pick<Config, 'DIRECTORY_URL' | 'regions' | 'POOL_SIZE'>) {
-    const pool = (connectionString: string) => {
+    const pool = (connectionString: string, max = config.POOL_SIZE) => {
       const p = new pg.Pool({
-        connectionString, max: config.POOL_SIZE, connectionTimeoutMillis: 5000, idleTimeoutMillis: 30_000,
+        connectionString, max, connectionTimeoutMillis: 5000, idleTimeoutMillis: 30_000,
         // A query that runs this long is a bug or an attack; do not let it hold a connection.
         statement_timeout: 10_000, idle_in_transaction_session_timeout: 15_000,
       });
@@ -43,7 +44,10 @@ export class Databases {
       return p;
     };
     this.directory = pool(config.DIRECTORY_URL);
-    for (const [name, url] of config.regions) this.regions.set(name, pool(url));
+    for (const [name, url] of config.regions) {
+      this.regions.set(name, pool(url));
+      this.asides.set(name, pool(url, 2));
+    }
   }
 
   region(name: string): pg.Pool {
@@ -62,6 +66,15 @@ export class Databases {
   }
 
   /**
+   * For what somebody may have to look up in the middle of a transaction, such as the rules of a venue. They hold a
+   * connection while they wait for it. If that came from the same pool, and everybody in there was waiting for the
+   * same thing, nobody would ever let go of one.
+   */
+  aside(id: string): pg.Pool {
+    return this.asides.get(regionOf(id)) ?? this.forId(id);
+  }
+
+  /**
    * Asks several regions and leaves out the ones that do not answer. For extras
    * like notices; never for a list where a missing row would look like a lost booking.
    */
@@ -71,7 +84,7 @@ export class Databases {
   }
 
   async close(): Promise<void> {
-    await Promise.all([this.directory.end(), ...[...this.regions.values()].map((p) => p.end())]);
+    await Promise.all([this.directory, ...this.regions.values(), ...this.asides.values()].map((p) => p.end()));
   }
 }
 

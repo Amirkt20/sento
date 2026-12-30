@@ -67,7 +67,7 @@ export class Venues {
 
   private stored(id: string): Promise<{ venue: Venue; state: VenueState } | null> {
     return this.cache.get(`venue:${id}`, { shared: 60, local: 60 }, async () => {
-      const db = this.dbs.forId(id);
+      const db = this.dbs.aside(id);
       const { rows } = await db.query<VenueRow & { state: VenueState }>('SELECT id, doc, rating_sum, rating_count, state FROM venues WHERE id = $1', [id]);
       const [venue] = await this.assemble(db, rows);
       return venue ? { venue, state: rows[0]!.state } : null;
