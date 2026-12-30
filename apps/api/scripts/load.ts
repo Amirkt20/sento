@@ -1,5 +1,6 @@
 import autocannon from 'autocannon';
 import { randomBytes } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { addDays, businessDate, toInstant, type GuestReservation, type Venue } from '@sento/core';
 import { MARKETS, sampleReservations, sampleVenues } from '@sento/seed';
 import { readConfig } from '../src/config.ts';
@@ -10,10 +11,12 @@ import { startBackEnd } from './back-end.ts';
 
 // How much one server takes. Starts the production build with databases of its
 // own, fills a market with venues, then asks for the three things people do most:
-// look at the list, look at a floor, take a table.
+// look at the list, look at a floor, take a table. The last columns say how many milliseconds of
+// a processor one request takes in each part. That is what docs/COSTS.md reckons with.
 //
 //   npm run load -- --venues 1500 --seconds 15 --connections 50
 //
+// With --sizes it also says how much room the bookings take in the database.
 // With --url it measures a server that is already running, whose .env is in the
 // main folder. That one needs RATE_LIMIT=1000000 and no SMTP_URL.
 
@@ -92,13 +95,37 @@ async function people(count: number): Promise<{ id: string; token: string }[]> {
   }));
 }
 
-type Line = { what: string; perSecond: number; p50: number; p97: number; p99: number; failed: number };
+const PARTS = { api: 'main.mjs api', worker: 'main.mjs worker', database: 'postgres', redis: 'redis' };
+type Work = Record<keyof typeof PARTS, number>;
+/** How long each part has kept a processor busy until now, in milliseconds. Linux keeps count of that. */
+function work(): Work | null {
+  if (!own || !existsSync('/proc/self/stat')) return null;
+  const sum: Work = { api: 0, worker: 0, database: 0, redis: 0 };
+  for (const pid of readdirSync('/proc').filter((x) => /^\d+$/.test(x))) {
+    try {
+      const command = readFileSync(`/proc/${pid}/cmdline`, 'utf8').replaceAll('\0', ' ');
+      const part = (Object.keys(PARTS) as (keyof Work)[]).find((k) => command.includes(PARTS[k]));
+      // Its own time, and that of what it started and has ended since: Postgres has a process for each connection.
+      const ticks = readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1]!.split(' ').slice(11, 15).map(Number);
+      if (part) sum[part] += ticks.reduce((a, b) => a + b, 0) * 10;
+    } catch { /* it has just ended */ }
+  }
+  return sum;
+}
+/** The work behind one request, or behind one table. */
+const each = (before: Work | null, count: number): Partial<Work> => {
+  const now = work();
+  return before && now ? Object.fromEntries((Object.keys(PARTS) as (keyof Work)[]).map((k) => [k, Math.round(((now[k] - before[k]) / count) * 100) / 100])) : {};
+};
+
+type Line = { what: string; perSecond: number; p50: number; p97: number; p99: number; failed: number } & Partial<Work>;
 const lines: Line[] = [];
 
 async function shoot(what: string, requests: autocannon.Request[]): Promise<void> {
   await autocannon({ url: base, connections: 10, duration: 3, requests }); // warm up
+  const before = work();
   const r = await autocannon({ url: base, connections, duration: seconds, requests });
-  lines.push({ what, perSecond: Math.round(r.requests.average), p50: r.latency.p50, p97: r.latency.p97_5, p99: r.latency.p99, failed: r.non2xx + r.errors });
+  lines.push({ what, perSecond: Math.round(r.requests.average), p50: r.latency.p50, p97: r.latency.p97_5, p99: r.latency.p99, failed: r.non2xx + r.errors, ...each(before, r.requests.total) });
 }
 
 const venues = await crowd();
@@ -126,6 +153,7 @@ const surprise = (what: string, r: { status: number; body: unknown }) => {
 };
 const until = Date.now() + seconds * 1000;
 const began = Date.now();
+const idle = work();
 await Promise.all(Array.from({ length: connections }, async (_, connection) => {
   // Each connection has guests of its own, and takes them in turn: nobody may hold more than thirty tables a minute.
   const own = guests.filter((_g, i) => i % connections === connection);
@@ -156,6 +184,7 @@ await Promise.all(Array.from({ length: connections }, async (_, connection) => {
   }
 }));
 const elapsed = (Date.now() - began) / 1000;
+const perTable = each(idle, outcome.booked);
 took.sort((a, b) => a - b);
 const at = (q: number) => Math.round(took[Math.floor(took.length * q)]!);
 lines.push({ what: 'hold, pay, cancel (requests)', perSecond: Math.round(took.length / elapsed), p50: at(0.5), p97: at(0.975), p99: at(0.99), failed: outcome.other });
@@ -166,8 +195,13 @@ const overlaps = await pool.query<{ n: number }>(
 const books = await pool.query<{ total: number }>('SELECT COALESCE(sum(amount), 0)::bigint AS total FROM ledger');
 
 console.table(lines);
+if (perTable.api) console.log(`one table, from hold to paid: ${Object.entries(perTable).map(([part, ms]) => `${part} ${ms}`).join(', ')} ms of a processor`);
 for (const [what, n] of surprises) console.log(`${n} times ${what}`);
 console.log(`tables booked: ${outcome.booked} (${Math.round(outcome.booked / elapsed)} a second), lost to somebody faster or a time without service: ${outcome.taken}`);
 console.log(`tables with two parties: ${overlaps.rows[0]!.n}   ledger adds up to: ${books.rows[0]!.total}`);
+if (process.argv.includes('--sizes')) {
+  const { rows } = await pool.query<{ name: string; kb: number; rows: number }>(`SELECT relname AS name, round(pg_total_relation_size(c.oid) / 1024.0)::int AS kb, reltuples::int AS rows FROM pg_class c WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace ORDER BY 2 DESC LIMIT 14`);
+  console.table(rows);
+}
 await s.close();
 await own?.stop();

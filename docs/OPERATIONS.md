@@ -122,7 +122,8 @@ account**. Expect to spend a day on the first one.
 
 The sizes are in `variables.tf`. Change them there and not in `terraform.tfvars`, which
 the workflow never sees. The defaults start small, but servers and standby databases cost
-money even when nobody books: put the numbers into the [AWS calculator](https://calculator.aws) before step 7.
+money even when nobody books, about €330 a month: [what it costs to grow](COSTS.md) has the numbers. Put them into the
+[AWS calculator](https://calculator.aws) before step 7.
 
 ### Every deploy after that
 

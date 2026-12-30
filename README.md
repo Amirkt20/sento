@@ -85,7 +85,7 @@ ordinary packages for that: `apt install postgresql redis-server`, or
 | `apps/api` | HTTP API, live updates and the background worker. |
 | `apps/web` | The guest app, the venue app, the page friends see, and the preview. |
 | `infra` | The cloud setup in Terraform (OpenTofu). |
-| `docs` | [How it works and why](docs/ARCHITECTURE.md), [running it for real](docs/OPERATIONS.md). |
+| `docs` | [How it works and why](docs/ARCHITECTURE.md), [running it for real](docs/OPERATIONS.md), [what it costs to grow](docs/COSTS.md). |
 
 - **Another language:** translate `apps/web/src/i18n/en.ts` into a file next to it and add
   one line to `DICTIONARY` in `index.tsx`. Dates, money and distances follow by themselves.
