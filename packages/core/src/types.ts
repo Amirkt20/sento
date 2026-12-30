@@ -216,7 +216,7 @@ export interface Venue {
 }
 
 /** New places are looked at by somebody before guests can see them. */
-export type VenueState = 'new' | 'open' | 'declined';
+export type VenueState = 'new' | 'open' | 'declined' | 'offline';
 
 /** A country we are open in: one currency, one clock, one drinking age. */
 export interface Market {

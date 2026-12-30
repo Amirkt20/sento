@@ -168,9 +168,9 @@ export function Sheet({ title, onClose, children, footer, tall }: { title: strin
     <div className="sheet-layer">
       <div className="sheet-shade" onClick={onClose} />
       <div className={`sheet ${tall ? 'tall' : ''}`} ref={box} role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1}>
-        <header><h2 id={id}>{title}</h2><IconButton icon="close" label={t('kit.close')} onClick={onClose} /></header>
+        <header role="none"><h2 id={id}>{title}</h2><IconButton icon="close" label={t('kit.close')} onClick={onClose} /></header>
         <div className="sheet-body">{children}</div>
-        {footer ? <footer>{footer}</footer> : null}
+        {footer ? <footer role="none">{footer}</footer> : null}
       </div>
     </div>,
     layer,

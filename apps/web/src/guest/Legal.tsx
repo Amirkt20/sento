@@ -20,7 +20,7 @@ function usePrivacy(): Part[] {
   return [
     ...(settings.company ? [[t('legal.who'), t('privacy.company', { company: settings.company, name })] as Part] : []),
     [t('privacy.what'), t('privacy.account'), t('privacy.birth', { age: ACCOUNT_MIN_AGE }), t('privacy.taste'), t('privacy.bookings'),
-      t('privacy.friends', { days: KEEP_DAYS.friends }), t('privacy.address', { days: KEEP_DAYS.logs }), t('privacy.problem'), Boolean(settings.push) && t('privacy.push')],
+      t('privacy.friends', { days: KEEP_DAYS.friends }), t('privacy.address', { days: KEEP_DAYS.logs }), t('privacy.problem'), t('privacy.report', { days: KEEP_DAYS.reports }), Boolean(settings.push) && t('privacy.push')],
     [t('privacy.sees'), t('privacy.venue'), t('privacy.hosts'), Boolean(settings.google) && t('privacy.google', { name }), Boolean(settings.stripe) && t('privacy.stripe'),
       (settings.addresses || Boolean(settings.mapTiles)) && t('privacy.map'), Boolean(settings.push) && t('privacy.push_sees')],
     [t('privacy.long'), t('privacy.until'), t('privacy.backups', { days: KEEP_DAYS.backups })],
@@ -37,7 +37,7 @@ function useTerms(): Part[] {
     [t('terms.account'), t('terms.account_text', { age: ACCOUNT_MIN_AGE }), t('terms.account_bars')],
     [t('terms.deposit'), t('terms.deposit_amount'), t('terms.deposit_bill'), t('terms.deposit_cancel'), t('terms.deposit_change'), t('terms.deposit_late'), t('terms.deposit_venue'), t('terms.deposit_rules')],
     [t('terms.place'), t('terms.place_text'), t('terms.place_promise')],
-    [t('terms.fair'), t('terms.fair_text')],
+    [t('terms.fair'), t('terms.fair_text'), t('terms.report'), t('terms.offline')],
     [t('terms.wrong'), t('terms.wrong_text', { name })],
   ];
 }

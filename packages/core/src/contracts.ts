@@ -263,7 +263,42 @@ export interface RealWorld {
   /** New venues waiting for somebody at the company to look at them. Only for operators. */
   newVenues(): Promise<VenueToReview[]>;
   review(venueId: string, verdict: 'approve' | 'decline', reason?: string): Promise<VenueToReview[]>;
+  /** Anybody may say that something is wrong with a place, also without an account. */
+  report(venueId: string, input: ReportInput): Promise<void>;
+  /** What is waiting for an answer, and what is offline. Only for operators, like the next two. */
+  reported(): Promise<ReportedVenue[]>;
+  judge(venueId: string, verdict: ReportVerdict, reason?: string): Promise<ReportedVenue[]>;
+  /** Every guest who is still coming gets everything back. */
+  callOffAll(venueId: string): Promise<ReportedVenue[]>;
 }
+
+/** It is not there, something is not true, it should not be shown to anybody, it belongs to somebody else, or none of these. */
+export const REPORT_REASONS = ['gone', 'untrue', 'unfit', 'mine', 'other'] as const;
+export type ReportReason = (typeof REPORT_REASONS)[number];
+
+/** What somebody says is wrong with a place. */
+export interface ReportInput {
+  reason: ReportReason;
+  text: string;
+  /** For somebody without an account who wants to hear what came of it. */
+  email?: string;
+}
+
+/** A place that people said something about, or that is offline. For whoever runs the site. */
+export interface ReportedVenue {
+  id: string;
+  name: string;
+  kind: VenueKind;
+  area: string;
+  town: string;
+  state: VenueState;
+  /** Guests who are still coming. */
+  bookings: number;
+  reports: { reason: ReportReason; text: string; from: string | null; createdAt: string }[];
+}
+
+/** Leave it as it is, hide it from guests, or show it to them again. */
+export type ReportVerdict = 'fine' | 'offline' | 'online';
 
 /** What broke in somebody's browser. */
 export interface Problem {

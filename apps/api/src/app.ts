@@ -249,7 +249,7 @@ export async function makeApp(s: Services, mailer: Mailer): Promise<FastifyInsta
       const regions = await users.regionsOf(user.id);
       const notices = await Promise.all(regions.map((r) => s.dbs.region(r).query('SELECT kind, venue_name, created_at FROM notices WHERE user_id = $1 ORDER BY created_at', [user.id])));
       return reply.header('content-disposition', `attachment; filename="${BRAND.slug}-my-data.json"`)
-        .send({ account: user, reservations: await bookings.list(user), notices: notices.flatMap((n) => n.rows), devices: await s.push.of(user.id) });
+        .send({ account: user, reservations: await bookings.list(user), notices: notices.flatMap((n) => n.rows), devices: await s.push.of(user.id), reports: await s.reports.of(user) });
     });
     v1.put('/me/device', { schema: { tags: ['guest'], body: S.device, description: 'Where to reach this browser while the app is closed, and about what. With neither of the two it is forgotten.' } }, async (request, reply) => {
       if (await s.push.save((await me(request)).id, request.body)) void s.push.greet(request.body).catch((error: unknown) => request.log.warn(error));
@@ -316,6 +316,11 @@ export async function makeApp(s: Services, mailer: Mailer): Promise<FastifyInsta
     v1.get('/join/:token', { schema: { tags: ['guest'], ...joining } }, async (request) => bookings.invitation(request.params.token, request.headers['x-friend']));
     v1.put('/join/:token', { schema: { tags: ['guest'], ...joining, body: S.answer }, config: { rateLimit: { max: 30, timeWindow: '1 minute' } } },
       async (request) => bookings.answer(request.params.token, request.headers['x-friend'], request.body));
+    v1.post('/venues/:id/report', { schema: { tags: ['guest'], ...one, body: S.report, description: 'Something is wrong with a place. Works without an account.' }, config: { rateLimit: { max: 10, timeWindow: '10 minutes', keyGenerator: (r: FastifyRequest) => `report:${addressOf(r)}` } } },
+      async (request, reply) => {
+        await s.reports.add(request.params.id, request.userId ? await me(request) : null, request.body);
+        return reply.code(204).send();
+      });
     v1.post('/waitlist', { schema: { tags: ['guest'], body: S.wait } }, async (request, reply) => {
       await bookings.wait(await me(request), request.body);
       return reply.code(204).send();
@@ -404,6 +409,18 @@ export async function makeApp(s: Services, mailer: Mailer): Promise<FastifyInsta
     v1.post('/operator/venues/:id', { preHandler: operator, schema: { tags: ['operator'], params: z.object({ id: S.id }), body: S.verdict } }, async (request) => {
       await partners.decide(request.params.id, request.body.verdict, request.body.reason);
       return partners.waiting();
+    });
+
+    v1.get('/operator/reports', { preHandler: operator, schema: { tags: ['operator'], description: 'Places that somebody said something about, and places that are offline.' } }, async () => s.reports.open());
+    const about = { params: z.object({ id: S.id }) };
+    v1.post('/operator/reports/:id', { preHandler: operator, schema: { tags: ['operator'], ...about, body: S.judgement } }, async (request) => {
+      await s.reports.judge(request.params.id, request.body.verdict, request.body.reason);
+      return s.reports.open();
+    });
+    v1.post('/operator/reports/:id/call-off', { preHandler: operator, schema: { tags: ['operator'], ...about, description: 'Calls off every booking that is still to come, at a place that is offline. The guests get everything back.' } }, async (request) => {
+      if (!(await s.reports.open()).some((v) => v.id === request.params.id && v.state === 'offline')) throw new SentoError('not_allowed_now', 'Take the place offline first');
+      await bookings.callOffAll(request.params.id);
+      return s.reports.open();
     });
 
     // ── Payments ─────────────────────────────────────────────────────────────

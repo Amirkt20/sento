@@ -184,7 +184,7 @@ export function VenueApp({ follow }: { follow?: Viewing | null }) {
       </nav>
       {/* Figures have nothing to press, so without a stop of its own the keyboard could not scroll them. */}
       <main className="scroller" tabIndex={page === 'insights' ? 0 : undefined} key={page === 'new' || page === 'check' ? page : `${page}${venueId}`}>
-        {current && current.state !== 'open' && page !== 'new' && page !== 'check' ? <p className="notice-box in-review"><Icon name="clock" size={20} /><span>{t(current.state === 'new' ? 'host.in_review' : 'host.declined')}</span></p> : null}
+        {current && current.state !== 'open' && page !== 'new' && page !== 'check' ? <p className="notice-box in-review"><Icon name="clock" size={20} /><span>{t(current.state === 'new' ? 'host.in_review' : current.state === 'offline' ? 'host.offline' : 'host.declined')}</span></p> : null}
         {session.isPending || !markets.length ? <Loading /> : page === 'check' && api.real ? <ToCheck real={api.real} />
           : page === 'new' ? <NewVenueForm market={markets[0]!} onCancel={() => setPage('tonight')} onDone={(id) => (setChosen(id), setPage('tonight'))} />
             : venueId ? <Safe><Console venueId={venueId} role={current!.role} tab={page as Tab} focus={follow?.venueId === venueId ? follow! : null} /></Safe>

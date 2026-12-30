@@ -511,6 +511,7 @@ export class Bookings {
         await tx.query(`UPDATE reservations SET guest_id = NULL, guest_name = '', note = '', diets = '{}', occasion = NULL, guests = '[]', invite = NULL WHERE guest_id = $1`, [user.id]);
         await tx.query('DELETE FROM notices WHERE user_id = $1', [user.id]);
         await tx.query('DELETE FROM waitlist WHERE guest_id = $1', [user.id]);
+        await tx.query('UPDATE reports SET user_id = NULL, email = NULL WHERE user_id = $1 OR email = $2', [user.id, user.email]);
         await tx.query('DELETE FROM venue_members WHERE user_id = $1', [user.id]);
         await tx.query('DELETE FROM idempotency WHERE user_id = $1', [user.id]);
       });
@@ -616,6 +617,17 @@ export class Bookings {
     for (let day = from; day <= to; day = addDays(day, 1)) if (!closedOn(closed, day)) throw new SentoError('not_allowed_now', `The venue is open on ${day}`);
     const { rows } = await this.d.dbs.forId(venueId).query<{ id: string }>(
       `SELECT id FROM reservations WHERE venue_id = $1 AND business_date BETWEEN $2 AND $3 AND source = 'app' AND status = 'confirmed' ORDER BY starts_at`, [venueId, from, to]);
+    return this.callOffEach(venueId, rows);
+  }
+
+  /** Everybody who is still coming to a place that turned out not to be what it said. */
+  async callOffAll(venueId: string): Promise<number> {
+    const { rows } = await this.d.dbs.forId(venueId).query<{ id: string }>(
+      `SELECT id FROM reservations WHERE venue_id = $1 AND source = 'app' AND status = 'confirmed' AND starts_at > $2 AND NOT sample ORDER BY starts_at`, [venueId, new Date(this.d.now())]);
+    return this.callOffEach(venueId, rows);
+  }
+
+  private async callOffEach(venueId: string, rows: readonly { id: string }[]): Promise<number> {
     let done = 0;
     for (const { id } of rows) {
       done += await this.callOff(venueId, id).then(() => 1, (error: unknown) => {

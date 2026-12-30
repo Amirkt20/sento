@@ -284,6 +284,41 @@ test('an owner opens a new bar, the operator lets it in, a colleague joins, and 
   expect([...owner.problems, ...colleague.problems, ...boss.problems]).toEqual([]);
 });
 
+test('somebody says that a place is not real, and the operator takes it offline and lets it back in', async ({ browser }) => {
+  const { page: visitor, problems } = await newPage(browser);
+  await visitor.goto('/venue/eu_kaneelhuis');
+  await visitor.getByRole('button', { name: 'Something wrong here?' }).click();
+  const sheet = visitor.getByRole('dialog', { name: 'What is wrong here?' });
+  await expect(sheet.getByRole('button', { name: 'Tell us' })).toBeDisabled();
+  await sheet.getByRole('button', { name: 'It does not exist, or it has closed' }).click();
+  await sheet.getByLabel('What did you see?').fill('There is a bike shop at this address.');
+  await sheet.getByLabel('Your email address, if you want an answer').fill('neighbour@example.com');
+  await fine(visitor, 'Report a place');
+  await sheet.getByRole('button', { name: 'Tell us' }).click();
+  await expect(visitor.locator('.messages')).toContainText('you hear from us');
+
+  const boss = await newPage(browser, { width: 1100, height: 860 });
+  await signIn(boss.page, OPERATOR, '/venue-app');
+  await boss.page.getByRole('button', { name: 'To check' }).click();
+  const place = boss.page.locator('.to-check', { hasText: 'There is a bike shop at this address.' });
+  await expect(place).toContainText('neighbour@example.com');
+  await fine(boss.page, 'What people told us');
+  await place.getByRole('button', { name: 'Take it offline' }).click();
+  const sure = boss.page.getByRole('dialog');
+  await expect(sure.getByRole('button', { name: 'Take it offline' })).toBeDisabled();
+  await sure.getByLabel('Why').fill('It is a bike shop.');
+  await sure.getByRole('button', { name: 'Take it offline' }).click();
+  await expect(boss.page.getByText('Offline. Guests do not see it.')).toBeVisible();
+  await visitor.reload();
+  await expect(visitor.getByRole('button', { name: 'Sign up with email' })).toBeVisible();
+
+  await boss.page.getByRole('button', { name: 'Show it again' }).click();
+  await expect(boss.page.getByRole('heading', { name: 'Nothing to check' })).toBeVisible();
+  await visitor.reload();
+  await expect(visitor.getByRole('button', { name: 'Something wrong here?' })).toBeVisible();
+  expect([...problems, ...boss.problems]).toEqual([]);
+});
+
 test('somebody with a link looks around first, and finds their table again after signing up', async ({ browser }) => {
   const { page, problems } = await newPage(browser);
   await page.goto('/venue/eu_rookrund');

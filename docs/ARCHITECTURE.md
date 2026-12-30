@@ -196,6 +196,9 @@ launch.
   one ever turns up, that sign-in ends: somebody has a copy.
 - A new venue is seen by nobody but its own people until the operator of the site has looked it up and
   let it in. Until then it has little room for pictures, so that nobody can use the site as a free disk.
+- Anybody can say that something is wrong with a place, with or without an account, which European law asks of
+  every site where others put things online. The operator can take the place offline and call off its bookings,
+  its owners hear why, and whoever told us hears what came of it.
 - A picture is judged by its first bytes, not by its name, and is never sent as anything but a picture.
 - Google sign-in takes an address back from anybody who registered it with a
   password before, because Google proves who owns it and a sign-up form does not.
@@ -226,4 +229,5 @@ If one screen breaks, the others stay (`Safe`), and the page tells the server wh
 - **Shared links on the large set-up.** Where the server also sends the page, a chat shows the name of
   the place or the invitation that a link leads to. Behind CloudFront the page is a plain file, so every
   link shows the same picture.
-- **Moderating** names, menus, offers and pictures after a venue has been let in.
+- **Reading along.** Once a venue has been let in, nobody looks at its texts and pictures before guests see them.
+  Somebody has to report them.

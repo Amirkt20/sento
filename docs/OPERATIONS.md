@@ -137,6 +137,7 @@ the previous version working: add first, use it, and remove in a later deploy.
 | Errors in the log | The log group of that region, for example `/sento-eu/server`. A failed refund or payout is retried for ever, more and more slowly; the message says why. |
 | Requests answered with a server error, or slow | Is a database near its largest size? Then the log. |
 | Servers that do not answer | The last deploy, then the log |
+| An email that somebody reported a place | The venue app, under **To check**. Look at the page of the place. Leave it, or take it offline and say why. If it was never real, call off its bookings there: the guests get everything back. |
 | An email that a refund came back | The guest's bank did not take it, and the money is in your Stripe balance again. Ask the guest for another account. |
 | Database near its largest size | Raise `database_max`. If one region stays busy, plan to split it. |
 | A page broke in somebody’s browser | The log line has the page, the message and where in the code. It came from outside, so read it as a hint, not as a fact. |

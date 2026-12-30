@@ -1,8 +1,8 @@
 import type pg from 'pg';
-import { businessDate, KEEP_DAYS, MINUTE, SentoError, type Notice } from '@sento/core';
+import { businessDate, KEEP_DAYS, MINUTE, SentoError, type Notice, type ReportVerdict } from '@sento/core';
 import { NOBODY } from './config.ts';
 import type { Sender } from './letter.ts';
-import { letterFor, mailFor, newVenueMail, refundFailedMail, senderOf, Undeliverable, verdictMail, type Mailer } from './mail.ts';
+import { answerMail, letterFor, mailFor, newVenueMail, offlineMail, refundFailedMail, reportMail, senderOf, Undeliverable, verdictMail, type Mailer } from './mail.ts';
 import { relayOutbox } from './outbox.ts';
 import { accountFor } from './payments.ts';
 import { newsFor, type News } from './push.ts';
@@ -30,7 +30,7 @@ class Later extends Error {
 }
 
 /** After this many tries it is let go. For a mail that takes about a day, because the pauses grow to an hour. A notification is about now. Money is never let go. */
-const TRIES: Partial<Record<JobKind, number>> = { notify: 35, new_venue: 35, verdict: 35, refund_failed: 35, push: 6, news: 6 };
+const TRIES: Partial<Record<JobKind, number>> = { notify: 35, new_venue: 35, verdict: 35, report: 35, judged: 35, refund_failed: 35, push: 6, news: 6 };
 
 interface Round {
   /** Do not wait any longer: there is something to do. */
@@ -77,6 +77,12 @@ function every(ms: number, work: () => Promise<boolean | void>, failed: (error: 
       return loop;
     },
   };
+}
+
+/** One old address does not keep the others from hearing it. What may work later comes first, so that it is tried again. */
+function allOf(sent: PromiseSettledResult<unknown>[]): void {
+  const failures = sent.flatMap((x): unknown[] => (x.status === 'rejected' ? [x.reason] : []));
+  if (failures.length) throw failures.find((e) => !(e instanceof Undeliverable)) ?? failures[0];
 }
 
 export class Worker {
@@ -183,9 +189,22 @@ export class Worker {
         const { venueId, verdict, reason } = job.payload as { venueId: string; verdict: 'approve' | 'decline'; reason: string };
         const mail = verdictMail((await this.s.venues.get(venueId)).name, verdict, reason, this.sender);
         const sent = await Promise.allSettled((await this.s.partners.ownersOf(venueId)).map((owner, i) => this.mailer.send({ to: owner.email, ...mail, key: `${venueId}-${job.id}-${i}` })));
-        // One owner's old address does not keep the others from hearing it.
-        const failures = sent.flatMap((x): unknown[] => (x.status === 'rejected' ? [x.reason] : []));
-        if (failures.length) throw failures.find((e) => !(e instanceof Undeliverable)) ?? failures[0];
+        return allOf(sent);
+      }
+      case 'report': {
+        const to = this.s.config.OPERATOR_EMAIL;
+        const venue = (await this.s.reports.open()).find((v) => v.id === job.payload.venueId && v.reports.length);
+        if (to === NOBODY || !venue) return;
+        return this.mailer.send({ to, ...reportMail(venue, this.sender), key: `${venue.id}-${job.id}` });
+      }
+      case 'judged': {
+        const { venueId, verdict, reason, to } = job.payload as { venueId: string; verdict: ReportVerdict; reason: string; to: string[] };
+        const { name } = await this.s.venues.get(venueId);
+        const owners = verdict === 'fine' ? [] : (await this.s.partners.ownersOf(venueId)).map((o) => o.email);
+        return allOf(await Promise.allSettled([
+          ...to.map((email) => this.mailer.send({ to: email, ...answerMail(name, verdict, this.sender), key: `${venueId}-${job.id}-${email}` })),
+          ...owners.map((email) => this.mailer.send({ to: email, ...offlineMail(name, verdict === 'offline', reason, this.sender), key: `${venueId}-${job.id}-owner-${email}` })),
+        ]));
       }
     }
   }
@@ -246,6 +265,7 @@ export class Worker {
     await pool.query('DELETE FROM waitlist WHERE business_date < $1', [businessDate(this.s.now() - 2 * 86_400_000, 'UTC')]);
     // Friends' names and diets were for one evening. A month later nobody needs them.
     await pool.query(`UPDATE reservations SET guests = '[]', invite = NULL WHERE invite IS NOT NULL AND starts_at < now() - make_interval(days => $1)`, [KEEP_DAYS.friends]);
+    await pool.query('DELETE FROM reports WHERE done_at < now() - make_interval(days => $1)', [KEEP_DAYS.reports]);
     await this.s.photos.tidy(pool);
     await this.s.dbs.directory.query('DELETE FROM refresh_tokens WHERE expires_at < now()');
     await this.s.dbs.directory.query('DELETE FROM password_resets WHERE expires_at < now()');

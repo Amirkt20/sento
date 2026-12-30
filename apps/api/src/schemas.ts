@@ -1,7 +1,7 @@
 import {
-  DIETS, DRINKS, hoursMakeSense, MOODS, PHOTO_LIMIT, SERVICE_KEYS, TABLE_FEATURES, TASTES, VENUE_FEATURES,
+  DIETS, DRINKS, hoursMakeSense, MOODS, PHOTO_LIMIT, REPORT_REASONS, SERVICE_KEYS, TABLE_FEATURES, TASTES, VENUE_FEATURES,
   type Answer, type ChangeInput, type Closure, type DiscoverQuery, type Floor, type GuestProfile, type HoldInput, type MenuSection, type NewVenue, type Offer, type PayInput,
-  type Problem, type PushDevice, type SpecialDay, type VenueSettings, type WaitInput,
+  type Problem, type PushDevice, type ReportInput, type SpecialDay, type VenueSettings, type WaitInput,
 } from '@sento/core';
 import { z } from 'zod';
 import { isCarrier } from './push.ts';
@@ -132,6 +132,10 @@ export const newVenue = z.object({
   name, kind, marketId: id, area: text(80).min(1), town: text(80).min(1), registration: text(20).min(1), location: latLng, tastes, drinks, moods,
   tableService: z.boolean(), counterService: z.boolean(), floors: z.array(floor).min(1).max(12),
 }) satisfies z.ZodType<NewVenue>;
+
+export const report = z.object({ reason: z.enum(REPORT_REASONS), text: text(1000).default(''), email: email.optional() })
+  .refine((r) => r.reason !== 'other' || r.text.length > 0, 'Say what it is') satisfies z.ZodType<ReportInput>;
+export const judgement = z.object({ verdict: z.enum(['fine', 'offline', 'online']), reason: text(500).default('') });
 
 export const verdict = z.object({ verdict: z.enum(['approve', 'decline']), reason: text(500).default('') });
 export const checkIn = z.object({ code: z.string().trim().min(1).max(80) });

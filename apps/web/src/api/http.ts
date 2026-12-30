@@ -243,6 +243,10 @@ export function httpApi({ base = '', approve }: Options = {}): SentoApi {
       resetPassword: (link, password) => start(call('POST', '/auth/reset', { token: link, password })),
       newVenues: () => call('GET', '/operator/venues'),
       review: (id, verdict, reason) => call('POST', `/operator/venues/${id}`, { verdict, reason }),
+      report: (id, input) => call('POST', `/venues/${id}/report`, input),
+      reported: () => call('GET', '/operator/reports'),
+      judge: (id, verdict, reason) => call('POST', `/operator/reports/${id}`, { verdict, reason }),
+      callOffAll: (id) => call('POST', `/operator/reports/${id}/call-off`),
     },
   };
 

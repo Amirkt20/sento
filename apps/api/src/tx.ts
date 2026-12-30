@@ -2,7 +2,7 @@ import type pg from 'pg';
 import type { LiveEvent, Minor, Notice } from '@sento/core';
 import { newId, regionOf, type Db } from './db.ts';
 
-export type JobKind = 'refund' | 'refund_failed' | 'transfer' | 'chase' | 'notify' | 'push' | 'news' | 'remind' | 'new_venue' | 'verdict';
+export type JobKind = 'refund' | 'refund_failed' | 'transfer' | 'chase' | 'notify' | 'push' | 'news' | 'remind' | 'new_venue' | 'verdict' | 'report' | 'judged';
 export type Account = 'processor' | 'deposits' | 'fees' | `venue:${string}`;
 
 export const channelFor = {

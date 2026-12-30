@@ -1,5 +1,5 @@
 import { createTransport } from 'nodemailer';
-import { BRAND, calendarFile, formatMoney, freeCancelUntil, toLocal, type GuestReservation, type Market, type Notice, type VenueToReview } from '@sento/core';
+import { BRAND, calendarFile, formatMoney, freeCancelUntil, toLocal, type GuestReservation, type Market, type Notice, type ReportedVenue, type ReportReason, type ReportVerdict, type VenueToReview } from '@sento/core';
 import { siteOf, type Config } from './config.ts';
 import { write, type Letter, type Sender } from './letter.ts';
 
@@ -177,6 +177,34 @@ export const refundFailedMail = (r: GuestReservation, amount: number, guest: { e
     note: `Booking ${r.id}`, why: RUNS_IT,
   }, sender);
 };
+
+const SAID: Record<ReportReason, string> = {
+  gone: 'It does not exist, or it has closed', untrue: 'Something on its page is not true', unfit: 'It shows something that should not be there', mine: 'It uses a picture or text of somebody else', other: 'Something else',
+};
+
+export const reportMail = (v: ReportedVenue, sender: Sender): Written => write({
+  subject: `Somebody reported ${v.name}`, peek: SAID[v.reports[0]!.reason], title: `Somebody reported ${v.name}`,
+  body: [`${v.name}, ${v.area}, ${v.town}.`, ...v.reports.slice(0, 5).map((r) => `${SAID[r.reason]}.${r.text ? ` They write: ${r.text}` : ''}`), 'Look at it, and decide whether guests should see this place. Whoever wrote hears what came of it.'],
+  button: { text: 'Look at it', link: `${sender.web}/venue-app` }, why: RUNS_IT,
+}, sender);
+
+/** For whoever told us. The law wants them to hear what we decided. */
+export const answerMail = (name: string, verdict: ReportVerdict, sender: Sender): Written => write({
+  subject: `What you told us about ${name}`, title: `What you told us about ${name}`,
+  ...(verdict === 'offline'
+    ? { peek: 'Guests do not see it any more.', body: [`We have looked at it, and guests do not see ${name} any more. Thank you for telling us.`] }
+    : { peek: 'We have looked at it.', body: [`We have looked at it, and found nothing that breaks our rules. So ${name} stays as it is.`, 'Do you see that differently, or do you know more? Answer this email.'] }),
+  why: 'You get this because you told us that something is wrong with this place.',
+}, sender);
+
+/** For the owners. Why, what it means, and what they can do about it. */
+export const offlineMail = (name: string, offline: boolean, reason: string, sender: Sender): Written => write({
+  subject: offline ? `${name} is offline` : `${name} is back online`, title: offline ? `${name} is offline` : `${name} is back online`,
+  ...(offline
+    ? { peek: 'Guests do not see it any more.', body: [`We have taken ${name} offline. Guests do not see it any more, and nobody can book a table there.`, ...(reason ? [reason] : []), 'Guests who have booked still come, unless you hear from us that we called them off.', 'Do you think that we are wrong, or have you put it right? Answer this email.'] }
+    : { peek: 'Guests can book again.', body: [`Guests can see ${name} again, and book a table.`, ...(reason ? [reason] : [])], button: { text: 'See your evening', link: `${sender.web}/venue-app` } }),
+  why: `You get this because you look after ${name}.`,
+}, sender);
 
 export const newVenueMail = (v: Pick<VenueToReview, 'name' | 'area' | 'town' | 'registration'>, sender: Sender): Written => write({
   subject: `New place to check: ${v.name}, ${v.town}`, peek: `KVK ${v.registration}. Guests do not see it yet.`, title: 'A new place to check',
