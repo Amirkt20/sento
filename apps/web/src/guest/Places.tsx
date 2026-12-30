@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
-import type { LatLng, Place } from '@sento/core';
+import { largestFirst, type LatLng, type Place } from '@sento/core';
 import { useApi } from '../api/context.tsx';
 import { useFormats, useText } from '../i18n/index.tsx';
 import { doorOf, findAddresses, hasAddresses, type Address, type Door } from '../map/address.ts';
@@ -48,9 +48,11 @@ export function PlaceSearch({ label, onPick, keep = false }: { label: string; on
       const near = book.suggest(text, 6).map(ofPlace);
       setList(near);
       setAt(0);
-      if (!hasAddresses()) return;
+      // "Utrecht" is the town and 35 the start of a postcode. The land registry would add whatever street is there.
+      const whole = book.find(text);
+      if (!hasAddresses() || /^\d+$/.test(text.trim()) || (whole && whole.name === whole.town)) return;
       const timer = setTimeout(() => void findAddresses(text, stop.signal).then((more) => {
-        if (!stop.signal.aborted && more.length) setList([...near.slice(0, 3), ...more.map(ofAddress)]);
+        if (!stop.signal.aborted && more.length) setList([...near.slice(0, 3), ...largestFirst(more, book).slice(0, 5).map(ofAddress)]);
       }), 220);
       stop.signal.addEventListener('abort', () => clearTimeout(timer));
     }, () => setList([]));

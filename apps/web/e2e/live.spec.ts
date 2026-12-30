@@ -653,19 +653,31 @@ test('streets and addresses come from the land registry, when it answers', async
       tiles.push(route.request().url());
       return route.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64') });
     });
-    // Exactly what the service says for these two questions.
+    // What the service says for these three questions, of the first one a part.
     await p.context().route('https://api.pdok.nl/**', (route) => {
-      const what = new URL(route.request().url()).pathname.split('/').pop()!;
+      const url = new URL(route.request().url());
+      const what = url.pathname.split('/').pop()!;
       asked.push(what);
-      const doc = what === 'reverse' ? { weergavenaam: 'Vrijthof 15, 6211LD Maastricht', id: 'adr-f071c08b21d710b3f6b4cb5b7e704ecd' }
-        : { weergavenaam: 'Damrak 1, 1012LG Amsterdam', id: 'adr-8f4d573be765b4c80dd635ba73747903', centroide_ll: 'POINT(4.89803846 52.37714446)' };
-      return route.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ response: { numFound: 1, docs: [doc] } }) });
+      const docs = what === 'reverse' ? [{ weergavenaam: 'Vrijthof 15, 6211LD Maastricht', id: 'adr-f071c08b21d710b3f6b4cb5b7e704ecd' }]
+        : url.searchParams.get('q') === 'dam' ? [
+          { weergavenaam: 'Dam, Alblasserdam', id: 'weg-40a8f14fc13522705e6bf9154cac47cf', centroide_ll: 'POINT(4.66002005 51.86053124)' },
+          { weergavenaam: 'Dam, Amsterdam', id: 'weg-ab6df5babb15e466f3699b5d2c22e110', centroide_ll: 'POINT(4.89304433 52.37297089)' },
+          { weergavenaam: 'Dam, Middelburg', id: 'weg-5b7d790a6135518aa8e80c4b5f429a2d', centroide_ll: 'POINT(3.61912309 51.50076955)' },
+        ] : [{ weergavenaam: 'Damrak 1, 1012LG Amsterdam', id: 'adr-8f4d573be765b4c80dd635ba73747903', centroide_ll: 'POINT(4.89803846 52.37714446)' }];
+      return route.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ response: { numFound: docs.length, docs } }) });
     });
   });
   await page.locator('.place-button').click();
   await expect.poll(() => tiles.length).toBeGreaterThan(3);
   expect(tiles[0]).toMatch(/^https:\/\/service\.pdok\.nl\/brt\/achtergrondkaart\/wmts\/v2_0\/grijs\/EPSG:3857\/\d+\/\d+\/\d+\.png$/);
-  await page.getByRole('combobox', { name: 'Where from?' }).fill('damrak 1');
+  const from = page.getByRole('combobox', { name: 'Where from?' });
+  // They signed up in Utrecht, and that is a town we know.
+  await page.waitForTimeout(400);
+  expect(asked).toEqual([]);
+  // The same street in three towns: the one that most people mean is the first.
+  await from.fill('dam');
+  await expect(page.getByRole('option', { name: /^Dam/ }).filter({ has: page.locator('b', { hasText: /^Dam$/ }) })).toHaveText([/Amsterdam/, /Middelburg|Alblasserdam/, /Middelburg|Alblasserdam/]);
+  await from.fill('damrak 1');
   await page.getByRole('option', { name: 'Damrak 1' }).click();
   await page.getByRole('button', { name: 'Start from here' }).click();
   await expect(page.locator('.place-button')).toContainText('Amsterdam');

@@ -28,11 +28,12 @@ async function ask(what: string, query: Record<string, string>, signal?: AbortSi
   return response?.docs ?? [];
 }
 
-/** Nothing when the service cannot be reached: towns and postcodes still work without it. */
+/** Streets and addresses that start with what somebody has typed so far. Nothing when the service cannot be reached: towns and postcodes still work without it. */
 export async function findAddresses(text: string, signal: AbortSignal): Promise<Address[]> {
-  if (!enabled || text.trim().length < 4) return [];
+  if (!enabled || text.trim().length < 3) return [];
   try {
-    const found = await ask('free', { q: text, rows: '5', fq: 'type:(adres OR weg)', fl: 'id,weergavenaam,centroide_ll' }, signal);
+    // Only streets have an `openbareruimte_id`. To the service the exits of a motorway are roads too.
+    const found = await ask('suggest', { q: text, rows: '20', fq: 'type:(adres OR weg) AND openbareruimte_id:*', fl: 'id,weergavenaam,centroide_ll' }, signal);
     return found.flatMap((d) => {
       const point = /POINT\(([\d.]+) ([\d.]+)\)/.exec(d.centroide_ll ?? '');
       if (!d.id || !d.weergavenaam || !point) return [];

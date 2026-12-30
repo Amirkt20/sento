@@ -24,7 +24,7 @@ export interface PlaceBook {
   /** For the search box, the largest towns first. */
   suggest(text: string, limit?: number): Place[];
   /** The town whose postcode area is nearest. */
-  townAt(at: LatLng): Place;
+  townAt(at: LatLng): Place & { size: number };
   /** The largest towns, for labels on the map. */
   largest(limit: number): (Place & { size: number })[];
 }
@@ -70,8 +70,15 @@ export function placeBook(file: PlacesFile): PlaceBook {
         const d = distanceMetres(at, { lat: p[2], lng: p[3] });
         if (d < least) [best, least] = [p, d];
       }
-      return towns[best[1]]!.place;
+      const town = towns[best[1]]!;
+      return { ...town.place, size: town.size };
     },
     largest: (limit) => towns.slice(0, limit).map((t) => ({ ...t.place, size: t.size })),
   };
+}
+
+/** There is a Grote Markt in eighteen towns. Streets with the same name go in the order of their towns, the largest first, and all others stay where they are. */
+export function largestFirst<T extends { street: string; at: LatLng }>(found: readonly T[], book: Pick<PlaceBook, 'townAt'>): T[] {
+  const left = found.map((f) => ({ f, size: book.townAt(f.at).size })).sort((a, b) => b.size - a.size);
+  return found.map(({ street }) => left.splice(left.findIndex((l) => l.f.street === street), 1)[0]!.f);
 }

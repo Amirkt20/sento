@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   addressOf, ageOn, alcoholAccess, ambienceOf, aroundChair, arrivals, asOneTable, averageRating, bestChair, bookingCode, calendarFile, canJoin, chairsAt, canMove, cancelOutcome, checkFloors, dialOf, hoursMakeSense, isOn,
   collide, depositFor, distanceMetres, drinkingAge, entryAge, fits, formatMoney, graceEnds, houseSides, inSun, isRegistration, mealFor, menuFor,
-  middleOf, minutesTo, nearestOpenings, nextDay, offerOn, offersAhead, openings, overlaps, placeBook, placesOf, politeTime, postcodeOf, readWish, routeTo, score, seatsOf, serviceWindow, settleBill, sortRanked, splitBill,
+  largestFirst, middleOf, minutesTo, nearestOpenings, nextDay, offerOn, offersAhead, openings, overlaps, placeBook, placesOf, politeTime, postcodeOf, readWish, routeTo, score, seatsOf, serviceWindow, settleBill, sortRanked, splitBill,
   splitPlace, statementFile, stay, steadyRating, suggestAverage, sunAt, sunSpell, tableState, tidyContact, tidyJoined, toInstant, toLocal, travel, websiteOf, windowAt, windowsOn,
   type Claim, type DepositPolicy, type Floor, type FloorFixture, type FloorTable, type Offer, type ServiceHours, type StatementLine,
 } from '../src/index.ts';
@@ -517,7 +517,11 @@ describe('getting there', () => {
     expect(book.find('9999')).toBeNull();
     expect(book.suggest('62').map((p) => p.name)).toEqual(['6211', '6221', '6265']);
     expect(book.suggest('geer').map((p) => p.name)).toEqual(['Sint Geertruid']);
-    expect(book.townAt({ lat: 50.852, lng: 5.7 }).name).toBe('Maastricht');
+    expect(book.townAt({ lat: 50.852, lng: 5.7 })).toMatchObject({ name: 'Maastricht', size: 40 });
+    // The same street in three towns, and one that is nowhere else.
+    const [village, city, capital] = [{ lat: 50.79, lng: 5.76 }, { lat: 50.85, lng: 5.69 }, { lat: 52.08, lng: 4.31 }];
+    const found = [{ street: 'Markt', at: village }, { street: 'Markt', at: city }, { street: 'Marktweg', at: village }, { street: 'Markt', at: capital }];
+    expect(largestFirst(found, book).map((f) => [f.street, f.at])).toEqual([['Markt', capital], ['Markt', city], ['Marktweg', village], ['Markt', village]]);
   });
 });
 
