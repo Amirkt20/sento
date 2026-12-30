@@ -745,6 +745,17 @@ test.describe('both sides', () => {
     throw new Error(`Table ${label} is taken for two weeks`);
   };
 
+  test('daylight falls through the windows at lunch, and not on a winter evening', async ({ page }) => {
+    const { guest } = await open(page);
+    await guest.locator('.card', { hasText: 'Rook & Rund' }).locator('.card-main').click();
+    const light = guest.locator('.floor-plan :is(.sunbeam, .daylight)');
+    await expect(guest.locator('.floor-plan .fx-pane').first()).toBeVisible();
+    await expect(light).toHaveCount(0);
+    await guest.locator('.day-strip button').nth(3).click();
+    await guest.getByRole('button', { name: 'Lunch', exact: true }).click();
+    await expect(light.first()).toBeVisible();
+  });
+
   test('looks from the chair before choosing, and the owner sees the same while drawing the room', async ({ page }) => {
     const { guest, venue, problems } = await tour(page);
     await visit(guest, 'Rook & Rund');

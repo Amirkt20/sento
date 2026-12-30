@@ -111,7 +111,7 @@ function Sunlight({ floor, sun }: { floor: Floor; sun: Sun }) {
 
 export function Room({ floor, children, fixtureName, onBackground, sun }: {
   floor: Floor; children?: ReactNode; fixtureName?: (kind: FloorFixture['kind']) => string | undefined; onBackground?: () => void;
-  /** Where the sun stands. Without it the windows just look friendly. */
+  /** Where the sun stands. Without it the windows just look friendly, and after sunset nothing falls in. */
   sun?: Sun | null | undefined;
 }) {
   const id = useId().replaceAll(':', '');
@@ -128,7 +128,7 @@ export function Room({ floor, children, fixtureName, onBackground, sun }: {
       </defs>
       <rect width={W} height={H} rx="10" className={floor.outdoor ? 'floor-base outdoor' : 'floor-base'} onPointerDown={onBackground} />
       <rect width={W} height={H} rx="10" fill={`url(#p${id})`} pointerEvents="none" />
-      <g clipPath={`url(#c${id})`} pointerEvents="none">{sun && floor.north !== undefined ? <Sunlight floor={floor} sun={sun} /> : floor.fixtures.filter((f) => f.kind === 'window').map((f) => <Daylight key={f.id} item={f} />)}</g>
+      <g clipPath={`url(#c${id})`} pointerEvents="none">{sun && sun.altitude <= 0 ? null : sun && floor.north !== undefined ? <Sunlight floor={floor} sun={sun} /> : floor.fixtures.filter((f) => f.kind === 'window').map((f) => <Daylight key={f.id} item={f} />)}</g>
       {floor.outdoor ? null : <rect width={W} height={H} rx="10" className="outer-wall" />}
       {floor.fixtures.map((f) => (
         <g key={f.id} transform={`translate(${f.x} ${f.y}) rotate(${f.rot})`} pointerEvents="none"><FixtureArt item={f} name={fixtureName?.(f.kind)} /></g>
