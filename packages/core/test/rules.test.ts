@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ageOn, alcoholAccess, ambienceOf, arrivals, averageRating, bookingCode, calendarFile, canJoin, canMove, cancelOutcome, checkFloors,
+  ageOn, alcoholAccess, ambienceOf, arrivals, averageRating, bookingCode, calendarFile, canJoin, canMove, cancelOutcome, checkFloors, hoursMakeSense,
   collide, depositFor, distanceMetres, drinkingAge, entryAge, fits, formatMoney, graceEnds, houseSides, inSun, isRegistration, menuFor,
   middleOf, nearestOpenings, openings, overlaps, placeBook, readWish, score, seatsOf, serviceWindow, settleBill, sortRanked, splitBill,
-  splitPlace, stay, steadyRating, suggestAverage, sunAt, sunSpell, tableState, toInstant, toLocal, travel, windowAt,
+  splitPlace, stay, steadyRating, suggestAverage, sunAt, sunSpell, tableState, toInstant, toLocal, travel, windowAt, windowsOn,
   type Claim, type DepositPolicy, type Floor, type FloorTable, type ServiceHours,
 } from '../src/index.ts';
 
@@ -60,7 +60,7 @@ describe('time', () => {
 
   it('knows that half past midnight belongs to last night', () => {
     const at = toInstant('2027-01-02', '00:30', AMS);
-    expect(windowAt([dinner, late], at, AMS)?.date).toBe('2027-01-01');
+    expect(windowAt({ services: [dinner, late] }, at, AMS)?.date).toBe('2027-01-01');
   });
 });
 
@@ -131,13 +131,26 @@ describe('availability', () => {
 
   it('stays shut on the days it has closed, the first and the last one too', () => {
     const closed = [{ from: '2027-01-10', to: '2027-01-12', note: '' }];
-    const on = (date: string) => openings({ services: [dinner], closed, tables: floor().tables, claims: [], timeZone: AMS, date, party: 2, now: at('12:00') - 5 * 86_400_000 }).length;
+    const on = (date: string) => openings({ services: [dinner], special: undefined, closed, tables: floor().tables, claims: [], timeZone: AMS, date, party: 2, now: at('12:00') - 5 * 86_400_000 }).length;
     expect(['2027-01-09', '2027-01-10', '2027-01-11', '2027-01-12', '2027-01-13'].map(on)).toEqual([8, 0, 0, 0, 8]);
+  });
+
+  it('has one day with other hours, and the week stays as it is', () => {
+    const special = [{ date: '2027-01-11', note: 'One sitting', services: [{ ...dinner, opens: '17:00', lastSeating: '17:30', closes: '22:00', days: [] }, { ...late, enabled: false }] }];
+    const on = (date: string) => windowsOn({ services: [dinner, late], special }, date, AMS).map((w) => `${w.key} ${toLocal(w.opens, AMS).time} ${toLocal(w.lastSeating, AMS).time}`);
+    expect(['2027-01-08', '2027-01-11', '2027-01-15'].map(on)).toEqual([['dinner 18:00 21:30', 'late 20:00 00:30'], ['dinner 17:00 17:30'], ['dinner 18:00 21:30', 'late 20:00 00:30']]);
+    // The night before still ends when it always does.
+    expect(windowAt({ services: [late], special: [{ date: '2027-01-02', note: '', services: [{ ...late, opens: '23:00' }] }] }, toInstant('2027-01-02', '00:30', AMS), AMS)?.date).toBe('2027-01-01');
+  });
+  it('knows times that do not follow each other', () => {
+    const ok = (opens: string, lastSeating: string, closes: string) => hoursMakeSense({ opens, lastSeating, closes });
+    expect([ok('17:30', '21:30', '23:30'), ok('21:00', '01:30', '02:00'), ok('18:00', '18:00', '22:00')]).toEqual([true, true, true]);
+    expect([ok('17:30', '16:00', '23:30'), ok('17:30', '23:30', '23:00'), ok('12:00', '12:00', '12:00'), ok('12:00', '08:00', '11:00')]).toEqual([false, false, false, false]);
   });
 
   it('offers the free times nearest to the one asked for', () => {
     const all = openings({
-      services: [dinner], closed: undefined, tables: floor().tables, claims: [claim('18:00', '20:00')], timeZone: AMS,
+      services: [dinner], special: undefined, closed: undefined, tables: floor().tables, claims: [claim('18:00', '20:00')], timeZone: AMS,
       date: '2027-01-10', party: 2, now: at('12:00'),
     });
     expect(all).toHaveLength(8);

@@ -1,5 +1,5 @@
 import { arrivals, closedOn, MINUTE, windowsOn, type ServiceWindow } from './time.ts';
-import type { Closure, Floor, FloorTable, ServiceHours, ServiceKey } from './types.ts';
+import type { Closure, Floor, FloorTable, ServiceHours, ServiceKey, SpecialDay } from './types.ts';
 
 export type ClaimState = 'held' | 'booked' | 'seated' | 'blocked';
 
@@ -55,6 +55,7 @@ export type BookableTable = Pick<FloorTable, 'id' | 'seats' | 'minParty' | 'book
 
 export interface OpeningsQuery {
   services: ServiceHours[];
+  special: SpecialDay[] | undefined;
   closed: readonly Closure[] | undefined;
   tables: readonly BookableTable[];
   claims: readonly Pick<Claim, 'tableId' | 'from' | 'to'>[];
@@ -76,7 +77,7 @@ export function openings(q: OpeningsQuery): Opening[] {
     else taken.set(c.tableId, [c]);
   }
   const out: Opening[] = [];
-  for (const window of windowsOn(q.services, q.date, q.timeZone)) {
+  for (const window of windowsOn({ services: q.services, ...(q.special ? { special: q.special } : {}) }, q.date, q.timeZone)) {
     for (const at of arrivals(window)) {
       if (at < q.now) continue;
       const range = stay(window, at);

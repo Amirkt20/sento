@@ -372,6 +372,8 @@ export async function makeApp(s: Services, mailer: Mailer): Promise<FastifyInsta
       venue.put('/photos', { ...manager, schema: { tags: ['venue'], ...at, body: S.photos } }, async (r) => partners.savePhotos(r.params.id, r.body.photos));
       venue.get('/insights', { ...manager, schema: { tags: ['venue'], ...at } }, async (r) => bookings.insights(r.params.id));
       venue.put('/settings', { ...owner, schema: { tags: ['venue'], ...at, body: S.settings } }, async (r) => partners.saveSettings(r.params.id, r.body));
+      venue.put('/days', { ...manager, schema: { tags: ['venue'], ...at, body: S.specialDay, description: 'One day with hours of its own. The answer says how many guests have booked at a time that is not in them.' } }, async (r) => partners.setDay(r.params.id, r.body));
+      venue.delete('/days/:date', { ...manager, schema: { tags: ['venue'], params: z.object({ id: S.id, date: S.date }) } }, async (r) => partners.clearDay(r.params.id, r.params.date));
       venue.post('/closed', { ...manager, schema: { tags: ['venue'], ...at, body: S.closure, description: 'Shut for a run of days. Bookings that are there already still stand, and the answer says how many.' } },
         async (r) => partners.closeDays(r.params.id, r.body));
       venue.delete('/closed/:from', { ...manager, schema: { tags: ['venue'], params: z.object({ id: S.id, from: S.date }) } }, async (r) => partners.openDays(r.params.id, r.params.from));

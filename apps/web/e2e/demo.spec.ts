@@ -397,6 +397,33 @@ test.describe('both sides', () => {
     await expect(guest.getByRole('heading', { name: 'Closed that day' })).toBeVisible();
   });
 
+  test('one evening goes differently: one sitting, and guests see the time and the reason', async ({ page }) => {
+    const { guest, venue, problems } = await tour(page);
+    await visit(guest, 'Rook & Rund');
+    await venue.getByRole('button', { name: 'Settings' }).click();
+    await venue.getByRole('button', { name: 'Choose a day' }).click();
+    const form = venue.locator('.offer-form');
+    await form.getByLabel('Day', { exact: true }).fill('2027-01-10');
+    await form.getByLabel('What guests read, if you like').fill('Three courses, one sitting');
+    for (const meal of ['Lunch', 'Dinner']) await form.getByRole('switch', { name: meal }).click();
+    await expect(form.getByText('No meal at all? Then close on that day')).toBeVisible();
+    await expect(form.getByRole('button', { name: 'Save this day' })).toBeDisabled();
+    await form.getByRole('switch', { name: 'Dinner' }).click();
+    await form.getByLabel('Last table').fill('17:00');
+    await expect(form.getByRole('alert')).toContainText('The last table comes after you open');
+    await form.getByLabel('Opens').fill('17:00');
+    await form.getByRole('button', { name: 'Save this day' }).click();
+    await expect(venue.locator('.messages')).toContainText('Saved.');
+    await expect(venue.getByRole('listitem').filter({ hasText: 'Three courses, one sitting' })).toContainText('Dinner 17:00 to 23:30, last table 17:00');
+    await expect(guest.locator('.venue-block', { hasText: 'Opening hours' })).toContainText('Sun 10 Jan: Dinner 17:00 to 23:30, last table 17:00. Three courses, one sitting');
+    await guest.locator('.day-strip button').nth(2).click();
+    await expect(guest.getByText('Other hours on this day. Three courses, one sitting')).toBeVisible();
+    await expect(guest.locator('.time-strip button')).toHaveCount(1);
+    await venue.getByRole('button', { name: 'Usual hours on Sun 10 Jan' }).click();
+    await expect.poll(() => guest.locator('.time-strip button').count()).toBeGreaterThan(3);
+    expect(problems).toEqual([]);
+  });
+
   test('drawing the room: move, undo, refuse an overlap, publish', async ({ page }) => {
     const { guest, venue } = await tour(page);
     await visit(guest, 'Rook & Rund');

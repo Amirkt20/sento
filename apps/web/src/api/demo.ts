@@ -1,9 +1,9 @@
 import {
   addDays, answer, bookingCode, BRAND, businessDate, canAnswer, canArrive, canCallOff, canMarkNoShow, canMove, canSayLate, checkFloors, claimOf, closedOn, discoverAround,
   entryAge, fits, HOST, isActive, LATE_STEP_MINUTES, mayList, MINUTE, openings, openVenue, overlaps, owedAfterRebooking, planCancel, planChange, planHold,
-  seatingFor, SentoError, serviceWindow, settleBill, stay, tableOf, tablesOf, termsOf, toListed, toLocal, townCounts, venuePage, viewerOf, withoutDiets,
+  seatingFor, SentoError, settleBill, stay, tableOf, tablesOf, termsOf, toListed, toLocal, townCounts, venuePage, viewerOf, windowAt, windowsOn, withoutDiets,
   type Answer, type ChangeInput, type Claim, type Closure, type DiscoverQuery, type Floor, type FloorDay, type GuestProfile, type GuestReservation, type HoldInput, type Invitation, type LiveEvent,
-  type MenuSection, type Minor, type NewVenue, type Notice, type Offer, type Opening, type PayInput, type Photo, type Reservation, type SentoApi, type ServiceKey, type Session,
+  type MenuSection, type Minor, type NewVenue, type Notice, type Offer, type Opening, type PayInput, type Photo, type Reservation, type SentoApi, type ServiceKey, type Session, type SpecialDay,
   type Venue, type VenueDay, type VenueInsights, type VenueKind, type VenueSettings, type WaitInput,
 } from '@sento/core';
 import { MARKETS, marketById, sampleInsights, sampleReservations, sampleVenues, seeded } from '@sento/seed';
@@ -312,8 +312,8 @@ export class DemoWorld {
       const [market, now] = [marketById(query.marketId), this.now()];
       const known = new Map<string, Opening[]>();
       const day = (id: string) => {
-        const { services, closed, floors } = this.venue(id);
-        return openings({ services, closed, tables: tablesOf(floors), claims: this.claims(id, query.date), timeZone: market.timeZone, date: query.date, party: query.party, now });
+        const { services, special, closed, floors } = this.venue(id);
+        return openings({ services, special, closed, tables: tablesOf(floors), claims: this.claims(id, query.date), timeZone: market.timeZone, date: query.date, party: query.party, now });
       };
       const nearby = { venues: [...this.venues.values()].map(toListed), openings: (id: string) => known.get(id) ?? known.set(id, day(id)).get(id)! };
       return discoverAround({ market, viewer: viewerOf(this.profile), query, now }, () => nearby);
@@ -490,8 +490,7 @@ export class DemoWorld {
       const venue = this.venue(venueId);
       const market = marketById(venue.marketId);
       const table = tablesOf(venue.floors).find((t) => t.id === tableId);
-      const hours = venue.services.find((s) => s.key === service);
-      const window = hours ? serviceWindow(hours, date, market.timeZone) : null;
+      const window = windowsOn(venue, date, market.timeZone).find((w) => w.key === service);
       if (!table || !window) throw new SentoError('not_found');
       const now = this.now();
       const start = Math.max(window.opens, Math.min(now, window.lastSeating));
@@ -546,6 +545,13 @@ export class DemoWorld {
       const venue = this.change(id, { closed: [...(this.venue(id).closed ?? []).filter((c) => c.from !== days.from), days].sort((a, b) => a.from.localeCompare(b.from)) });
       return { venue, bookings: this.host.booked(id, days).length };
     },
+    setDay: (id: string, day: SpecialDay): { venue: Venue; outside: number } => {
+      const venue = this.change(id, { special: [...(this.venue(id).special ?? []).filter((s) => s.date !== day.date), day].sort((a, b) => a.date.localeCompare(b.date)) });
+      const { timeZone } = marketById(venue.marketId);
+      const booked = [...this.bookings.values()].filter((r) => r.venueId === id && r.source === 'app' && r.status === 'confirmed' && businessDate(r.startsAt, timeZone) === day.date);
+      return { venue, outside: booked.filter((r) => !windowAt(venue, Date.parse(r.startsAt), timeZone)).length };
+    },
+    clearDay: (id: string, date: string): Venue => this.change(id, { special: (this.venue(id).special ?? []).filter((s) => s.date !== date) }),
     openDays: (id: string, from: string): Venue => this.change(id, { closed: (this.venue(id).closed ?? []).filter((c) => c.from !== from) }),
     callOffDays: (id: string, days: Pick<Closure, 'from' | 'to'>): { calledOff: number } => {
       const all = this.host.booked(id, days);
@@ -644,6 +650,8 @@ export function demoApi(world: DemoWorld, side: 'guest' | 'venue'): SentoApi {
     saveSettings: async (id, settings) => host.saveSettings(id, settings),
     closeDays: async (id, days) => host.closeDays(id, days),
     openDays: async (id, from) => host.openDays(id, from),
+    setDay: async (id, day) => host.setDay(id, day),
+    clearDay: async (id, date) => host.clearDay(id, date),
     callOffDays: async (id, days) => host.callOffDays(id, days),
     uploadPhoto: async (_venue, picture) => {
       const image = await createImageBitmap(picture);

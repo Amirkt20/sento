@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import {
   addDays, answer, BOOK_DAYS, bookingCode, BRAND, businessDate, canAnswer, canArrive, canCallOff, canMarkNoShow, canMove, canSayLate, checkEntryAge, claimOf, closedOn, entryAge, HOST, LATE_STEP_MINUTES, MINUTE, planCancel, planChange, planHold,
-  planStay, seatingFor, SentoError, serviceWindow, settleBill, stay, tableOf, tablesOf, toLocal, withoutDiets,
+  planStay, seatingFor, SentoError, settleBill, stay, tableOf, tablesOf, toLocal, windowsOn, withoutDiets,
   type Answer, type ChangeInput, type Closure, type DepositPolicy, type DepositStatus, type Diet, type GuestReservation, type HoldInput, type Invitation, type Market, type Minor, type Notice, type Occasion, type PayInput, type Reservation,
   type ReservationSource, type ReservationStatus, type ServiceKey, type TableGuest, type Venue, type VenueDay, type VenueInsights, type WaitInput,
 } from '@sento/core';
@@ -434,8 +434,7 @@ export class Bookings {
   async wait(user: User, input: WaitInput): Promise<void> {
     const venue = await this.d.venues.forGuest(input.venueId, user.id);
     const market = await this.d.market(venue.marketId);
-    const hours = venue.services.find((s) => s.key === input.service);
-    const window = hours ? serviceWindow(hours, input.date, market.timeZone) : null;
+    const window = windowsOn(venue, input.date, market.timeZone).find((w) => w.key === input.service);
     if (!window || window.lastSeating < this.d.now() || window.opens > this.d.now() + (BOOK_DAYS + 1) * 1440 * MINUTE) throw new SentoError('not_allowed_now');
     if (closedOn(venue.closed, input.date)) throw new SentoError('closed_that_day', 'The venue is closed that day');
     checkEntryAge(venue, market, user.birthDate, input.date);
@@ -646,8 +645,7 @@ export class Bookings {
     const venue = await this.d.venues.get(venueId);
     const market = await this.d.market(venue.marketId);
     const table = tablesOf(venue.floors).find((t) => t.id === tableId);
-    const hours = venue.services.find((s) => s.key === service);
-    const window = hours ? serviceWindow(hours, date, market.timeZone) : null;
+    const window = windowsOn(venue, date, market.timeZone).find((w) => w.key === service);
     if (!table || !window) throw new SentoError('not_found', 'No such table or meal');
     const now = this.d.now();
     const sitting = source === 'walk_in' && now >= window.opens;

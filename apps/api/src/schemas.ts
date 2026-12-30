@@ -1,7 +1,7 @@
 import {
-  DIETS, DRINKS, MOODS, PHOTO_LIMIT, SERVICE_KEYS, TABLE_FEATURES, TASTES, VENUE_FEATURES,
+  DIETS, DRINKS, hoursMakeSense, MOODS, PHOTO_LIMIT, SERVICE_KEYS, TABLE_FEATURES, TASTES, VENUE_FEATURES,
   type Answer, type ChangeInput, type Closure, type DiscoverQuery, type Floor, type GuestProfile, type HoldInput, type MenuSection, type NewVenue, type Offer, type PayInput,
-  type Problem, type PushDevice, type VenueSettings, type WaitInput,
+  type Problem, type PushDevice, type SpecialDay, type VenueSettings, type WaitInput,
 } from '@sento/core';
 import { z } from 'zod';
 import { isCarrier } from './push.ts';
@@ -106,7 +106,8 @@ export const offer = z.object({
 const hours = z.object({
   key: service, enabled: z.boolean(), opens: time, closes: time, lastSeating: time, turnMinutes: z.number().int().min(0).max(600),
   days: z.array(z.number().int().min(0).max(6)).max(7),
-});
+}).refine((h) => !h.enabled || hoursMakeSense(h), 'The times do not follow each other');
+const meals = z.array(hours).min(1).max(SERVICE_KEYS.length).refine((all) => new Set(all.map((x) => x.key)).size === all.length, 'The same meal is listed twice');
 export const settings = z.object({
   about: text(1000), averagePerGuest: money, minAge: z.number().int().min(0).max(99),
   features: list(z.enum(VENUE_FEATURES), VENUE_FEATURES.length), diets,
@@ -115,11 +116,13 @@ export const settings = z.object({
     byService: z.partialRecord(service, money).optional(),
     graceMinutes: z.number().int().min(5).max(120), freeCancelHours: z.number().int().min(0).max(336), refundIfRebooked: z.boolean(),
   }),
-  services: z.array(hours).min(1).max(SERVICE_KEYS.length),
-}).refine((s) => new Set(s.services.map((x) => x.key)).size === s.services.length, 'The same meal is listed twice') satisfies z.ZodType<VenueSettings>;
+  services: meals,
+}) satisfies z.ZodType<VenueSettings>;
 
 const bytes = (n: number) => z.string().regex(/^[\w-]{1,200}$/).refine((s) => Buffer.from(s, 'base64url').length === n, `Not ${n} bytes`);
 export const device = z.object({ endpoint: z.string().max(1000).refine(isCarrier, 'Not where a browser gets its messages'), p256dh: bytes(65), auth: bytes(16), guest: z.boolean(), venue: z.boolean() }) satisfies z.ZodType<PushDevice>;
+
+export const specialDay = z.object({ date, note: text(80).default(''), services: meals.refine((all) => all.some((x) => x.enabled), 'A day without any meal is a closed day') }) satisfies z.ZodType<SpecialDay>;
 
 /** A year at a time is enough for anybody. */
 export const closure = z.object({ from: date, to: date, note: text(80).default('') })

@@ -1,6 +1,6 @@
 import {
-  checkFloors, openVenue, PHOTO_LIMIT, SentoError, tablesOf, toLocal,
-  type Closure, type Market, type Floor, type Member, type MenuSection, type NewVenue, type Offer, type Photo, type Venue, type VenueBalance, type VenueRole, type VenueSettings, type VenueToReview,
+  checkFloors, openVenue, PHOTO_LIMIT, SentoError, tablesOf, toLocal, windowAt,
+  type Closure, type Market, type Floor, type Member, type MenuSection, type NewVenue, type Offer, type Photo, type SpecialDay, type Venue, type VenueBalance, type VenueRole, type VenueSettings, type VenueToReview,
 } from '@sento/core';
 import { newId, regionOf, type Databases, type Db } from './db.ts';
 import { accountFor, type PaymentProvider } from './payments.ts';
@@ -119,6 +119,25 @@ export class Partners {
 
   openDays(venueId: string, from: string): Promise<Venue> {
     return this.edit(venueId, ({ closed = [] }) => ({ closed: closed.filter((c) => c.from !== from) }));
+  }
+
+  /** Whoever has booked at a time that is no longer in the hours still comes. The venue hears how many that are. */
+  async setDay(venueId: string, day: SpecialDay): Promise<{ venue: Venue; outside: number }> {
+    const { timeZone } = await this.d.market((await this.d.venues.get(venueId)).marketId);
+    const today = toLocal(this.d.now(), timeZone).date;
+    if (day.date < today) throw new SentoError('invalid', 'This day has passed');
+    const venue = await this.edit(venueId, ({ special = [] }) => {
+      const others = special.filter((s) => s.date >= today && s.date !== day.date);
+      if (others.length >= 50) throw new SentoError('no_room', 'Too many days with other hours');
+      return { special: [...others, day].sort((a, b) => a.date.localeCompare(b.date)) };
+    });
+    const { rows } = await this.d.dbs.forId(venueId).query<{ starts_at: Date }>(
+      `SELECT starts_at FROM reservations WHERE venue_id = $1 AND business_date = $2 AND source = 'app' AND status = 'confirmed'`, [venueId, day.date]);
+    return { venue, outside: rows.filter((r) => !windowAt(venue, r.starts_at.getTime(), timeZone)).length };
+  }
+
+  clearDay(venueId: string, date: string): Promise<Venue> {
+    return this.edit(venueId, ({ special = [] }) => ({ special: special.filter((s) => s.date !== date) }));
   }
 
   saveFloors(venueId: string, floors: Floor[]): Promise<Venue> {

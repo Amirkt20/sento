@@ -10,6 +10,7 @@ import { FloorPlan, type Look } from '../floor/FloorPlan.tsx';
 import { useFormats, useText } from '../i18n/index.tsx';
 import { useTitle } from '../ui/arrive.ts';
 import { glide } from '../ui/calm.ts';
+import { useHoursText } from '../ui/hours.ts';
 import { Icon } from '../ui/Icon.tsx';
 import { Button, Chip, Empty, IconButton, Loading, Segmented, Stepper, useExplain, useRun, useSay } from '../ui/kit.tsx';
 import { NotifyOffer } from '../ui/Notify.tsx';
@@ -155,16 +156,17 @@ export function TablePicker({ venue, at: startAt, onLook, onJoin, change }: { ve
   }, [day.data, mine]);
   const now = useNow(60_000);
   const all = useMemo(
-    () => (day.data ? openings({ services: venue.services, closed: venue.closed, tables: tablesOf(day.data.floors), claims, timeZone: market.timeZone, date, party, now }) : []),
-    [day.data, claims, venue.services, venue.closed, date, party, market.timeZone, now],
+    () => (day.data ? openings({ services: venue.services, special: venue.special, closed: venue.closed, tables: tablesOf(day.data.floors), claims, timeZone: market.timeZone, date, party, now }) : []),
+    [day.data, claims, venue.services, venue.special, venue.closed, date, party, market.timeZone, now],
   );
   const why = closedOn(venue.closed, date)?.note;
+  const special = all.length ? venue.special?.find((s) => s.date === date) : undefined;
   const target = wanted ?? toInstant(date, plan.time, market.timeZone);
   const chosen: Opening | null = all.find((o) => o.at === wanted) ?? nearestOpenings(all, target, 1)[0] ?? [...all].sort((a, b) => Math.abs(a.at - target) - Math.abs(b.at - target))[0] ?? null;
   const services = [...new Set(all.map((o) => o.service))];
   const service = chosen?.service ?? services[0];
   const times = all.filter((o) => o.service === service);
-  const window = chosen ? windowAt(venue.services, chosen.at, market.timeZone) : null;
+  const window = chosen ? windowAt(venue, chosen.at, market.timeZone) : null;
   const range = window && chosen ? stay(window, chosen.at) : null;
   const stateOf = (table: FloorTable) => (range ? tableState(table, claims, range, party) : 'closed');
   const tables = floors.flatMap((fl) => fl.tables);
@@ -202,7 +204,7 @@ export function TablePicker({ venue, at: startAt, onLook, onJoin, change }: { ve
 
   const nextFree = table && (state === 'taken' || state === 'held')
     ? all.find((o) => {
-      const w = windowAt(venue.services, o.at, market.timeZone);
+      const w = windowAt(venue, o.at, market.timeZone);
       return w && chosen && o.at > chosen.at && tableState(table, claims, stay(w, o.at), party) === 'free';
     }) ?? null
     : null;
@@ -240,6 +242,7 @@ export function TablePicker({ venue, at: startAt, onLook, onJoin, change }: { ve
       {change ? null : <h2>{t('picker.title')}</h2>}
       <div className="picker-party"><span>{t('picker.party')}</span><Stepper label={t('picker.party')} value={party} min={change?.least ?? 1} max={12} onChange={(n) => (setParty(n), change || setTableId(null))} /></div>
       {change && !change.anyDay ? null : <DayStrip value={date} today={plan.today} onChange={(d) => (setDate(d), setWanted(null), setTableId(null))} />}
+      {special ? <p className="sun-line"><Icon name="clock" size={18} /><span>{t('special.guest')}{special.note ? <span dir="auto"> {special.note}</span> : null}</span></p> : null}
       {services.length > 1 ? (
         <Segmented<ServiceKey> label={t('picker.service')} value={service!} options={services.map((s) => ({ value: s, label: t(`service.${s}`) }))}
           onChange={(s) => {
@@ -325,6 +328,7 @@ export function VenueScreen({ id, at, profile, onLook, onJoin }: { id: string; a
   const f = useFormats();
   const nav = useNav();
   const api = useApi();
+  const hoursText = useHoursText();
   const venue = useVenue(id);
   useTitle(venue.data?.name);
   if (venue.isPending) return <Loading />;
@@ -333,6 +337,7 @@ export function VenueScreen({ id, at, profile, onLook, onJoin }: { id: string; a
   const hours = v.services.filter((s) => s.enabled && s.days.length);
   const today = toLocal(api.now(), v.market.timeZone).date;
   const shut = (v.closed ?? []).filter((c) => c.to >= today).slice(0, 4);
+  const special = (v.special ?? []).filter((s) => s.date >= today && !closedOn(v.closed, s.date)).slice(0, 4);
   /** "Tue to Sun", or the days one by one when they do not follow each other. Nothing when it is all of them. */
   const daysText = (days: number[]): string => {
     const week = [1, 2, 3, 4, 5, 6, 0].filter((d) => days.includes(d));
@@ -363,6 +368,7 @@ export function VenueScreen({ id, at, profile, onLook, onJoin }: { id: string; a
         <ul className="ticks">{v.features.map((x) => <li key={x}><Icon name="check" size={17} />{t(`feature.${x}`)}</li>)}{v.diets.map((x) => <li key={x}><Icon name="check" size={17} />{t(`diet.${x}`)}</li>)}</ul></section>
       <section className="venue-block"><h2>{t('venue.hours')}</h2>
         <dl className="hours">{hours.map((s) => <div key={s.key}><dt>{t(`service.${s.key}`)}</dt><dd>{clock(s.opens)}–{clock(s.closes)}<small>{f.parts(daysText(s.days), t('venue.last', { time: clock(s.lastSeating) }))}</small></dd></div>)}</dl>
+        {special.map((s) => <p key={s.date} className="hint"><b>{f.day(s.date, today)}</b>: <span dir="auto">{[hoursText(s.services), s.note].filter(Boolean).join('. ')}</span></p>)}
         {shut.map((c) => <p key={c.from} className="hint">{t('venue.closed', { days: c.from === c.to ? f.day(c.from, today) : t('offer.range', { from: f.day(c.from, today), to: f.day(c.to, today) }) })} <span dir="auto">{c.note}</span></p>)}</section>
       </div>
     </div>

@@ -112,6 +112,15 @@ export interface Closure {
   note: string;
 }
 
+/** One day with hours of its own, such as New Year's Eve. What the week says does not count then. Local calendar date. */
+export interface SpecialDay {
+  date: string;
+  /** For each meal that there is. Its `days` do not matter. */
+  services: ServiceHours[];
+  /** Guests read this. May be empty. */
+  note: string;
+}
+
 export interface DepositPolicy {
   mode: 'per_guest' | 'per_table' | 'none';
   amount: Minor;
@@ -195,6 +204,7 @@ export interface Venue {
   services: ServiceHours[];
   /** Missing as long as there is nothing in it. */
   closed?: Closure[];
+  special?: SpecialDay[];
   deposit: DepositPolicy;
   look: VenueLook;
   floors: Floor[];

@@ -216,6 +216,8 @@ export function httpApi({ base = '', approve }: Options = {}): SentoApi {
     saveOffer: (id, offer) => call('PUT', venue(id, '/offers'), offer),
     removeOffer: (id, offer) => call('DELETE', venue(id, `/offers/${encodeURIComponent(offer)}`)),
     saveSettings: (id, settings) => call('PUT', venue(id, '/settings'), settings),
+    setDay: (id, day) => call('PUT', venue(id, '/days'), day),
+    clearDay: (id, date) => call('DELETE', venue(id, `/days/${date}`)),
     closeDays: (id, days) => call('POST', venue(id, '/closed'), days),
     openDays: (id, from) => call('DELETE', venue(id, `/closed/${from}`)),
     callOffDays: (id, days) => call('POST', venue(id, '/closed/call-off'), days),

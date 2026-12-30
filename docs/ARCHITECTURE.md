@@ -226,6 +226,4 @@ If one screen breaks, the others stay (`Safe`), and the page tells the server wh
 - **Shared links on the large set-up.** Where the server also sends the page, a chat shows the name of
   the place or the invitation that a link leads to. Behind CloudFront the page is a plain file, so every
   link shows the same picture.
-- **Other hours for one day.** A venue can close for a day or a holiday, but New Year's Eve with
-  one sitting at six still means changing the hours and changing them back.
 - **Moderating** names, menus, offers and pictures after a venue has been let in.

@@ -17,6 +17,7 @@ import { NotifySwitch } from '../ui/Notify.tsx';
 import { shrink } from '../ui/picture.ts';
 import { QrCode } from '../ui/QrCode.tsx';
 import { ClosedSection } from './Closed.tsx';
+import { goodHours, MealHours, SpecialSection } from './Hours.tsx';
 import { parseAmount } from './Tonight.tsx';
 
 interface TabProps {
@@ -315,27 +316,10 @@ export function SettingsTab({ venue, market }: TabProps) {
         <div className="pair"><span>{t('set.age')}</span><Stepper label={t('set.age')} min={0} max={30} value={s.minAge} show={(n) => (n === 0 ? t('set.any_age') : t('set.from_age', { n }))} onChange={(minAge) => set({ minAge })} /></div>
       </section>
       <section><h3>{t('set.hours')}</h3>
-        {s.services.map((x) => (
-          <div key={x.key} className="service-edit">
-            <Switch on={x.enabled} onChange={(enabled) => setService(x.key, { enabled })} label={t(`service.${x.key}`)} />
-            {x.enabled ? (
-              <>
-                <div className="three-fields">
-                  <Field label={t('set.opens')}>{(fid) => <input id={fid} type="time" step={1800} value={x.opens} onChange={(e) => e.target.value && setService(x.key, { opens: e.target.value })} />}</Field>
-                  <Field label={t('set.last')}>{(fid) => <input id={fid} type="time" step={1800} value={x.lastSeating} onChange={(e) => e.target.value && setService(x.key, { lastSeating: e.target.value })} />}</Field>
-                  <Field label={t('set.closes')}>{(fid) => <input id={fid} type="time" step={1800} value={x.closes} onChange={(e) => e.target.value && setService(x.key, { closes: e.target.value })} />}</Field>
-                </div>
-                <div className="weekdays" role="group" aria-label={t('set.days')}>{[1, 2, 3, 4, 5, 6, 0].map((d) => (
-                  <button key={d} type="button" aria-pressed={x.days.includes(d)} aria-label={f.weekday(d, 'long')} onClick={() => setService(x.key, { days: toggled(x.days, d).sort() })}>{f.weekday(d, 'short')}</button>
-                ))}</div>
-                {x.days.length ? null : <p className="hint">{t('set.no_days')}</p>}
-                <Segmented label={t('set.turn')} value={String(x.turnMinutes)} onChange={(v) => setService(x.key, { turnMinutes: Number(v) })} options={[...new Set([60, 90, 120, 150, x.turnMinutes, 0])].filter((n) => n > 0).sort((a, b) => a - b).concat(0).map((n) => ({ value: String(n), label: n === 0 ? t('set.whole') : t('minutes', { n }) }))} />
-              </>
-            ) : null}
-          </div>
-        ))}
+        {s.services.map((x) => <MealHours key={x.key} meal={x} week onChange={(patch) => setService(x.key, patch)} />)}
         {missing.length ? <div className="chips">{missing.map((k) => <Chip key={k} icon="plus" onClick={() => set({ services: [...s.services, { key: k, enabled: true, opens: k === 'late' ? '21:00' : k === 'breakfast' ? '08:00' : k === 'lunch' ? '12:00' : '17:30', closes: k === 'late' ? '01:00' : k === 'breakfast' ? '11:30' : k === 'lunch' ? '15:30' : '23:00', lastSeating: k === 'late' ? '23:30' : k === 'breakfast' ? '10:30' : k === 'lunch' ? '14:00' : '21:30', turnMinutes: 90, days: [0, 1, 2, 3, 4, 5, 6] }] })}>{t(`service.${k}`)}</Chip>)}</div> : null}
       </section>
+      <SpecialSection venue={venue} market={market} />
       <ClosedSection venue={venue} market={market} />
       {real ? <section><NotifySwitch side="venue" /></section> : null}
       <section><Field label={t('set.about')}>{(fid) => <textarea id={fid} rows={3} maxLength={300} dir="auto" value={s.about} onChange={(e) => set({ about: e.target.value })} />}</Field>
@@ -344,7 +328,7 @@ export function SettingsTab({ venue, market }: TabProps) {
       <PhotosSection venue={venue} />
       {real ? <OwnPage venue={venue} /> : null}
       {real ? <OwnerSections venue={venue} real={real} /> : null}
-      <div className="save-bar" data-on={s !== start || undefined}><Button busy={busy} disabled={s === start} onClick={() => run(async () => {
+      <div className="save-bar" data-on={s !== start || undefined}><Button busy={busy} disabled={s === start || !goodHours(s.services)} onClick={() => run(async () => {
         await save.mutateAsync(s);
         say(t('set.saved', { price: f.money(sample, market.currency) }), 'good');
       })}>{t('set.save')}</Button></div>

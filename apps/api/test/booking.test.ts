@@ -299,6 +299,34 @@ describe('a venue that cannot have its guest after all', () => {
     expect((await callOffAll(SATURDAY, SATURDAY)).body.error.code).toBe('not_allowed_now');
   });
 
+  it('can have other hours for one day: that evening goes by them, and it hears who had booked at another time', async () => {
+    const [guest, late, owner] = [await w.join(), await w.join(), await makeOwner(w)];
+    const SATURDAY = '2027-01-09';
+    const base = '/partner/venues/eu_rookrund';
+    const venue = (await owner.call<Venue>('GET', base)).body;
+    const services = venue.services.map((s) => (s.key === 'dinner' ? { ...s, opens: '18:00', lastSeating: '18:00', closes: '22:00' } : { ...s, enabled: false }));
+    await w.book(guest, { startsAt: evening('18:00', SATURDAY) });
+    await w.book(late, { startsAt: evening('20:00', SATURDAY) });
+    const put = (day: object) => owner.call<{ venue: Venue; outside: number; error: { code: string } }>('PUT', `${base}/days`, day);
+    const done = await put({ date: SATURDAY, note: 'One sitting', services });
+    expect([done.status, done.body.outside, done.body.venue.special]).toEqual([200, 1, [{ date: SATURDAY, note: 'One sitting', services }]]);
+    // Guests see it, and can only come when it is open.
+    expect((await guest.call<VenuePage>('GET', '/venues/eu_rookrund')).body.special).toMatchObject([{ date: SATURDAY, note: 'One sitting' }]);
+    const third = tableFor(w.venue('eu_rookrund'), 2, 1);
+    const other = await w.join();
+    expect((await w.hold(other, { tableId: third, startsAt: evening('19:00', SATURDAY) })).body.error.code).toBe('invalid');
+    expect((await other.call('POST', '/waitlist', { venueId: 'eu_rookrund', date: SATURDAY, service: 'lunch', party: 2 })).body.error.code).toBe('not_allowed_now');
+    expect((await w.hold(other, { tableId: third, startsAt: evening('18:00', SATURDAY) })).status).toBe(200);
+    // Whoever had booked at eight still has their table.
+    expect((await owner.call<VenueDay>('GET', `${base}/day?date=${SATURDAY}`)).body.reservations.filter((r) => r.status === 'confirmed').map((r) => r.startsAt)).toEqual([evening('18:00', SATURDAY), evening('20:00', SATURDAY)]);
+    // A day without a meal is a closed day, times have to follow each other, and yesterday is over.
+    expect((await put({ date: SATURDAY, services: services.map((s) => ({ ...s, enabled: false })) })).body.error.code).toBe('invalid');
+    expect((await put({ date: SATURDAY, services: [{ ...services[0]!, enabled: true, opens: '18:00', lastSeating: '17:00', closes: '22:00' }] })).body.error.code).toBe('invalid');
+    expect((await put({ date: '2027-01-07', services })).body.error.code).toBe('invalid');
+    expect((await owner.call<Venue>('DELETE', `${base}/days/${SATURDAY}`)).body.special).toEqual([]);
+    expect((await w.hold(other, { tableId: third, startsAt: evening('19:00', SATURDAY) })).status).toBe(200);
+  });
+
   it('cannot shut in the past or back to front, and forgets days that are over', async () => {
     const owner = await makeOwner(w, 'eu_stilleuur');
     const shut = (from: string, to = from, note = '') => owner.call<{ venue: Venue; error: { code: string } }>('POST', '/partner/venues/eu_stilleuur/closed', { from, to, note });

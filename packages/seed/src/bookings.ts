@@ -29,7 +29,7 @@ export function sampleReservations(venue: Venue, market: Market, date: string): 
   const rnd = seeded(`${venue.id}|${date}`);
   const out: Reservation[] = [];
   const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
-  for (const window of windowsOn(venue.services, date, market.timeZone)) {
+  for (const window of windowsOn(venue, date, market.timeZone)) {
     const slots = arrivals(window);
     const fill = BUSY[weekday]! * (window.key === 'dinner' || window.key === 'late' ? 1 : 0.6) * (venue.ratingSum / venue.ratingCount / 4.6);
     for (const table of venue.floors.flatMap((f) => f.tables)) {

@@ -4,7 +4,7 @@ import type { Reason, SortKey } from './ranking.ts';
 import type { Answer } from './invitation.ts';
 import type {
   Closure, DepositPolicy, Diet, Drink, Floor, FloorTable, GuestProfile, LatLng, Market, MenuSection, Minor, Mood, Occasion, Offer, Photo,
-  Reservation, ServiceHours, ServiceKey, TableGuest, Taste, Venue, VenueFeature, VenueKind, VenueLook, VenueState,
+  Reservation, ServiceHours, ServiceKey, SpecialDay, TableGuest, Taste, Venue, VenueFeature, VenueKind, VenueLook, VenueState,
 } from './types.ts';
 
 // The shape of every request and answer. The browser demo, the HTTP client and
@@ -387,6 +387,10 @@ export interface SentoApi {
   closeDays(venueId: string, days: Closure): Promise<{ venue: Venue; bookings: number }>;
   /** Open again on the days that began on this date. */
   openDays(venueId: string, from: string): Promise<Venue>;
+  /** Gives one day hours of its own. Says how many guests have booked at a time that is not in them: they still come. */
+  setDay(venueId: string, day: SpecialDay): Promise<{ venue: Venue; outside: number }>;
+  /** That day goes by the week again. */
+  clearDay(venueId: string, date: string): Promise<Venue>;
   /** Call off every booking between two days, both included, that are closed. Says how many. */
   callOffDays(venueId: string, days: Pick<Closure, 'from' | 'to'>): Promise<{ calledOff: number }>;
   /** Stores a picture. It shows up once it is in the venue's photos or in an offer. */

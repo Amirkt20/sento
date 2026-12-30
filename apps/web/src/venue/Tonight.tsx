@@ -106,7 +106,7 @@ export function Tonight({ venue, market, mayClose, focus }: { venue: Venue; mark
   const checkIn = useAction((api, value: string) => api.checkIn(venue.id, value), REFRESH);
   const take = useAction((api, input: { table: string; source: 'walk_in' | 'phone' | 'block' }) => api.takeTable(venue.id, input.table, date, current!, input.source), REFRESH);
 
-  const windows = useMemo(() => windowsOn(venue.services, date, market.timeZone), [venue.services, date, market.timeZone]);
+  const windows = useMemo(() => windowsOn(venue, date, market.timeZone), [venue, date, market.timeZone]);
   const running = windows.find((w) => w.closes > now) ?? windows.at(-1);
   const current = windows.some((w) => w.key === service) ? service : running?.key ?? null;
   // Follow the evening: when the date in the demo jumps, so does this screen.

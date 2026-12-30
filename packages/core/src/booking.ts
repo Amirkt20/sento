@@ -6,7 +6,7 @@ import { tablesOf } from './floor.ts';
 import { tableOf } from './invitation.ts';
 import { isActive } from './reservation.ts';
 import { BOOK_DAYS } from './rules.ts';
-import { businessDate, closedOn, MINUTE, SLOT_MINUTES, toLocal, windowAt } from './time.ts';
+import { businessDate, closedOn, MINUTE, SLOT_MINUTES, toLocal, windowAt, type Hours } from './time.ts';
 import type {
   Market, DepositPolicy, DepositStatus, FloorTable, Minor, Reservation, ReservationStatus, ServiceKey, Venue,
 } from './types.ts';
@@ -33,7 +33,7 @@ export function checkEntryAge(venue: Venue, market: Market, birthDate: string | 
 export function planStay(args: { venue: Venue; market: Market; input: ChangeInput; now: number }): HoldPlan {
   const { venue, market, input, now } = args;
   const startsAt = Date.parse(input.startsAt);
-  const window = Number.isFinite(startsAt) ? windowAt(venue.services, startsAt, market.timeZone) : null;
+  const window = Number.isFinite(startsAt) ? windowAt(venue, startsAt, market.timeZone) : null;
   if (!window || (startsAt - window.opens) % (SLOT_MINUTES * MINUTE) !== 0) {
     throw new SentoError('invalid', 'The venue does not seat guests at that time');
   }
@@ -152,10 +152,10 @@ export function canCallOff(r: Pick<Reservation, 'status' | 'source'>): boolean {
   return r.status === 'confirmed' && r.source === 'app';
 }
 
-export function claimOf(r: Reservation, venue: Pick<Venue, 'services'>, market: Pick<Market, 'timeZone'>): Claim | null {
+export function claimOf(r: Reservation, venue: Hours, market: Pick<Market, 'timeZone'>): Claim | null {
   if (!isActive(r.status)) return null;
   const start = Date.parse(r.startsAt);
-  const window = windowAt(venue.services, start, market.timeZone);
+  const window = windowAt(venue, start, market.timeZone);
   const range = window?.turnMinutes === 0 ? stay(window, start) : { from: start, to: Date.parse(r.endsAt) };
   const state = r.source === 'block' ? 'blocked' : r.status === 'held' ? 'held' : r.status === 'seated' ? 'seated' : 'booked';
   return { tableId: r.tableId, ...range, state };

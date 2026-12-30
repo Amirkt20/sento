@@ -211,7 +211,7 @@ describe('the list', () => {
   const viewer: Viewer = { ...ANYONE, tastes: ['steak'], drinks: ['negroni'], moods: ['quiet'], birthDate: '1995-05-05' };
   const query: DiscoverQuery = { marketId: 'nl', near: AMSTERDAM, kind: 'restaurant', date: DAY, time: '19:30', party: 2, sort: 'match' };
   const free = (q: DiscoverQuery, when: number) => (id: string) =>
-    openings({ services: venue(id).services, closed: venue(id).closed, tables: tablesOf(venue(id).floors), claims: [], timeZone: nl.timeZone, date: q.date, party: q.party, now: when });
+    openings({ services: venue(id).services, special: venue(id).special, closed: venue(id).closed, tables: tablesOf(venue(id).floors), claims: [], timeZone: nl.timeZone, date: q.date, party: q.party, now: when });
   const run = (over: Partial<DiscoverQuery> = {}, who = viewer, within: number | null = 8000, when = now) => {
     const q = { ...query, ...over };
     return discover({ venues: listed, market: nl, viewer: who, query: q, now: when, within, openings: free(q, when) });
