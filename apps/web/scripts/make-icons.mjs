@@ -1,7 +1,7 @@
 // Draws the PNG icons and the pictures for the install window of a phone. Only needed when the logo or the screens change:
 //   npm run build:demo && node apps/web/scripts/make-icons.mjs
 // Needs a Chrome or Chromium: npx playwright install chromium, or CHROME_PATH=/usr/bin/google-chrome
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 import { preview } from 'vite';
@@ -23,6 +23,21 @@ for (const [svg, end] of [['icon.svg', ''], ['icon-venue.svg', '-venue']]) {
   await icon(svg, `icon${end}-maskable.png`, 512, { full: true, mark: 0.58 });
   await icon(svg, `apple-touch-icon${end}.png`, 180, { full: true });
 }
+
+// Safari, search engines and chats still ask for this one. It is a PNG with a few bytes in front that say how large it is.
+await icon('icon.svg', 'favicon.png', 48, { mark: 0.8 });
+const drawing = readFileSync(folder('favicon.png'));
+const head = Buffer.alloc(22);
+head.writeUInt16LE(1, 2); // a picture
+head.writeUInt16LE(1, 4); // one of them
+head.writeUInt8(48, 6);
+head.writeUInt8(48, 7);
+head.writeUInt16LE(1, 10);
+head.writeUInt16LE(32, 12);
+head.writeUInt32LE(drawing.length, 14);
+head.writeUInt32LE(head.length, 18);
+writeFileSync(folder('favicon.ico'), Buffer.concat([head, drawing]));
+rmSync(folder('favicon.png'));
 
 // What a phone or tablet shows before somebody installs the app: the preview, on an evening that never changes.
 mkdirSync(folder('screens'), { recursive: true });
