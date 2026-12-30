@@ -3,6 +3,7 @@ export * from './types.ts';
 export * from './time.ts';
 export * from './money.ts';
 export * from './geo.ts';
+export * from './statement.ts';
 export * from './sun.ts';
 export * from './calendar.ts';
 export * from './age.ts';

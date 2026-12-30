@@ -417,6 +417,24 @@ test('somebody with a link looks around first, and finds their table again after
   expect(problems).toEqual([]);
 });
 
+test('an owner saves the deposits of a month as a file for the books', async ({ browser }) => {
+  const { page, problems } = await newPage(browser, { width: 1000, height: 900 });
+  await signIn(page, OPERATOR, '/venue-app');
+  await page.locator('.host-venue select').selectOption({ label: 'Rook & Rund' });
+  await page.getByRole('button', { name: 'Settings' }).click();
+  const books = page.locator('section', { has: page.getByRole('heading', { name: 'For your books' }) });
+  // On the first days of a month the sample evenings are all in the one before.
+  if (new Date().getDate() < 3) await books.getByLabel('Month').selectOption({ index: 1 });
+  await expect(books.getByRole('status')).toContainText(/for you, from \d+ bookings/);
+  await fine(page, 'For the books');
+  const [file] = await Promise.all([page.waitForEvent('download'), books.getByRole('button', { name: 'Save as a spreadsheet' }).click()]);
+  expect(file.suggestedFilename()).toMatch(/^Rook & Rund 20\d\d-\d\d\.csv$/);
+  const [head, first] = readFileSync(await file.path(), 'utf8').split('\r\n');
+  expect(head).toBe('\ufeffDay;Time;Booking;Table;People;What happened;Total bill;Deposit;Paid at the table;Our fee;For you;Paid out on');
+  expect(first).toMatch(/^20\d\d-\d\d-\d\d;\d\d:\d\d;[A-Z0-9]{5};/);
+  expect(problems).toEqual([]);
+});
+
 test('one screen that breaks leaves the rest standing, and we hear about it', async ({ browser }) => {
   const { page } = await guest(browser);
   const told = page.waitForRequest((r) => r.url().endsWith('/v1/problems'));

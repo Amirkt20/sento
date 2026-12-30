@@ -27,6 +27,8 @@ export interface Formats {
   weekday: (day: number, style: 'short' | 'long') => string;
   /** 29 December 2026 */
   longDay: (date: string) => string;
+  /** December 2026, for "2026-12" */
+  longMonth: (month: string) => string;
   list: (items: string[]) => string;
   parts: (...items: string[]) => string;
   /** "12 min by bike" */
@@ -75,6 +77,7 @@ function build(lang: Lang): { t: Translate; f: Formats } {
     weekday: (day, style) => new Intl.DateTimeFormat(locale, { weekday: style, timeZone: 'UTC' }).format(Date.UTC(2026, 0, 4 + day)),
     shortDay: (date) => ({ weekday: weekday.format(new Date(`${date}T00:00:00Z`)), day: dayNumber.format(new Date(`${date}T00:00:00Z`)), month: month.format(new Date(`${date}T00:00:00Z`)) }),
     longDay: (date) => new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`)),
+    longMonth: (m) => new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${m}-01T00:00:00Z`)),
     list: (items) => joiner.format(items),
     parts: (...items) => items.filter(Boolean).join(', '),
     travel: (metres) => {

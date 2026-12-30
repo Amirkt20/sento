@@ -1,6 +1,6 @@
 import {
   checkFloors, openVenue, PHOTO_LIMIT, SentoError, tablesOf, toLocal, windowAt,
-  type Closure, type Market, type Floor, type Member, type MenuSection, type NewVenue, type Offer, type Photo, type SpecialDay, type Venue, type VenueBalance, type VenueRole, type VenueSettings, type VenueToReview,
+  type Closure, type Market, type Floor, type Member, type MenuSection, type NewVenue, type Offer, type Photo, type ReservationStatus, type SpecialDay, type Statement, type Venue, type VenueBalance, type VenueRole, type VenueSettings, type VenueToReview,
 } from '@sento/core';
 import { newId, regionOf, type Databases, type Db } from './db.ts';
 import { accountFor, type PaymentProvider } from './payments.ts';
@@ -271,5 +271,24 @@ export class Partners {
     const account = accountFor(this.d.payments, payout_account);
     const bank = account ? await this.d.payments.canReceive(account).then((yes) => (yes ? 'ready' : 'unfinished'), () => null) : 'missing';
     return { currency: market.currency, earned, paidOut, bank };
+  }
+
+  /** For the bookkeeper: every deposit that became the venue's, by the month of the evening that it was about. */
+  async statement(venueId: string, month: string): Promise<Statement> {
+    const { currency } = await this.d.market((await this.d.venues.get(venueId)).marketId);
+    const { rows } = await this.d.dbs.forId(venueId).query<{ starts_at: Date; code: string; table_label: string; party: number; status: ReservationStatus; bill_total: number | null; earned: number; fee: number; paid_out_at: Date | null }>(
+      `SELECT r.starts_at, r.code, r.table_label, r.party, r.status, r.bill_total,
+              COALESCE(-sum(l.amount) FILTER (WHERE l.account = $2 AND l.amount < 0), 0)::bigint AS earned, COALESCE(-sum(l.amount) FILTER (WHERE l.account = 'fees'), 0)::bigint AS fee,
+              max(l.created_at) FILTER (WHERE l.account = $2 AND l.amount > 0) AS paid_out_at
+         FROM reservations r JOIN ledger l ON l.reservation_id = r.id
+        WHERE r.venue_id = $1 AND r.business_date >= $3::date AND r.business_date < $3::date + interval '1 month'
+        GROUP BY r.id HAVING count(*) FILTER (WHERE l.account = $2) > 0 ORDER BY r.starts_at, r.id`, [venueId, `venue:${venueId}`, `${month}-01`]);
+    return {
+      month, currency,
+      lines: rows.map((r) => ({
+        startsAt: r.starts_at.toISOString(), code: r.code, table: r.table_label, party: r.party, why: r.status === 'completed' ? 'bill' : r.status === 'no_show' ? 'missed' : 'late',
+        bill: r.bill_total, deposit: r.earned + r.fee, fee: r.fee, paidOutAt: r.paid_out_at?.toISOString() ?? null,
+      })),
+    };
   }
 }

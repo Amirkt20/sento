@@ -406,6 +406,7 @@ export async function makeApp(s: Services, mailer: Mailer): Promise<FastifyInsta
         await partners.removeMember(r.params.id, r.params.user);
         return partners.members(r.params.id);
       });
+      venue.get('/statement', { ...owner, schema: { tags: ['venue'], ...at, querystring: S.month, description: 'For the books: every deposit that became the venue’s, by the month of the evening.' } }, async (r) => partners.statement(r.params.id, r.query.month));
       venue.get('/balance', { ...owner, schema: { tags: ['venue'], ...at } }, async (r) => partners.balance(r.params.id));
       venue.post('/payouts', { ...owner, schema: { tags: ['venue'], ...at, description: 'A link to enter bank details with the payment processor, and later to see the payouts there.' } },
         async (r) => partners.payoutLink(r.params.id, await me(r), siteOf(config)));

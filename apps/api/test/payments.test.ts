@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import Stripe from 'stripe';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { GuestReservation, Reservation } from '@sento/core';
+import type { GuestReservation, Reservation, Statement } from '@sento/core';
 import { SentoError } from '@sento/core';
 import { readConfig } from '../src/config.ts';
 import { StripePayments } from '../src/payments.ts';
@@ -174,6 +174,33 @@ describe('the venue’s share', () => {
     expect(w.payments.transfers).toEqual([{ account: 'fake_acct_eu_rookrund', amount: 2925, payment: `fake_${r.id}`, key: `transfer:${r.id}` }]);
     expect(await w.accounts()).toEqual({ processor: 75, deposits: 0, 'venue:eu_rookrund': 0, fees: -75 });
     expect((await owner.call('GET', '/partner/venues/eu_rookrund/balance')).body).toEqual({ currency: 'EUR', earned: 2925, paidOut: 2925, bank: 'ready' });
+  });
+
+  it('is in the books, with what happened and what was kept, by the month of the evening', async () => {
+    const { r, owner } = await visit();
+    // Too late to cancel for free, and nobody else takes the table.
+    const [late, absent, early] = [await w.join(), await w.join(), await w.join()];
+    const [a, b, c] = [await w.book(late, { startsAt: evening('18:00', '2027-01-09') }), await w.book(absent, { startsAt: evening('21:00', '2027-01-09') }), await w.book(early, { startsAt: evening('19:00', '2027-02-05') })];
+    await late.call('POST', `/reservations/${a.id}/cancel`);
+    await early.call('POST', `/reservations/${c.id}/cancel`);
+    await owner.call('POST', '/partner/venues/eu_rookrund/payouts');
+    w.clock.to(evening('23:59', '2027-01-09'));
+    await w.tick();
+    const read = async (month: string) => (await owner.call<Statement>('GET', `/partner/venues/eu_rookrund/statement?month=${month}`)).body;
+    const january = await read('2027-01');
+    expect(january).toMatchObject({ month: '2027-01', currency: 'EUR' });
+    expect(january.lines.map(({ code, why, bill, deposit, fee }) => ({ code, why, bill, deposit, fee }))).toEqual([
+      { code: r.code, why: 'bill', bill: 9000, deposit: 3000, fee: 75 },
+      { code: a.code, why: 'late', bill: null, deposit: 3000, fee: 75 },
+    ]);
+    // It went out in the meantime. The guest who did not come is only given up two hours after the table should have been free.
+    expect(january.lines.map((l) => l.paidOutAt !== null)).toEqual([true, true]);
+    w.clock.to(evening('02:00', '2027-01-10'));
+    await w.tick();
+    expect((await read('2027-01')).lines.at(-1)).toMatchObject({ code: b.code, why: 'missed', bill: null });
+    // What went back to a guest never was the venue's.
+    expect((await read('2027-02')).lines).toEqual([]);
+    expect((await owner.call('GET', '/partner/venues/eu_rookrund/statement?month=2027-13')).body.error.code).toBe('invalid');
   });
 
   it('waits for an owner who started on the bank details and did not finish', async () => {

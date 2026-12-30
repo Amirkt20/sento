@@ -3,8 +3,8 @@ import {
   ageOn, alcoholAccess, ambienceOf, arrivals, averageRating, bookingCode, calendarFile, canJoin, canMove, cancelOutcome, checkFloors, hoursMakeSense,
   collide, depositFor, distanceMetres, drinkingAge, entryAge, fits, formatMoney, graceEnds, houseSides, inSun, isRegistration, menuFor,
   middleOf, nearestOpenings, openings, overlaps, placeBook, politeTime, readWish, score, seatsOf, serviceWindow, settleBill, sortRanked, splitBill,
-  splitPlace, stay, steadyRating, suggestAverage, sunAt, sunSpell, tableState, toInstant, toLocal, travel, windowAt, windowsOn,
-  type Claim, type DepositPolicy, type Floor, type FloorTable, type ServiceHours,
+  splitPlace, statementFile, stay, steadyRating, suggestAverage, sunAt, sunSpell, tableState, toInstant, toLocal, travel, windowAt, windowsOn,
+  type Claim, type DepositPolicy, type Floor, type FloorTable, type ServiceHours, type StatementLine,
 } from '../src/index.ts';
 
 const AMS = 'Europe/Amsterdam';
@@ -406,6 +406,25 @@ describe('the sun', () => {
     const spell = sunSpell(west, far, amsterdam, { from: evening.from, to: at('2027-06-21', '23:00') })!;
     expect(toLocal(spell.to, AMS).time >= '20:40' && toLocal(spell.to, AMS).time <= '21:20').toBe(true);
     expect(sunSpell(west, far, amsterdam, { from: at('2027-01-08', '19:00'), to: at('2027-01-08', '21:00') })).toBeNull();
+  });
+});
+
+describe('a file for the bookkeeper', () => {
+  const line: StatementLine = { startsAt: '2027-01-08T18:00:00Z', code: 'K7PQM', table: '4', party: 4, why: 'bill', bill: 12_350, deposit: 6000, fee: 0, paidOutAt: '2027-01-08T23:30:00Z' };
+  const words = { head: ['Day', 'Time', 'Booking'], why: { bill: 'Came off the bill', missed: 'Did not come', late: 'Cancelled too late' } };
+  const file = (...lines: Partial<StatementLine>[]) => statementFile({ month: '2027-01', currency: 'EUR', lines: lines.map((l) => ({ ...line, ...l })) }, { timeZone: AMS }, words);
+
+  it('has a line for every deposit, with the days and amounts of the place itself', () => {
+    expect(file({}, { why: 'missed', bill: null, fee: 150, paidOutAt: null }).split('\r\n')).toEqual([
+      '\ufeffDay;Time;Booking',
+      '2027-01-08;19:00;K7PQM;4;4;Came off the bill;123,50;60,00;63,50;0,00;60,00;2027-01-09',
+      '2027-01-08;19:00;K7PQM;4;4;Did not come;;60,00;;1,50;58,50;',
+      '',
+    ]);
+  });
+  it('is only text, whatever somebody called their table', () => {
+    expect(file({ table: '=1+1' })).toContain(";'=1+1;");
+    expect(file({ table: 'Bar; "left"' })).toContain(';"Bar; ""left""";');
   });
 });
 

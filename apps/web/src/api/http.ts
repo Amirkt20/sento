@@ -241,6 +241,7 @@ export function httpApi({ base = '', approve }: Options = {}): SentoApi {
       addMember: (id, email, role) => call('PUT', venue(id, '/members'), { email, role }),
       removeMember: (id, user) => call('DELETE', venue(id, `/members/${user}`)),
       balance: (id) => call('GET', venue(id, '/balance')),
+      statement: (id, month) => call('GET', venue(id, `/statement?month=${month}`)),
       payoutLink: (id) => call('POST', venue(id, '/payouts')),
       saveDevice: (device) => call('PUT', '/me/device', device),
       exportData: async () => (await sendSigned('GET', '/me/export')).blob(),

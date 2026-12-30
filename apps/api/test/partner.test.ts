@@ -30,8 +30,17 @@ describe('who may do what', () => {
       ['POST', `/reservations/${r.id}/no-show`], ['POST', `/reservations/${r.id}/call-off`], ['DELETE', `/reservations/${r.id}`], ['POST', `/tables/${r.tableId}/take`, { date: FRIDAY, service: 'dinner', source: 'block' }],
       ['PUT', '/floors', { floors: venue.floors }], ['PUT', '/menu', { menu: [] }], ['PUT', '/offers', offer], ['DELETE', '/offers/o1'], ['GET', '/insights'],
       ['PUT', '/settings', settingsOf(venue)], ['GET', '/members'], ['PUT', '/members', { email: 'a@example.com', role: 'owner' }], ['DELETE', `/members/${stranger.id}`],
+      ['POST', '/reservations', { tableId: r.tableId, startsAt: r.startsAt, party: 2 }], ['PUT', `/reservations/${r.id}`, { tableId: r.tableId, startsAt: r.startsAt, party: 2 }], ['POST', `/reservations/${r.id}/move`, { tableId: r.tableId }],
+      ['GET', '/statement?month=2027-01'], ['PUT', '/days', { date: FRIDAY, services: venue.services, note: '' }], ['PUT', '/photos', { photos: [] }], ['POST', '/photos', {}],
       ['GET', '/balance'], ['POST', '/payouts'], ['POST', '/closed', { from: FRIDAY, to: FRIDAY }], ['DELETE', `/days/${FRIDAY}`], ['DELETE', `/closed/${FRIDAY}`], ['POST', '/closed/call-off', { from: FRIDAY, to: FRIDAY }],
     ];
+    // Somebody who adds a route and forgets it here hears about it.
+    const { paths } = (await w.app.inject({ url: '/v1/openapi.json' })).json<{ paths: Record<string, Record<string, unknown>> }>();
+    const start = '/v1/partner/venues/{id}';
+    const routes = Object.entries(paths).filter(([path]) => path.startsWith(start)).flatMap(([path, methods]) => Object.keys(methods).map((m) => [m.toUpperCase(), path.slice(start.length).replace(/\/$/, '')] as const));
+    expect(routes.length).toBeGreaterThan(20);
+    const tried = ([method, path]: readonly [string, string]) => tries.some(([m, p]) => m === method && new RegExp(`^${path.replace(/\{\w+\}/g, '[^/?]+')}(\\?.*)?$`).test(p));
+    expect(routes.filter((route) => !tried(route))).toEqual([]);
     for (const [method, path, body] of tries) {
       expect([method, path, (await stranger.call(method, url(path), body)).status]).toEqual([method, path, 403]);
       const nobody = await w.app.inject({ method: method as 'GET', url: `/v1${url(path)}`, ...(body ? { payload: body } : {}) });
@@ -45,6 +54,7 @@ describe('who may do what', () => {
     expect(await statuses('GET', `/day?date=${FRIDAY}`)).toEqual([200, 200, 200]);
     expect(await statuses('GET', '/insights')).toEqual([403, 200, 200]);
     expect(await statuses('GET', '/balance')).toEqual([403, 403, 200]);
+    expect(await statuses('GET', '/statement?month=2027-01')).toEqual([403, 403, 200]);
     expect(await statuses('POST', '/closed', { from: '2027-03-01', to: '2027-03-01' })).toEqual([403, 200, 200]);
     const venue = (await owner.call<Venue>('GET', url())).body;
     expect(await statuses('PUT', '/menu', { menu: venue.menu })).toEqual([403, 200, 200]);

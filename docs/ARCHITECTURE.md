@@ -100,6 +100,8 @@ any number of people. They know their own room. Two things still hold: the place
   late it is, and the table stays out of the app for that time.
 - **A guest chose their own table.** When the venue gives them another one, they hear about it, and from then on they
   can cancel for free until the booking begins.
+- **The books are the venue's too.** An owner sees every deposit of a month: what happened, the bill, what we kept
+  and when the rest was paid out. The file for the accountant comes from the same ledger, so the two always agree.
 - **Pretend money stays pretend.** Every payment and every payout account remembers
   whether it was made without Stripe, in Stripe's test mode, or for real. The worker
   only sends money back or out for payments of the kind that the site takes now.

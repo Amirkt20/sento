@@ -273,6 +273,7 @@ export interface RealWorld {
   addMember(venueId: string, email: string, role: VenueRole): Promise<Member[]>;
   removeMember(venueId: string, userId: string): Promise<Member[]>;
   balance(venueId: string): Promise<VenueBalance>;
+  statement(venueId: string, month: string): Promise<Statement>;
   /** Where the owner enters bank details, at the payment processor, and later sees the payouts. */
   payoutLink(venueId: string): Promise<{ url: string }>;
   /** Where to reach this browser while the app is closed, and about what. With neither of the two it is forgotten. */
@@ -361,6 +362,31 @@ export interface VenueBalance {
   paidOut: Minor;
   /** Whether there is a bank account to pay it to, or one that the owner started on and did not finish. Null when the processor does not say. */
   bank: 'missing' | 'unfinished' | 'ready' | null;
+}
+
+/** One deposit that became the venue's. */
+export interface StatementLine {
+  startsAt: string;
+  code: string;
+  table: string;
+  party: number;
+  /** It came off a bill, nobody came, or they cancelled when that was no longer free. */
+  why: 'bill' | 'missed' | 'late';
+  /** The whole bill of that evening. */
+  bill: Minor | null;
+  deposit: Minor;
+  /** What the site keeps of it. */
+  fee: Minor;
+  /** When the rest left for the bank. Null while it is on its way. */
+  paidOutAt: string | null;
+}
+
+/** For the books: one month, by the evening that it was about. */
+export interface Statement {
+  /** 2027-01 */
+  month: string;
+  currency: string;
+  lines: StatementLine[];
 }
 
 export interface SiteSettings {

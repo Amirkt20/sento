@@ -16,6 +16,7 @@ import { Button, Chip, Empty, Field, IconButton, Loading, Segmented, Stepper, Sw
 import { NotifySwitch } from '../ui/Notify.tsx';
 import { shrink } from '../ui/picture.ts';
 import { QrCode } from '../ui/QrCode.tsx';
+import { Books } from './Books.tsx';
 import { ClosedSection } from './Closed.tsx';
 import { goodHours, MealHours, SpecialSection } from './Hours.tsx';
 import { parseAmount } from './Tonight.tsx';
@@ -231,7 +232,7 @@ function OwnPage({ venue }: { venue: Venue }) {
 const ROLES: VenueRole[] = ['host', 'manager', 'owner'];
 
 /** Money and people, for owners on a real server. */
-function OwnerSections({ venue, real }: { venue: Venue; real: RealWorld }) {
+function OwnerSections({ venue, market, real }: { venue: Venue; market: Market; real: RealWorld }) {
   const t = useText();
   const f = useFormats();
   const say = useSay();
@@ -262,6 +263,7 @@ function OwnerSections({ venue, real }: { venue: Venue; real: RealWorld }) {
         {b?.bank === 'ready' ? <p className="good-note"><Icon name="check" size={18} />{t('pay.ready')}</p> : b?.bank === 'unfinished' ? <p className="notice-box">{t('pay.unfinished')}</p> : null}
         <Button kind="line" icon="wallet" busy={busy} onClick={() => run(async () => location.assign((await real.payoutLink(venue.id)).url))}>{t(b?.bank === 'ready' ? 'pay.see' : b?.bank === 'unfinished' ? 'pay.finish' : 'pay.link')}</Button>
       </section>
+      <Books venue={venue} market={market} real={real} />
       <section><h3>{t('team.title')}</h3><p className="hint">{t('team.text')}</p>
         <ul className="team">{members.data?.map((m) => (
           <li key={m.userId}><span><b>{m.name}</b><small>{m.email}</small></span><em>{t(`team.${m.role}`)}</em>
@@ -328,7 +330,7 @@ export function SettingsTab({ venue, market }: TabProps) {
         <h3>{t('set.diets')}</h3><div className="chips">{DIETS.map((x) => <Chip key={x} on={s.diets.includes(x)} onClick={() => set({ diets: toggled(s.diets, x) })}>{t(`diet.${x}`)}</Chip>)}</div></section>
       <PhotosSection venue={venue} />
       {real ? <OwnPage venue={venue} /> : null}
-      {real ? <OwnerSections venue={venue} real={real} /> : null}
+      {real ? <OwnerSections venue={venue} market={market} real={real} /> : null}
       <div className="save-bar" data-on={s !== start || undefined}><Button busy={busy} disabled={s === start || !goodHours(s.services)} onClick={() => run(async () => {
         await save.mutateAsync(s);
         say(t('set.saved', { price: f.money(sample, market.currency) }), 'good');
