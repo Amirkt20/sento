@@ -1,5 +1,6 @@
 import { arrivals, closedOn, MINUTE, windowsOn, type ServiceWindow } from './time.ts';
 import { partsOf } from './floor.ts';
+import { canTake, soonest, type Arrival } from './pace.ts';
 import type { Closure, FloorTable, ServiceHours, ServiceKey, SpecialDay } from './types.ts';
 
 export type ClaimState = 'held' | 'booked' | 'seated' | 'blocked';
@@ -44,6 +45,8 @@ export interface Opening {
   at: number;
   service: ServiceKey;
   free: number;
+  /** The kitchen has all that it can do then. There may be free tables, but none to book. */
+  busy?: true;
 }
 
 /** All that counting free tables needs to know about one. */
@@ -55,6 +58,9 @@ export interface OpeningsQuery {
   closed: readonly Closure[] | undefined;
   tables: readonly BookableTable[];
   claims: readonly Pick<Claim, 'tableId' | 'from' | 'to'>[];
+  pace?: number | null | undefined;
+  notice?: number | undefined;
+  arrivals?: readonly Arrival[] | undefined;
   timeZone: string;
   date: string;
   party: number;
@@ -73,9 +79,14 @@ export function openings(q: OpeningsQuery): Opening[] {
     else taken.set(c.tableId, [c]);
   }
   const out: Opening[] = [];
+  const from = soonest({ notice: q.notice ?? 0 }, q.now);
   for (const window of windowsOn({ services: q.services, ...(q.special ? { special: q.special } : {}) }, q.date, q.timeZone)) {
     for (const at of arrivals(window)) {
-      if (at < q.now) continue;
+      if (at < from) continue;
+      if (!canTake({ pace: q.pace ?? null }, q.arrivals, at, q.party)) {
+        out.push({ at, service: window.key, free: 0, busy: true });
+        continue;
+      }
       const range = stay(window, at);
       const free = fitting.reduce((n, t) => n + Number(!partsOf(t).some((id) => taken.get(id)?.some((c) => overlaps(c, range)))), 0);
       out.push({ at, service: window.key, free });

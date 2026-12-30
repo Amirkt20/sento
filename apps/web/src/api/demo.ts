@@ -1,8 +1,8 @@
 import {
-  addDays, answer, bookingCode, BRAND, businessDate, canAnswer, canArrive, canCallOff, canMarkNoShow, canMove, canMoveTo, canRewrite, canSayLate, checkFloors, checkPromises, claimOf, claimsOf, closedOn, discoverAround,
+  addDays, answer, bookingCode, BRAND, businessDate, canAnswer, canArrive, canCallOff, canMarkNoShow, canMove, canMoveTo, canRewrite, canSayLate, canTake, checkFloors, checkPace, checkPromises, claimOf, claimsOf, closedOn, discoverAround,
   entryAge, fits, hearsOfMove, HOST, isActive, LATE_STEP_MINUTES, mayList, MINUTE, openings, openVenue, overlaps, owedAfterRebooking, partsOf, placeInfo, placesOf, planByHand, planCancel, planChange, planHold,
-  seatingFor, SentoError, settleBill, stay, tableOf, tablesFor, tablesOf, termsAfterMove, termsOf, tidyContact, tidyJoined, toListed, toLocal, townCounts, venuePage, viewerOf, windowAt, windowsOn, withoutDiets,
-  type Answer, type ChangeInput, type Claim, type Closure, type DiscoverQuery, type Floor, type FloorDay, type FloorTable, type GuestProfile, type GuestReservation, type HandBooking, type HoldInput, type Invitation, type LiveEvent,
+  seatingFor, SentoError, settleBill, soonest, stay, tableOf, tablesFor, tablesOf, termsAfterMove, termsOf, tidyContact, tidyJoined, toListed, toLocal, townCounts, venuePage, viewerOf, windowAt, windowsOn, withoutDiets,
+  type Answer, type Arrival, type ChangeInput, type Claim, type Closure, type DiscoverQuery, type Floor, type FloorDay, type FloorTable, type GuestProfile, type GuestReservation, type HandBooking, type HoldInput, type Invitation, type LiveEvent,
   type Market, type MenuSection, type Minor, type NewVenue, type Notice, type Offer, type Opening, type PayInput, type Photo, type Reservation, type SavedPlace, type SentoApi, type ServiceKey, type Session, type SpecialDay,
   type Venue, type VenueDay, type VenueInsights, type VenueKind, type VenueSettings, type WaitInput,
 } from '@sento/core';
@@ -174,6 +174,12 @@ export class DemoWorld {
     return [...live, ...own].sort((a, b) => a.startsAt.localeCompare(b.startsAt));
   }
 
+  private arrivals(venueId: string, date: string, but?: string): Arrival[] {
+    const now = this.now();
+    return this.onDay(venueId, date).filter((r) => r.id !== but && r.source !== 'block' && (isActive(r.status) && (r.status !== 'held' || Date.parse(r.holdExpiresAt!) > now)))
+      .map((r) => ({ at: Date.parse(r.startsAt), guests: r.party }));
+  }
+
   private claims(venueId: string, date: string): Claim[] {
     const venue = this.venue(venueId);
     const market = marketById(venue.marketId);
@@ -270,10 +276,11 @@ export class DemoWorld {
     const date = businessDate(r.startsAt, marketById(venue.marketId).timeZone);
     const range = { from: Date.parse(r.startsAt), to: Date.parse(r.endsAt) };
     if (range.from <= this.now()) return;
-    const places = placesOf(venue.floors).filter((t) => t.bookable && partsOf(t).some((id) => tablesFor(r).includes(id)));
+    // Where it was the kitchen that was full, any other free table will do as well.
+    const places = placesOf(venue.floors).filter((t) => t.bookable && (venue.pace || partsOf(t).some((id) => tablesFor(r).includes(id))));
     for (const table of places.sort((a, b) => Number(b.id === r.tableId) - Number(a.id === r.tableId))) {
       const index = this.waiting.findIndex((w) => w.venueId === venue.id && w.date === date && w.service === r.service && fits(table, w.party));
-      if (index < 0 || !this.isFree(venue, table, range)) continue;
+      if (index < 0 || !this.isFree(venue, table, range) || !canTake(venue, this.arrivals(venue.id, date), range.from, this.waiting[index]!.party) || soonest(venue, this.now()) > range.from) continue;
       const [w] = this.waiting.splice(index, 1);
       this.tell('table_opened', this.create({ venueId: venue.id, tableId: table.id, startsAt: r.startsAt, party: w!.party }, BRAND.waitlistHoldMinutes));
     }
@@ -285,6 +292,7 @@ export class DemoWorld {
     const now = this.now();
     const plan = planHold({ venue, market, input, birthDate: this.profile?.birthDate ?? null, now });
     this.mustBeFree(venue.id, plan.table, plan.claim);
+    checkPace(venue, this.arrivals(venue.id, businessDate(plan.startsAt, market.timeZone)), plan.startsAt, input.party);
     if (plan.deposit === 0) this.keepsPromises(plan.claim);
     return this.put({
       id: newId('r'), code: bookingCode(), venueId: venue.id, ...whereOf(plan.table),
@@ -343,8 +351,8 @@ export class DemoWorld {
       const [market, now] = [marketById(query.marketId), this.now()];
       const known = new Map<string, Opening[]>();
       const day = (id: string) => {
-        const { services, special, closed, floors } = this.venue(id);
-        return openings({ services, special, closed, tables: placesOf(floors), claims: this.claims(id, query.date), timeZone: market.timeZone, date: query.date, party: query.party, now });
+        const { services, special, closed, pace, notice, floors } = this.venue(id);
+        return openings({ services, special, closed, pace, notice, arrivals: pace ? this.arrivals(id, query.date) : undefined, tables: placesOf(floors), claims: this.claims(id, query.date), timeZone: market.timeZone, date: query.date, party: query.party, now });
       };
       const mine = query.saved ? new Set(this.places.map((p) => p.venueId)) : null;
       const nearby = { venues: [...this.venues.values()].filter((v) => !mine || mine.has(v.id)).map(toListed), openings: (id: string) => known.get(id) ?? known.set(id, day(id)).get(id)! };
@@ -356,7 +364,7 @@ export class DemoWorld {
       return townCounts([...this.venues.values()].filter((v) => v.marketId === marketId && v.kind === kind && mayList(v, market, viewerOf(this.profile), today)));
     },
     venue: (id: string) => venuePage(this.venue(id), marketById(this.venue(id).marketId), viewerOf(this.profile), this.now()),
-    floorDay: (venueId: string, date: string): FloorDay => ({ venueId, date, floors: this.venue(venueId).floors, claims: this.claims(venueId, date) }),
+    floorDay: (venueId: string, date: string): FloorDay => ({ venueId, date, floors: this.venue(venueId).floors, claims: this.claims(venueId, date), ...(this.venue(venueId).pace ? { arrivals: this.arrivals(venueId, date) } : {}) }),
     hold: (input: HoldInput): GuestReservation => {
       // One table on hold at a time, or a single phone could freeze a whole room.
       for (const r of [...this.bookings.values()]) {
@@ -393,6 +401,7 @@ export class DemoWorld {
       if (plan.deposit === 0) this.keepsPromises(plan.claim, id);
       // Their own booking is no reason why the table would be taken.
       this.mustBeFree(venue.id, plan.table, plan.claim, id);
+      if (plan.startsAt !== Date.parse(r.startsAt) || input.party > r.party) checkPace(venue, this.arrivals(venue.id, businessDate(plan.startsAt, market.timeZone), id), plan.startsAt, input.party);
       const { parts: _, ...rest } = r;
       const done = this.put({
         ...rest, ...whereOf(plan.table), party: input.party, service: plan.service, startsAt: new Date(plan.startsAt).toISOString(), endsAt: new Date(plan.claim.to).toISOString(),

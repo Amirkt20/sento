@@ -762,6 +762,98 @@ describe('another table, because the venue needs this one', () => {
   });
 });
 
+describe('a kitchen that does not want everybody at once', () => {
+  const base = '/partner/venues/eu_rookrund';
+  const t = (n: number) => `eu_rookrund_t${n}`;
+  const code = async (answer: Promise<{ body: { error?: { code: string } } }>) => (await answer).body.error?.code ?? 'ok';
+  /** Other rules for a while. */
+  const ruled = async (rules: { pace?: number | null; notice?: number }, work: (owner: Person) => Promise<void>) => {
+    const owner = await makeOwner(w);
+    const { about, averagePerGuest, minAge, features, diets, deposit, services } = (await owner.call<Venue>('GET', base)).body;
+    const save = async (more: typeof rules) => {
+      const saved = await owner.call<Venue>('PUT', `${base}/settings`, { about, averagePerGuest, minAge, features, diets, deposit, services, ...more });
+      expect(saved.status).toBe(200);
+      await w.tick();
+      return saved.body;
+    };
+    expect(await save(rules)).toMatchObject(rules);
+    // Whoever saves something else leaves them alone.
+    expect(await save({})).toMatchObject(rules);
+    await work(owner).finally(() => save({ pace: null, notice: 0 }));
+  };
+
+  it('never takes more than that in one half hour, however many ask at the same moment', () => ruled({ pace: 6 }, async () => {
+    const people = await Promise.all(Array.from({ length: 24 }, () => w.join()));
+    const tables = w.venue('eu_rookrund')!.floors[0]!.tables.filter((x) => x.bookable && x.minParty <= 2 && x.seats >= 2).map((x) => x.id);
+    expect(tables.length).toBeGreaterThan(5);
+    const answers = await Promise.all(people.map(async (p, i) => [await code(w.hold(p, { tableId: tables[i % tables.length]! })), tables[i % tables.length]!] as const));
+    const got = answers.filter(([a]) => a === 'ok').map(([, table]) => table);
+    expect(got).toHaveLength(3);
+    expect(answers.filter(([a]) => !['ok', 'kitchen_full', 'table_taken'].includes(a))).toEqual([]);
+    // The next half hour is another matter.
+    expect(await code(w.hold(await w.join(), { startsAt: evening('19:30'), tableId: tables.find((x) => !got.includes(x))! }))).toBe('ok');
+  }));
+
+  it('counts who rings and who walks in, but leaves it to the venue whether they may', () => ruled({ pace: 6 }, async (owner) => {
+    const ring = (n: number, party: number) => code(owner.call('POST', `${base}/reservations`, { tableId: t(n), startsAt: evening('19:00'), party, name: '', phone: '', note: '' }));
+    const [guest, other] = [await w.join(), await w.join()];
+    await w.book(guest, { tableId: t(4), party: 4 });
+    expect(await ring(5, 2)).toBe('ok');
+    expect(await code(w.hold(other, { tableId: t(1) }))).toBe('kitchen_full');
+    expect(await ring(6, 4)).toBe('ok');
+    // They can have another table, or come with fewer. Not with more, and not at a time that is full.
+    const mine = (await guest.call<GuestReservation[]>('GET', '/reservations')).body[0]!;
+    const change = (tableId: string, party: number, time = '19:00') => code(guest.call('POST', `/reservations/${mine.id}/change`, { tableId, party, startsAt: evening(time) }));
+    expect([await change(t(11), 4), await change(t(11), 3), await change(t(11), 4)]).toEqual(['ok', 'ok', 'kitchen_full']);
+    expect(await code(w.hold(other, { tableId: t(1), startsAt: evening('19:30') }))).toBe('ok');
+    expect([await change(t(4), 3, '19:30'), await change(t(4), 3, '20:00')]).toEqual(['ok', 'ok']);
+  }));
+
+  it('shows it in the list and on the page, with how many come but never who', () => ruled({ pace: 4 }, async () => {
+    const [guest, other] = [await w.join('Noor'), await w.join()];
+    const date = '2027-01-15';
+    await w.book(guest, { tableId: t(4), party: 4, startsAt: evening('19:00', date) });
+    await w.tick();
+    const day = (await other.call<{ arrivals: unknown }>('GET', `/venues/eu_rookrund/floor?date=${date}`)).body;
+    expect(day.arrivals).toEqual([{ at: Date.parse(evening('19:00', date)), guests: 4 }]);
+    expect(JSON.stringify(day)).not.toContain('Noor');
+    const [card] = (await other.call<DiscoverResult>('POST', '/discover', { marketId: 'nl', near: DAM, kind: 'restaurant', date, time: '19:00', party: 2, sort: 'match', name: 'rook & rund' })).body.cards;
+    const times = card!.openings.map((o) => o.at);
+    expect(times).not.toContain(Date.parse(evening('19:00', date)));
+    expect(times).toContain(Date.parse(evening('19:30', date)));
+  }));
+
+  it('tells whoever waits when the kitchen can take them, at any table that is free', () => ruled({ pace: 4 }, async () => {
+    const [guest, waiting] = [await w.join(), await w.join()];
+    const r = await w.book(guest, { tableId: t(4), party: 4 });
+    await waiting.call('POST', '/waitlist', { venueId: 'eu_rookrund', date: FRIDAY, service: 'dinner', party: 2 });
+    // Too few people for the table of those who cancel, but there is another one.
+    await w.s.dbs.region('eu').query('UPDATE tables SET min_party = 3 WHERE id = $1', [t(4)]);
+    await w.s.venues.forget({ ...w.venue('eu_rookrund')! });
+    await w.s.shared.clear();
+    await guest.call('POST', `/reservations/${r.id}/cancel`);
+    const [offered] = (await waiting.call<GuestReservation[]>('GET', '/reservations')).body;
+    expect(offered).toMatchObject({ status: 'held', startsAt: r.startsAt, party: 2 });
+    expect(offered!.tableId).not.toBe(t(4));
+    expect(await notices(waiting)).toEqual(['table_opened']);
+    await w.s.dbs.region('eu').query('UPDATE tables SET min_party = 2 WHERE id = $1', [t(4)]);
+    await w.s.shared.clear();
+  }));
+
+  it('hears about guests in time, except from those it expects already', () => ruled({ notice: 180 }, async (owner) => {
+    const guest = await w.join();
+    const mine = await w.book(guest, { tableId: t(4), party: 4, startsAt: evening('19:00') });
+    w.clock.to(evening('17:00'));
+    expect(await code(w.hold(await w.join(), { startsAt: evening('19:30') }))).toBe('too_soon');
+    expect(await code(w.hold(await w.join(), { startsAt: evening('20:00') }))).toBe('ok');
+    const change = (time: string) => code(guest.call('POST', `/reservations/${mine.id}/change`, { tableId: t(4), party: 4, startsAt: evening(time) }));
+    expect([await change('18:30'), await change('19:30')]).toEqual(['too_soon', 'ok']);
+    // The phone is there for the rest.
+    expect(await code(owner.call('POST', `${base}/reservations`, { tableId: t(5), startsAt: evening('18:00'), party: 2, name: '', phone: '', note: '' }))).toBe('ok');
+    expect((await owner.call('PUT', `${base}/settings`, { notice: -5 })).status).toBe(400);
+  }));
+});
+
 describe('a table without a deposit', () => {
   const at = 'eu_stilleuur';
   const free = (n: number) => tableFor(w.venue(at), 2, n);

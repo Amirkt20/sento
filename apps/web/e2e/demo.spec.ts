@@ -454,6 +454,67 @@ test.describe('both sides', () => {
     await expect(guest.getByRole('button', { name: 'Hold it for €50' })).toBeVisible();
   });
 
+  test('the kitchen does not get everybody at once, and wants to know in time', async ({ page }) => {
+    const { guest, venue, problems } = await tour(page);
+    await visit(guest, 'Rook & Rund');
+    const strip = guest.locator('.time-strip button');
+    const at = (time: string) => strip.filter({ hasText: time });
+    const rush = venue.locator('.rush li');
+    const coming = async (time: string) => Number(/, (\d+) /.exec((await rush.filter({ hasText: time }).locator('.sr').textContent())!)![1]);
+    const [before, there] = [await coming('19:30'), await coming('20:30')];
+    expect(there).toBeGreaterThan(4);
+
+    const rules = async (work: () => Promise<void>) => {
+      await venue.getByRole('button', { name: 'Settings', exact: true }).click();
+      await work();
+      await venue.getByRole('button', { name: 'Save changes' }).click();
+      await expect(venue.locator('.messages')).toContainText('Saved');
+      await venue.getByRole('button', { name: 'Floor', exact: true }).click();
+    };
+    const turn = async (name: string, to: string, way: 'Less' | 'More') => {
+      const group = venue.getByRole('group', { name });
+      for (let i = 0; i < 40 && (await group.locator('output').innerText()) !== to; i++) await group.getByRole('button', { name: way }).click();
+      await expect(group.locator('output')).toHaveText(to);
+    };
+    await rules(async () => {
+      await venue.getByText('Not everybody at once').click();
+      await turn('Guests within half an hour', '6', 'Less');
+    });
+    await expect(venue.locator('.rush')).toContainText('at most 6');
+
+    // Tables enough, but not at half past eight.
+    await expect(at('20:30')).toContainText('Full');
+    await at('20:30').click();
+    await expect(guest.locator('.notice-box')).toContainText('The kitchen has its hands full at 20:30');
+    await expect(guest.locator('.table[data-look="free"]')).toHaveCount(0);
+    await at('19:30').click();
+    const label = await emptyTable(guest);
+    await table(guest, label).click();
+    await guest.getByRole('button', { name: /^Hold it for/ }).click();
+    await guest.getByRole('button', { name: /^Pay/ }).click();
+    await expect(guest.locator('.ticket-status')).toHaveText('Confirmed', { timeout: 10_000 });
+    await expect.poll(() => coming('19:30')).toBe(before + 2);
+
+    // Whoever rings is up to the venue. It only hears how busy it will be.
+    await venue.locator('.table[data-look="free"]').first().click();
+    await venue.getByRole('button', { name: 'Booked by phone' }).click();
+    const call = venue.getByRole('dialog');
+    await call.getByRole('button', { name: '20:30' }).click();
+    await expect(call.getByText(`${there} guests come in at 20:30 already, and you chose 6 at most.`)).toBeVisible();
+    const party = Number(await call.getByRole('group', { name: 'People' }).locator('output').innerText());
+    await venue.getByRole('button', { name: 'Write it down' }).click();
+    await expect.poll(() => coming('20:30')).toBe(there + party);
+
+    // It is ten past three.
+    await rules(() => turn('Last booking in the app', '4 hours before', 'More'));
+    await guest.getByRole('button', { name: 'Explore', exact: true }).click();
+    await visit(guest, 'Rook & Rund');
+    await expect(strip.first()).toContainText('19:30');
+    await rules(() => turn('Last booking in the app', '12 hours before', 'More'));
+    await expect(guest.locator('.picker .empty')).toContainText('Too late for that day');
+    expect(problems).toEqual([]);
+  });
+
   test('the venue has something on every Thursday: guests read when, and go to the tables of that evening', async ({ page }) => {
     const { guest, venue, problems } = await tour(page);
     await visit(guest, 'Rook & Rund');

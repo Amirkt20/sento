@@ -232,6 +232,10 @@ export interface Venue {
   /** House rule. The law of the country still applies on top. */
   minAge: number;
   servesAlcohol: boolean;
+  /** The most guests that may come in within one half hour. Nothing: as many as there are chairs. */
+  pace?: number | null;
+  /** How many minutes ahead somebody has to book. Nothing: until the last moment. */
+  notice?: number;
   services: ServiceHours[];
   /** Missing as long as there is nothing in it. */
   closed?: Closure[];

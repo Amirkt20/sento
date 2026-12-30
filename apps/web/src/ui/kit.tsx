@@ -183,7 +183,7 @@ const ERRORS: Partial<Record<string, TextKey>> = {
   wrong_password: 'error.wrong_password', rate_limited: 'error.rate_limited', forbidden: 'error.forbidden', floor_invalid: 'error.floor_invalid',
   table_has_bookings: 'error.table_has_bookings', not_table_service: 'error.not_table_service', invalid: 'error.invalid', server: 'error.server',
   too_late_for_another_day: 'change.today_only', deposit_too_low: 'error.deposit_too_low', table_full: 'error.table_full', seat_taken: 'error.seat_taken', link_expired: 'error.link_expired', photo_refused: 'error.photo_refused', no_room: 'error.no_room', one_at_a_time: 'error.one_at_a_time',
-  double_booked: 'error.double_booked', many_booked: 'error.many_booked', many_waits: 'error.many_waits', confirm_email: 'error.confirm_email', wrong_digits: 'error.wrong_digits',
+  double_booked: 'error.double_booked', many_booked: 'error.many_booked', many_waits: 'error.many_waits', kitchen_full: 'error.kitchen_full', too_soon: 'error.too_soon', confirm_email: 'error.confirm_email', wrong_digits: 'error.wrong_digits',
 };
 
 /** Turn any failure into a sentence that says what to do next. */

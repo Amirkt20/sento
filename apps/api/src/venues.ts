@@ -1,7 +1,7 @@
 import { gridDisk, latLngToCell } from 'h3-js';
 import {
   asCrowFlies, asOneTable, mayList, openings, placesOf, SentoError, toListed, toLocal,
-  type AlcoholAccess, type BookableTable, type Claim, type ClaimState, type DiscoverQuery, type Floor, type FloorDay, type FloorFixture, type FloorTable, type JoinedTables,
+  type AlcoholAccess, type Arrival, type BookableTable, type Claim, type ClaimState, type DiscoverQuery, type Floor, type FloorDay, type FloorFixture, type FloorTable, type JoinedTables,
   type LatLng, type ListedVenue, type Market, type Nearby, type Opening, type TownCount, type Venue, type VenueKind, type VenueState, type Viewer,
 } from '@sento/core';
 import type { Cache } from './cache.ts';
@@ -29,6 +29,11 @@ interface Listed {
 }
 type Taken = Pick<Claim, 'tableId' | 'from' | 'to'>;
 const short = ({ tableId, from, to }: Claim): Taken => ({ tableId, from, to });
+/** What counting the free tables of one evening takes. */
+interface Evening {
+  claims: readonly Taken[];
+  arrivals?: readonly Arrival[];
+}
 
 interface VenueRow {
   id: string;
@@ -115,15 +120,18 @@ export class Venues {
   private async near(market: Market, query: DiscoverQuery, metres: number, now: number): Promise<Nearby> {
     const cells = await this.listed(market.region, gridDisk(hexOf(query.near), Math.ceil(metres / HEX_STEP) + 1));
     const here = new Map([...cells].map(([hex, all]) => [hex, all.filter((l) => l.venue.marketId === market.id)] as const).filter(([, all]) => all.length > 0));
-    const taken = await this.cache.many([...here.keys()].map((hex) => `taken:${hex}:${query.date}`), { shared: 2, local: 2, grace: 3 }, async (missing) => {
+    const taken = await this.cache.many([...here.keys()].map((hex) => `evening:${hex}:${query.date}`), { shared: 2, local: 2, grace: 3 }, async (missing) => {
       const hexes = missing.map((key) => key.split(':')[1]!);
       const claims = await this.claims(this.dbs.region(market.region), hexes.flatMap((hex) => here.get(hex)!.map((l) => l.venue.id)), query.date, this.now());
-      return new Map(missing.map((key, i): [string, Record<string, Taken[]>] => [key, Object.fromEntries(here.get(hexes[i]!)!.map((l) => [l.venue.id, claims.get(l.venue.id)!.map(short)]))]));
+      return new Map(missing.map((key, i): [string, Record<string, Evening>] => [key, Object.fromEntries(here.get(hexes[i]!)!.map((l) => {
+        const { claims: all, arrivals } = claims.get(l.venue.id)!;
+        return [l.venue.id, { claims: all.map(short), ...(l.venue.pace ? { arrivals } : {}) }];
+      }))]));
     });
     const all = new Map([...here.values()].flat().map((l) => [l.venue.id, l]));
     return {
       venues: [...all.values()].map((l) => l.venue),
-      openings: (id) => this.openings(all.get(id)!, taken.get(`taken:${hexOf(all.get(id)!.venue.location)}:${query.date}`)?.[id] ?? [], market, query, now),
+      openings: (id) => this.openings(all.get(id)!, taken.get(`evening:${hexOf(all.get(id)!.venue.location)}:${query.date}`)?.[id] ?? { claims: [] }, market, query, now),
     };
   }
 
@@ -162,11 +170,11 @@ export class Venues {
   }
 
   /** Worked out for a venue only when somebody's list gets as far as asking, and then for everybody who asks in the next two seconds. */
-  private openings({ venue, tables }: Listed, claims: readonly Taken[], market: Market, { date, party }: DiscoverQuery, now: number): Opening[] {
+  private openings({ venue, tables }: Listed, { claims, arrivals }: Evening, market: Market, { date, party }: DiscoverQuery, now: number): Opening[] {
     const key = `${venue.id}:${date}:${party}`;
     const kept = this.open.get(key);
     if (kept && kept.until > Date.now()) return kept.list;
-    const list = openings({ services: venue.services, special: venue.special, closed: venue.closed, tables, claims, timeZone: market.timeZone, date, party, now });
+    const list = openings({ services: venue.services, special: venue.special, closed: venue.closed, pace: venue.pace, notice: venue.notice, tables, claims, arrivals, timeZone: market.timeZone, date, party, now });
     if (this.open.size > 50_000) this.open.clear();
     this.open.set(key, { until: Date.now() + 2000, list });
     return list;
@@ -228,19 +236,21 @@ export class Venues {
     setTimeout(() => void this.cache.drop(...keys), 1000).unref();
   }
 
-  /** Who has which table on one evening, at several venues at once. Carries no names. */
-  async claims(db: Db, venueIds: readonly string[], date: string, now: number): Promise<Map<string, Claim[]>> {
-    const { rows } = await db.query<{ venue_id: string; tables: string[]; from_at: Date; to_at: Date; status: string; source: string }>(
-      `SELECT venue_id, COALESCE(parts, ARRAY[table_id]) AS tables, lower(during) AS from_at, upper(during) AS to_at, status, source
+  /** Who has which table on one evening, and how many come when, at several venues at once. Carries no names. */
+  async claims(db: Db, venueIds: readonly string[], date: string, now: number): Promise<Map<string, { claims: Claim[]; arrivals: Arrival[] }>> {
+    const { rows } = await db.query<{ venue_id: string; tables: string[]; from_at: Date; to_at: Date; status: string; source: string; starts_at: Date; party: number }>(
+      `SELECT venue_id, COALESCE(parts, ARRAY[table_id]) AS tables, lower(during) AS from_at, upper(during) AS to_at, status, source, starts_at, party
          FROM reservations
         WHERE venue_id = ANY($1) AND business_date = $2
           AND (status IN ('confirmed', 'seated') OR (status = 'held' AND hold_expires_at > $3))`,
       [venueIds, date, new Date(now)],
     );
-    const out = new Map<string, Claim[]>(venueIds.map((id) => [id, []]));
+    const out = new Map(venueIds.map((id): [string, { claims: Claim[]; arrivals: Arrival[] }] => [id, { claims: [], arrivals: [] }]));
     for (const r of rows) {
       const state: ClaimState = r.source === 'block' ? 'blocked' : r.status === 'held' ? 'held' : r.status === 'seated' ? 'seated' : 'booked';
-      out.get(r.venue_id)!.push(...r.tables.map((tableId) => ({ tableId, from: r.from_at.getTime(), to: r.to_at.getTime(), state })));
+      const { claims, arrivals } = out.get(r.venue_id)!;
+      claims.push(...r.tables.map((tableId) => ({ tableId, from: r.from_at.getTime(), to: r.to_at.getTime(), state })));
+      if (r.source !== 'block') arrivals.push({ at: r.starts_at.getTime(), guests: r.party });
     }
     return out;
   }
@@ -254,7 +264,8 @@ export class Venues {
     const pool = this.dbs.forId(id);
     const load = async (): Promise<FloorDay> => {
       const venue = await this.fresh(pool, id);
-      return { venueId: id, date, floors: venue.floors, claims: (await this.claims(pool, [id], date, this.now())).get(id)! };
+      const { claims, arrivals } = (await this.claims(pool, [id], date, this.now())).get(id)!;
+      return { venueId: id, date, floors: venue.floors, claims, ...(venue.pace ? { arrivals } : {}) };
     };
     const version = await this.cache.version(`floor:${id}`);
     return version === null ? load() : this.cache.get(`floor:${id}:${date}:${version}`, { shared: 20, local: 20 }, load);

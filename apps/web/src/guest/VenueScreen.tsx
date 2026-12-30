@@ -1,7 +1,7 @@
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ambienceOf, BRAND, businessDate, closedOn, depositFor, distanceMetres, fits, freeCancelUntil, HOST, inSun, isAlcoholic, mealFor, minutesOf, nearestOpenings, openings, overlaps,
-  partsOf, placesOf, planChange, SentoError, stay, sunAt, sunSpell, tablesFor, tableState, toInstant, toLocal, windowAt,
+  ambienceOf, BRAND, businessDate, closedOn, depositFor, dialOf, distanceMetres, fits, freeCancelUntil, HOST, inSun, isAlcoholic, mealFor, minutesOf, nearestOpenings, noticeToChange, openings, overlaps,
+  partsOf, placesOf, planChange, SentoError, stay, sunAt, sunSpell, tablesFor, tableState, toInstant, toLocal, windowAt, windowsOn,
   type ChangePlan, type Diet, type Floor, type FloorTable, type GuestProfile, type GuestReservation, type MenuSection, type Offer, type Opening, type ServiceKey, type Sun, type VenuePage,
 } from '@sento/core';
 import { useAction, useApi, useFloorDay, useNow, useVenue } from '../api/context.tsx';
@@ -152,12 +152,24 @@ export function TablePicker({ venue, at: startAt, onLook, onJoin, change }: { ve
     const own = mine && { from: Date.parse(mine.startsAt), to: Date.parse(mine.endsAt) };
     return (day.data?.claims ?? []).filter((c) => !(own && tablesFor(mine).includes(c.tableId) && overlaps(c, own)));
   }, [day.data, mine]);
+  // Nor do they themselves keep the kitchen from cooking for them.
+  const arrivals = useMemo(() => {
+    const all = [...day.data?.arrivals ?? []];
+    const own = mine ? all.findIndex((a) => a.at === Date.parse(mine.startsAt) && a.guests === mine.party) : -1;
+    if (own >= 0) all.splice(own, 1);
+    return all;
+  }, [day.data, mine]);
   const now = useNow(60_000);
+  const notice = mine ? noticeToChange(venue, Date.parse(mine.startsAt), now) : venue.notice;
   const all = useMemo(
-    () => (day.data ? openings({ services: venue.services, special: venue.special, closed: venue.closed, tables: placesOf(day.data.floors), claims, timeZone: market.timeZone, date, party, now }) : []),
-    [day.data, claims, venue.services, venue.special, venue.closed, date, party, market.timeZone, now],
+    () => (day.data ? openings({ services: venue.services, special: venue.special, closed: venue.closed, pace: venue.pace, notice, arrivals, tables: placesOf(day.data.floors), claims, timeZone: market.timeZone, date, party, now }) : []),
+    [day.data, claims, arrivals, venue.services, venue.special, venue.closed, venue.pace, notice, date, party, market.timeZone, now],
   );
   const why = closedOn(venue.closed, date)?.note;
+  // Open that day, but no longer for somebody who books now: the last hour has passed, or they want to know sooner.
+  const meals = closedOn(venue.closed, date) ? [] : windowsOn(venue, date, market.timeZone);
+  const late = all.length === 0 && meals.length > 0;
+  const ring = late && meals.some((w) => w.lastSeating >= now) ? venue.contact : undefined;
   const special = all.length ? venue.special?.find((s) => s.date === date) : undefined;
   const target = wanted ?? toInstant(date, plan.time, market.timeZone);
   const chosen: Opening | null = all.find((o) => o.at === wanted) ?? nearestOpenings(all, target, 1)[0] ?? [...all].sort((a, b) => Math.abs(a.at - target) - Math.abs(b.at - target))[0] ?? null;
@@ -166,7 +178,12 @@ export function TablePicker({ venue, at: startAt, onLook, onJoin, change }: { ve
   const times = all.filter((o) => o.service === service);
   const window = chosen ? windowAt(venue, chosen.at, market.timeZone) : null;
   const range = window && chosen ? stay(window, chosen.at) : null;
-  const stateOf = (table: FloorTable) => (range ? tableState(table, claims, range, party) : 'closed');
+  // Another table at the time that they have is no more work for the kitchen.
+  const rush = chosen?.busy && !(mine && chosen.at === Date.parse(mine.startsAt) && party <= mine.party);
+  const stateOf = (table: FloorTable) => {
+    const s = range ? tableState(table, claims, range, party) : 'closed';
+    return s === 'free' && rush ? 'closed' : s;
+  };
   const table = placesOf(floors).find((x) => x.id === tableId) ?? null;
   const roomWith = (test: (x: FloorTable) => boolean) => floors.findIndex((fl) => placesOf([fl]).some(test));
   const tableFloor = floors[roomWith((x) => x.id === tableId)];
@@ -211,10 +228,10 @@ export function TablePicker({ venue, at: startAt, onLook, onJoin, change }: { ve
     if (el && strip.current) strip.current.scrollTo({ left: el.offsetLeft - strip.current.clientWidth / 2 + el.clientWidth / 2, behavior: glide() });
   }, [chosen?.at]);
 
-  const nextFree = table && (state === 'taken' || state === 'held')
+  const nextFree = table && (state === 'taken' || state === 'held' || (rush && state === 'closed'))
     ? all.find((o) => {
       const w = windowAt(venue, o.at, market.timeZone);
-      return w && chosen && o.at > chosen.at && tableState(table, claims, stay(w, o.at), party) === 'free';
+      return w && chosen && !o.busy && o.at > chosen.at && tableState(table, claims, stay(w, o.at), party) === 'free';
     }) ?? null
     : null;
 
@@ -263,7 +280,7 @@ export function TablePicker({ venue, at: startAt, onLook, onJoin, change }: { ve
             setWanted(first?.at ?? null);
           }} />
       ) : null}
-      {day.isPending ? <Loading /> : all.length === 0 ? <Empty title={t('picker.closed')}>{why ? <><span dir="auto">{why}</span><br /></> : null}{t('picker.closed_text')}</Empty> : (
+      {day.isPending ? <Loading /> : all.length === 0 ? <Empty title={t(late ? 'picker.late' : 'picker.closed')} action={ring ? <a className="button line" href={`tel:${dialOf(ring.phone, market.country) ?? ring.phone}`}><Icon name="phone" size={18} /><span>{t('booking.call', { name: venue.name })}</span></a> : null}>{why ? <><span dir="auto">{why}</span><br /></> : null}{t(ring ? 'picker.late_ring' : 'picker.closed_text')}</Empty> : (
         <>
           <div className="time-strip" ref={strip} role="group" aria-label={t('when.time')} inert={stale}>
             {times.map((o) => (
@@ -303,7 +320,7 @@ export function TablePicker({ venue, at: startAt, onLook, onJoin, change }: { ve
             </ul>
           )}
           {suggestion === null && service ? (
-            <div className="notice-box"><p>{t('picker.full', { n: party })}</p>
+            <div className="notice-box"><p>{rush ? t('picker.busy', { time: f.time(chosen!.at, market) }) : t('picker.full', { n: party })}</p>
               {change ? null : <Button kind="soft" icon="bell" busy={wait.isPending} onClick={join ?? (() => wait.mutate({ venueId: venue.id, date, service, party }, { onSuccess: () => say(t('picker.waiting', { n: BRAND.waitlistHoldMinutes }), 'good') }))}>{t('picker.wait')}</Button>}
             </div>
           ) : null}
@@ -318,7 +335,7 @@ export function TablePicker({ venue, at: startAt, onLook, onJoin, change }: { ve
             {state === 'free' ? <p>{f.list(words(tableFloor, table))}{spell ? <span className="spell"><Icon name="sun" size={15} />{t(spell.from > chosen.at ? 'sun.from' : 'sun.until', { from: f.time(spell.from, market), to: f.time(spell.to, market) })}</span> : null}</p>
               : state === 'too_small' ? <p>{t('table.too_small', { n: table.seats })}</p>
                 : state === 'too_big' ? <p>{t('table.too_big', { n: table.minParty })}</p>
-                  : <p>{t(state === 'held' ? 'table.held' : 'table.taken')} {nextFree ? t('table.free_at', { time: f.time(nextFree.at, market) }) : ''}</p>}
+                  : <p>{t(state === 'held' ? 'table.held' : rush && state === 'closed' ? 'table.busy' : 'table.taken')} {nextFree ? t('table.free_at', { time: f.time(nextFree.at, market) }) : ''}</p>}
             <button type="button" className="look" onClick={() => setSeated(true)}><Icon name="eye" size={18} />{t('view.open')}</button>
           </div>
           {state === 'free' && change ? <Button busy={busy} disabled={same || changed instanceof SentoError} onClick={store}>{t(same ? 'change.same' : 'change.do')}</Button>

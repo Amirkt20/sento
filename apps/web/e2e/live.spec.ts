@@ -572,6 +572,49 @@ test('an owner saves the deposits of a month as a file for the books', async ({ 
   expect(problems).toEqual([]);
 });
 
+test('the evening goes on paper: only the list, with what the kitchen has to know', async ({ browser }) => {
+  const { page, problems } = await newPage(browser, { width: 1100, height: 900 });
+  // Whoever really prints gets a window of the browser, and nobody would be there to close it.
+  await page.addInitScript(() => Object.assign(window, { print: () => { document.title = 'printing'; } }));
+  await signIn(page, OPERATOR, '/venue-app');
+  await page.locator('.host-venue select').selectOption({ label: 'Rook & Rund' });
+  // Six days on, so that no other test is there.
+  await page.locator('.day-strip button').nth(6).click();
+  await page.locator('.segmented').getByRole('button', { name: 'Dinner' }).click();
+  const free = page.locator('.table[data-look="free"]').first();
+  const label = (await free.getAttribute('data-table'))!;
+  await free.click();
+  await page.getByRole('button', { name: 'Booked by phone' }).click();
+  await page.getByLabel('Name').fill('Familie Vermeulen');
+  await page.getByLabel('Phone number').fill('06 1234 5678');
+  await page.getByLabel('Note').fill('Two high chairs');
+  await page.getByRole('button', { name: 'Write it down' }).click();
+  const rows = page.locator('.arrivals li');
+  await expect(rows.filter({ hasText: 'Familie Vermeulen' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Print', exact: true }).click();
+  await expect(page).toHaveTitle('printing');
+  const paper = page.locator('.paper');
+  await expect(paper).toBeHidden();
+  await page.emulateMedia({ media: 'print' });
+  await expect(paper).toBeVisible();
+  await expect(page.locator('.app')).toBeHidden();
+  await expect(paper.getByRole('heading', { level: 1 })).toHaveText('Rook & Rund');
+  const listed = paper.locator('table').last().locator('tbody tr');
+  await expect(listed).toHaveCount(await rows.count());
+  const family = listed.filter({ hasText: 'Familie Vermeulen' });
+  await expect(family).toContainText('Two high chairs');
+  await expect(family.locator('td').nth(3)).toHaveText(label);
+  // Whoever finds the paper has nobody's number.
+  await expect(paper).not.toContainText('1234');
+  await page.emulateMedia({ media: 'screen' });
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  await expect(paper).toHaveCount(0);
+  await page.getByRole('button', { name: 'They are not coming' }).click();
+  await expect(rows.filter({ hasText: 'Familie Vermeulen' })).toHaveCount(0);
+  expect(problems).toEqual([]);
+});
+
 test('one screen that breaks leaves the rest standing, and we hear about it', async ({ browser }) => {
   const { page } = await guest(browser);
   const told = page.waitForRequest((r) => r.url().endsWith('/v1/problems'));

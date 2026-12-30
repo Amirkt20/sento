@@ -119,6 +119,7 @@ const meals = z.array(hours).min(1).max(SERVICE_KEYS.length).refine((all) => new
 const contact = z.object({ street: text(100), postcode: text(12), phone: text(30), website: text(200) });
 export const settings = z.object({
   about: text(1000), contact: contact.optional(), averagePerGuest: money, minAge: z.number().int().min(0).max(99),
+  pace: z.number().int().min(1).max(500).nullable().optional(), notice: z.number().int().min(0).max(7 * 1440).optional(),
   features: list(z.enum(VENUE_FEATURES), VENUE_FEATURES.length), diets,
   deposit: z.object({
     mode: z.enum(['per_guest', 'per_table', 'none']), amount: money,

@@ -82,6 +82,14 @@ queues for the two tables in the same order. A venue that gives guests another t
 What staff write down themselves, because somebody rang, has fewer rules than a booking in the app: any table,
 any number of people. They know their own room. Two things still hold: the place is open, and nobody else has the table.
 
+**A kitchen is a limit of another kind.** A venue can say how many guests may come in within the same half hour
+(`packages/core/src/pace.ts`). No constraint can count that, so bookings in the app for one venue and one time queue for
+a lock, and then count who else comes. Twenty-four guests who ask at once for a kitchen that takes six: three couples
+get a table. Guests who ring or walk in count, but only the venue decides about them. A time that is full stays in the
+list of times without a table, and whoever waits for one hears when the kitchen has room again, at any table that is
+free. A venue that wants to know hours ahead hides the times before that. Guests who have a table are expected
+already, so they can still come later than they said, but not sooner.
+
 ## Money
 
 - **A deposit is a part-payment.** Stripe takes it into the platform's account. It

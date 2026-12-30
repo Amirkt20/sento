@@ -1,9 +1,9 @@
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
-  businessDate, canCallOff, canMarkNoShow, canMoveTo, canRewrite, claimOf, closedOn, currencyDigits, dietsAt, isActive, MINUTE, overlaps, placesOf, settleBill, stay, sunAt, tableOf, tablesFor, windowsOn,
+  arrivals, businessDate, canCallOff, canMarkNoShow, canMoveTo, canRewrite, claimOf, closedOn, comingAt, currencyDigits, dietsAt, isActive, MINUTE, overlaps, placesOf, settleBill, stay, sunAt, tableOf, tablesFor, windowsOn,
   type Market, type FloorTable, type Reservation, type ServiceKey, type Venue,
 } from '@sento/core';
-import { useAction, useNow, useVenueDay } from '../api/context.tsx';
+import { useAction, useApi, useNow, useVenueDay } from '../api/context.tsx';
 import { FloorPlan, type Look } from '../floor/FloorPlan.tsx';
 import { DayStrip } from '../guest/Explore.tsx';
 import type { Viewing } from '../guest/VenueScreen.tsx';
@@ -14,6 +14,8 @@ import { Button, Chip, Empty, Field, Loading, Segmented, Sheet, useRun, useSay }
 import { NotifyOffer } from '../ui/Notify.tsx';
 import { ByHand, takenAt, timesLeft } from './ByHand.tsx';
 import { ClosedDay, CloseThisDay } from './Closed.tsx';
+import { Paper } from './Paper.tsx';
+import { Rush } from './Rush.tsx';
 
 const REFRESH = ['day', 'floor', 'discover', 'reservations'];
 
@@ -116,6 +118,10 @@ export function Tonight({ venue, market, mayClose, focus }: { venue: Venue; mark
   const [code, setCode] = useState('');
   const [movingId, setMovingId] = useState<string | null>(null);
   const [writing, setWriting] = useState<Reservation | 'new' | null>(null);
+  /** Counts, so that a second press prints again where the browser never says that the first one is done. */
+  const [printing, setPrinting] = useState(0);
+  const printed = useCallback(() => setPrinting(0), []);
+  const { real } = useApi();
   const [busy, run] = useRun();
   const day = useVenueDay(venue.id, date);
   const checkIn = useAction((api, value: string) => api.checkIn(venue.id, value), REFRESH);
@@ -174,7 +180,8 @@ export function Tonight({ venue, market, mayClose, focus }: { venue: Venue; mark
     return Math.max(0, r.party - tables.reduce((n, x) => n + (before.includes(x.id) ? x.seats : 0), 0));
   };
   const table = tables.find((x) => x.id === tableId) ?? null;
-  const guests = live.reduce((n, r) => n + (r.source === 'block' ? 0 : r.party), 0);
+  const expected = live.filter((r) => r.source !== 'block');
+  const guests = expected.reduce((n, r) => n + r.party, 0);
   const free = tables.filter((x) => x.bookable && at(x).length === 0).length;
   const deposits = inService.filter((r) => ['paid', 'credited', 'kept'].includes(r.depositStatus)).reduce((n, r) => n + r.depositAmount, 0);
   const waiting = day.data?.waiting.filter((w) => w.service === current) ?? [];
@@ -220,6 +227,9 @@ export function Tonight({ venue, market, mayClose, focus }: { venue: Venue; mark
   const sun = window ? sunAt(Math.min(window.lastSeating, Math.max(window.opens, now)), venue.location) : null;
   const dark = sun && sun.altitude <= 0 ? sun : null;
   const over = window !== undefined && now >= window.closes;
+  /** How many guests come in from then on, for half an hour. Whoever walks in counts, but not somebody who is ringing right now. */
+  const coming = (from: number, but?: string) => comingAt(bookings.filter((r) => isActive(r.status) && r.source !== 'block' && r.id !== but).map((r) => ({ at: Date.parse(r.startsAt), guests: r.party })), from);
+  const slots = window ? arrivals(window).map((from) => ({ at: from, time: f.time(from, market), guests: coming(from) })) : [];
   /** Walk-ins sit down for one turn, so a table that is booked for later may still do. */
   const turn = window && !over && now > window.opens - 60 * MINUTE ? stay(window, Math.max(window.opens, Math.min(now, window.lastSeating))) : null;
   const walkIn = turn !== null && !taken.some((c) => overlaps(c, turn));
@@ -244,7 +254,7 @@ export function Tonight({ venue, market, mayClose, focus }: { venue: Venue; mark
       {shut ? <ClosedDay key={date} venue={venue} market={market} date={date} days={shut} left={booked} calls={calls} /> : null}
       {writing && table && current ? (
         <ByHand venue={venue} market={market} places={placesAt(table)} day={f.day(date, today)} before={writing === 'new' ? undefined : writing} onClose={() => setWriting(null)}
-          timesAt={(x) => timesLeft(venue, market, date, current, takenAt(x, bookings, venue, market, writing === 'new' ? undefined : writing.id), now)} />
+          comingAt={(from) => coming(from, writing === 'new' ? undefined : writing.id)} timesAt={(x) => timesLeft(venue, market, date, current, takenAt(x, bookings, venue, market, writing === 'new' ? undefined : writing.id), now)} />
       ) : null}
       {shut && !booked && !calls ? null : !current ? <Empty title={t('picker.closed')} /> : day.isPending ? <Loading /> : (
         <>
@@ -288,9 +298,10 @@ export function Tonight({ venue, market, mayClose, focus }: { venue: Venue; mark
                 <label htmlFor={`code-${venue.id}`}>{t('host.code')}</label>
                 <div><input id={`code-${venue.id}`} autoCapitalize="characters" autoComplete="off" maxLength={5} value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="K7PQM" /><Button type="submit" busy={busy} disabled={code.length < 5}>{t('host.check')}</Button></div>
               </form>
-              <section><h3>{t('host.list')}</h3>
-                {live.filter((r) => r.source !== 'block').length === 0 ? <p className="hint">{t('host.no_list')}</p> : (
-                  <ul className="arrivals">{live.filter((r) => r.source !== 'block').map((r) => (
+              <section>
+                <div className="list-head"><h3>{t('host.list')}</h3>{real && guests ? <button type="button" className="text-link" onClick={() => setPrinting((n) => n + 1)}><Icon name="print" size={18} />{t('host.print')}</button> : null}</div>
+                {expected.length === 0 ? <p className="hint">{t('host.no_list')}</p> : (
+                  <ul className="arrivals">{expected.map((r) => (
                     <li key={r.id}><button type="button" data-status={r.arrivedAt && r.status === 'confirmed' ? 'arrived' : r.status} aria-pressed={here.includes(r)} onClick={() => show(here.includes(r) ? null : tablesFor(r)[0]!)}>
                       <time>{f.time(r.startsAt, market)}</time><span><b dir="auto">{nameOf(r)}</b><small>{t('people', { n: r.party })}</small></span><i>{r.tableLabel}</i>
                     </button></li>
@@ -300,6 +311,8 @@ export function Tonight({ venue, market, mayClose, focus }: { venue: Venue; mark
                 {mayClose && !shut ? <CloseThisDay key={date} venue={venue} market={market} date={date} /> : null}
               </section>
             </aside>
+            {guests ? <section className="tonight-rush"><h3>{t('host.rush')}</h3><Rush slots={slots} most={venue.pace ?? null} /></section> : null}
+            {printing ? <Paper key={printing} venue={venue} market={market} when={f.parts(f.day(date, ''), t(`service.${current}`))} bookings={expected} slots={slots} now={now} onDone={printed} /> : null}
           </div>
         </>
       )}

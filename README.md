@@ -18,9 +18,10 @@ Both take whatever is pushed to `main`.
   places, and hear when there is a new offer or event. Anybody can look around first; an account is only for a table.
 - **Bars** have moods, drinks and a door policy. Whoever is too young for one never sees it.
 - **Venues** draw their room, paste the text of their menu, and set the deposit, hours, days off, offers and events,
-  once or every Thursday. On the evening itself they see who is coming, late or at the door, write down who rings, seat
-  walk-ins, give guests another table and close the bill with the deposit taken off. The money goes to their bank
-  account, and the bookkeeper gets a file.
+  once or every Thursday. They say how many guests the kitchen can take in half an hour, and how soon somebody has to
+  book. On the evening itself they see who is coming, late or at the door, and when the rush is. They write down who
+  rings, seat walk-ins, give guests another table, print the list for the kitchen, and close the bill with the deposit
+  taken off. The money goes to their bank account, and the bookkeeper gets a file.
 - **On a phone** it installs like any other app and sends notifications, without an app store. The tablet of a venue gets
   an app of its own, which opens on the floor. Without internet a guest still has the code for the door, and a venue
   still sees who is coming.

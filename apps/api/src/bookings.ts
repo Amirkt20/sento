@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import {
-  addDays, answer, BOOK_DAYS, bookingCode, BRAND, businessDate, canAnswer, canArrive, canCallOff, canMarkNoShow, canMove, canMoveTo, canRewrite, canSayLate, checkEntryAge, checkPromises, claimOf, closedOn, entryAge, hearsOfMove, HOST, LATE_STEP_MINUTES, MINUTE, planByHand, planCancel, planChange, planHold,
+  addDays, answer, BOOK_DAYS, bookingCode, BRAND, businessDate, canAnswer, canArrive, canCallOff, canMarkNoShow, canMove, canMoveTo, canRewrite, canSayLate, checkEntryAge, checkPace, checkPromises, claimOf, closedOn, entryAge, hearsOfMove, HOST, LATE_STEP_MINUTES, MINUTE, overlaps, planByHand, planCancel, planChange, planHold,
   partsOf, placeInfo, placesOf, planStay, seatingFor, SentoError, settleBill, stay, tableOf, tablesFor, termsAfterMove, toLocal, windowsOn, withoutDiets,
   type Answer, type ChangeInput, type Closure, type DepositPolicy, type DepositStatus, type Diet, type FloorTable, type GuestReservation, type HandBooking, type HoldInput, type HoldPlan, type Invitation, type Market, type Minor, type Notice, type Occasion, type PayInput, type Reservation,
   type ReservationSource, type ReservationStatus, type ServiceKey, type TableGuest, type Venue, type VenueDay, type VenueInsights, type WaitInput,
@@ -126,6 +126,24 @@ export class Bookings {
           UNION SELECT unnest(COALESCE(parts, ARRAY[table_id])) FROM reservations WHERE id = $2 ORDER BY 1) all_of_them`, [tableIds, bookingId]);
   }
 
+  /**
+   * Not more guests at once than the kitchen can take. Whoever comes second waits here, and then counts the first. Goes
+   * after `queueFor`, and once in a transaction at most, so nobody gets stuck. A table from the waiting list does without:
+   * one party too many in a blue moon is no disaster for a kitchen.
+   */
+  private async queueForKitchen(tx: Tx, venue: Venue, at: number): Promise<void> {
+    if (venue.pace) await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 1))', [`${venue.id} ${at}`]);
+  }
+
+  private async mustBeCooked(tx: Tx, venue: Venue, { timeZone }: Market, at: number, party: number, but = ''): Promise<void> {
+    if (!venue.pace) return;
+    const { rows } = await tx.query<{ at: Date; guests: number }>(
+      `SELECT starts_at AS at, party AS guests FROM reservations
+        WHERE venue_id = $1 AND business_date = $2 AND id <> $3 AND source <> 'block' AND (status IN ('confirmed', 'seated') OR (status = 'held' AND hold_expires_at > $4))`,
+      [venue.id, businessDate(at, timeZone), but, new Date(this.d.now())]);
+    checkPace(venue, rows.map((r) => ({ at: r.at.getTime(), guests: r.guests })), at, party);
+  }
+
   /** Also waits for an owner who is removing this table right now. */
   private async mustBeThere(tx: Tx, tableId: string): Promise<void> {
     const { rowCount } = await tx.query('SELECT 1 FROM tables WHERE id = $1 AND removed_at IS NULL FOR SHARE', [tableId]);
@@ -224,8 +242,10 @@ export class Bookings {
     try {
       const r = await transaction(this.d.dbs.forId(venue.id), async (tx) => {
         await this.queueFor(tx, [plan.table.id]);
+        await this.queueForKitchen(tx, venue, plan.startsAt);
         // One table on hold at a time, or a single phone could freeze a whole room.
         const before = await this.clearWay(tx, partsOf(plan.table), plan.claim, user.id);
+        await this.mustBeCooked(tx, venue, market, plan.startsAt, input.party);
         if (plan.deposit === 0) await this.keepsPromises(tx, user.id, plan.claim);
         const held = await this.insert(tx, {
           venue, market, tableId: plan.table.id, guest: user, party: input.party, service: plan.service,
@@ -397,8 +417,11 @@ export class Bookings {
         const venue = await this.d.venues.get(r.venueId);
         const market = await this.d.market(venue.marketId);
         const plan = planChange({ venue, market, r, input, birthDate: user.birthDate, now: this.d.now() });
+        await this.queueForKitchen(tx, venue, plan.startsAt);
         if (plan.deposit === 0) await this.keepsPromises(tx, user.id, plan.claim, id);
         await this.clearWay(tx, partsOf(plan.table), plan.claim, null);
+        // Another table at the same time is no more work for the kitchen.
+        if (plan.startsAt !== Date.parse(r.startsAt) || input.party > r.party) await this.mustBeCooked(tx, venue, market, plan.startsAt, input.party, id);
         // Perhaps they had this very table on hold, for a second booking that they did not need after all.
         await tx.query(`UPDATE reservations SET status = 'cancelled', deposit_status = 'none', updated_at = $5 WHERE status = 'held' AND guest_id = $1 AND COALESCE(parts, ARRAY[table_id]) && $2 AND during && tstzrange($3, $4)`,
           [user.id, partsOf(plan.table), new Date(plan.claim.from), new Date(plan.claim.to), new Date(this.d.now())]);
@@ -554,13 +577,19 @@ export class Bookings {
     }
   }
 
-  /** A table came free: hold it for the first person on the waiting list it fits. Together with the one beside it, it may fit somebody else. */
+  /**
+   * A table came free: hold it for the first person on the waiting list it fits. Together with the one beside it, it may
+   * fit somebody else. And where it was the kitchen that was full, any other free table will do as well.
+   */
   private async offerFreed(tx: Tx, r: Reservation): Promise<void> {
     if (Date.parse(r.startsAt) <= this.d.now()) return;
     const venue = await this.d.venues.get(r.venueId);
     const market = await this.d.market(venue.marketId);
     const freed = tablesFor(r);
-    const places = placesOf(venue.floors).filter((t) => t.bookable && partsOf(t).some((id) => freed.includes(id)));
+    const date = businessDate(r.startsAt, market.timeZone);
+    const taken = venue.pace ? (await this.d.venues.claims(tx, [venue.id], date, this.d.now())).get(venue.id)!.claims : [];
+    const empty = (id: string) => !taken.some((c) => c.tableId === id && overlaps(c, { from: Date.parse(r.startsAt), to: Date.parse(r.endsAt) }));
+    const places = placesOf(venue.floors).filter((t) => t.bookable && (partsOf(t).some((id) => freed.includes(id)) || (venue.pace && partsOf(t).every(empty))));
     for (const table of places.sort((a, b) => Number(b.id === r.tableId) - Number(a.id === r.tableId))) await this.offer(tx, r, venue, market, table);
   }
 
@@ -577,6 +606,7 @@ export class Bookings {
       // Their age was checked when they joined the list.
       const plan = planStay({ venue, market, input: { tableId: table.id, startsAt: r.startsAt, party: next.party }, now: this.d.now() });
       await this.clearWay(tx, partsOf(table), plan.claim, null);
+      await this.mustBeCooked(tx, venue, market, plan.startsAt, next.party);
       const held = await this.insert(tx, {
         venue, market, tableId: table.id, guest: { id: next.guest_id, name: next.guest_name }, party: next.party, service: r.service,
         startsAt: plan.startsAt, claim: plan.claim, source: 'app', status: 'held', holdMinutes: BRAND.waitlistHoldMinutes, deposit: plan.deposit,

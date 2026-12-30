@@ -12,6 +12,7 @@ export * from './reservation.ts';
 export * from './availability.ts';
 export * from './floor.ts';
 export * from './chair.ts';
+export * from './pace.ts';
 export * from './ranking.ts';
 export * from './search.ts';
 export * from './places.ts';

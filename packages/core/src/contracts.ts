@@ -1,5 +1,6 @@
 import type { AlcoholAccess } from './age.ts';
 import type { Claim, Opening } from './availability.ts';
+import type { Arrival } from './pace.ts';
 import type { PlaceInfo } from './contact.ts';
 import type { Reason, SortKey } from './ranking.ts';
 import type { Answer } from './invitation.ts';
@@ -72,8 +73,10 @@ export interface VenueCard {
   sunny: boolean;
   deposit: Minor;
   openings: Opening[];
-  /** Nobody can arrive any more that day: it is closed, or the last hour has passed. Without it, no openings means that it is full. */
+  /** Closed that day. Without it, no openings means that it is full. */
   closed: boolean;
+  /** Open that day, but the last hour has passed, or they want to know sooner. */
+  late?: true;
   reasons: Reason[];
   offer: Offer | null;
   entryAge: number;
@@ -110,6 +113,8 @@ export interface FloorDay {
   date: string;
   floors: Floor[];
   claims: Claim[];
+  /** Only at a place that does not want everybody at once. */
+  arrivals?: Arrival[];
 }
 
 export interface HoldInput {
@@ -234,6 +239,9 @@ export interface VenueSettings {
   contact?: Contact;
   averagePerGuest: Minor;
   minAge: number;
+  /** Left out: they stay as they are. */
+  pace?: number | null;
+  notice?: number;
   features: VenueFeature[];
   diets: Diet[];
   deposit: DepositPolicy;
@@ -253,7 +261,7 @@ export type ErrorCode =
   | 'invalid' | 'unauthorized' | 'forbidden' | 'not_found' | 'rate_limited' | 'offline'
   | 'email_taken' | 'wrong_password' | 'age_restricted' | 'table_taken' | 'hold_expired' | 'payment_failed'
   | 'not_allowed_now' | 'too_late_for_another_day' | 'deposit_too_low' | 'wrong_code' | 'table_has_bookings' | 'floor_invalid' | 'not_table_service'
-  | 'closed_that_day' | 'table_full' | 'seat_taken' | 'link_expired' | 'photo_refused' | 'no_room' | 'one_at_a_time' | 'double_booked' | 'many_booked' | 'many_waits' | 'confirm_email' | 'wrong_digits' | 'server';
+  | 'closed_that_day' | 'table_full' | 'seat_taken' | 'link_expired' | 'photo_refused' | 'no_room' | 'one_at_a_time' | 'double_booked' | 'many_booked' | 'many_waits' | 'kitchen_full' | 'too_soon' | 'confirm_email' | 'wrong_digits' | 'server';
 
 export class SentoError extends Error {
   constructor(readonly code: ErrorCode, message: string = code, readonly data: Record<string, unknown> = {}) {

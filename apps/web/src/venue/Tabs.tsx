@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  addDays, currencyDigits, depositFor, DIETS, isAlcoholic, nextDay, offersAhead, PHOTO_LIMIT, SentoError, SERVICE_KEYS, suggestAverage, toLocal, VENUE_FEATURES,
+  addDays, currencyDigits, depositFor, DIETS, isAlcoholic, nextDay, offersAhead, PHOTO_LIMIT, SentoError, SERVICE_KEYS, suggestAverage, tablesOf, toLocal, VENUE_FEATURES,
   type Market, type MenuItem, type MenuSection, type Offer, type Photo, type RealWorld, type ServiceHours, type ServiceKey, type Venue, type VenueRole, type VenueSettings,
 } from '@sento/core';
 import { useAction, useApi, useInsights } from '../api/context.tsx';
@@ -46,7 +46,11 @@ function MoneyInput({ id: inputId, value, currency, onChange, label }: { id?: st
     }} /></span>;
 }
 
-const settingsOf = ({ about, averagePerGuest, minAge, features, diets, deposit, services, contact }: Venue): VenueSettings => ({ about, averagePerGuest, minAge, features, diets, deposit, services, ...(contact ? { contact } : {}) });
+/** A quarter of the chairs, to begin with. */
+const usualPace = (venue: Venue) => Math.max(4, Math.round(tablesOf(venue.floors).reduce((n, x) => n + (x.bookable ? x.seats : 0), 0) / 8) * 2);
+/** Until how many minutes before they come guests can book in the app. */
+const NOTICE = [0, 30, 60, 120, 180, 240, 360, 720, 1440];
+const settingsOf = ({ about, averagePerGuest, minAge, pace = null, notice = 0, features, diets, deposit, services, contact }: Venue): VenueSettings => ({ about, averagePerGuest, minAge, pace, notice, features, diets, deposit, services, ...(contact ? { contact } : {}) });
 
 /** Picks a picture from the phone, makes it smaller there, and sends that. Where it was taken stays on the phone. */
 function PickPicture({ venueId, label, onPhotos, many }: { venueId: string; label: string; onPhotos: (p: Photo[]) => void; many?: boolean }) {
@@ -346,6 +350,9 @@ export function SettingsTab({ venue, market }: TabProps) {
         <div className="pair"><span>{t('set.grace')}</span><Stepper label={t('set.grace')} step={5} min={5} max={60} value={s.deposit.graceMinutes} show={(n) => t('minutes', { n })} onChange={(graceMinutes) => setDeposit({ graceMinutes })} /></div>
         <div className="pair"><span>{t('set.cancel')}</span><Stepper label={t('set.cancel')} step={s.deposit.freeCancelHours >= 24 ? 12 : 2} min={0} max={96} value={s.deposit.freeCancelHours} show={(n) => t('set.hours_before', { n })} onChange={(freeCancelHours) => setDeposit({ freeCancelHours })} /></div>
         <Switch on={s.deposit.refundIfRebooked} onChange={(refundIfRebooked) => setDeposit({ refundIfRebooked })} label={t('set.rebook')} hint={t('set.rebook_hint')} />
+        <Switch on={Boolean(s.pace)} onChange={(on) => set({ pace: on ? usualPace(venue) : null })} label={t('set.pace')} hint={t('set.pace_hint')} />
+        {s.pace ? <div className="pair"><span>{t('set.pace_most')}</span><Stepper label={t('set.pace_most')} step={2} min={2} max={200} value={s.pace} onChange={(pace) => set({ pace })} /></div> : null}
+        <div className="pair"><span>{t('set.notice')}</span><Stepper label={t('set.notice')} min={0} max={NOTICE.length - 1} value={Math.max(0, NOTICE.findLastIndex((n) => n <= (s.notice ?? 0)))} show={(i) => (i === 0 ? t('set.any_time') : NOTICE[i]! < 60 ? t('set.minutes_before', { n: NOTICE[i]! }) : t('set.hours_before', { n: NOTICE[i]! / 60 }))} onChange={(i) => set({ notice: NOTICE[i]! })} /></div>
         <div className="pair"><span>{t('set.age')}</span><Stepper label={t('set.age')} min={0} max={30} value={s.minAge} show={(n) => (n === 0 ? t('set.any_age') : t('set.from_age', { n }))} onChange={(minAge) => set({ minAge })} /></div>
       </section>
       <section><h3>{t('set.hours')}</h3>

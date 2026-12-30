@@ -16,3 +16,15 @@ body { background: #fff; overscroll-behavior: none; }
 .legal-test { background: var(--soft); border-radius: 14px; padding: 12px 16px; font-weight: 600; font-size: 15px; justify-self: start; }
 .legal footer { border-top: 1.5px solid var(--line); padding-top: 14px; } .legal footer .welcome-links { justify-content: flex-start; margin-inline-start: -4px; }
 @media print { .legal-art, .legal footer .welcome-links { display: none; } .legal main { overflow: visible; } }
+
+/* The evening's list on paper. It stands beside the app, so it brings its own letters and lines. */
+.paper { display: none; }
+@media print {
+  @page { margin: 13mm; }
+  body:has(> .paper) { height: auto; background: #fff !important; } body:has(> .paper) > :not(.paper) { display: none; }
+  .paper { display: block; color: #000; font: 450 10.5pt/1.35 'Hanken Grotesk Variable', 'Segoe UI', system-ui, sans-serif; }
+  .paper h1 { margin: 0 0 2pt; font: 800 20pt/1.1 'Gabarito Variable', 'Trebuchet MS', sans-serif; } .paper p { margin: 0 0 2pt; }
+  .paper table { width: 100%; margin-top: 12pt; border-collapse: collapse; font-variant-numeric: tabular-nums; } .paper thead { display: table-header-group; } .paper tr { break-inside: avoid; }
+  .paper th, .paper td { padding: 5pt 8pt 5pt 0; border-bottom: .6pt solid #999; text-align: start; vertical-align: top; } .paper th { font-size: 9pt; font-weight: 640; color: #333; } .paper thead th { border-bottom: 1.2pt solid #000; } .paper thead th:nth-child(5) { width: 38%; }
+  .paper-rush th, .paper-rush td { padding: 3pt 0; border: 0; } .paper-rush th { border-bottom: .6pt solid #999; } .paper-rush td { font-weight: 720; font-size: 12pt; }
+}

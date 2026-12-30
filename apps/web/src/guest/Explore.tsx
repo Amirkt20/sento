@@ -187,7 +187,7 @@ function Card({ card, index, people }: { card: VenueCard; index: number; people:
         <div className="card-times" role="group" aria-label={t('card.times', { name: card.name })}>
           {card.openings.map((o) => <button key={o.at} type="button" onClick={() => open(o.at)}><b>{f.time(o.at, market)}</b><small>{t('card.free', { n: o.free })}</small></button>)}
         </div>
-      ) : <p className="card-full">{t(card.closed ? 'card.closed' : 'card.full')}</p>}
+      ) : <p className="card-full">{t(card.closed ? 'card.closed' : card.late ? 'card.late' : 'card.full')}</p>}
     </article>
   );
 }

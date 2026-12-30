@@ -6,7 +6,7 @@ import { asCrowFlies, distanceMetres, middleOf } from './geo.ts';
 import { offerOn, offersAhead } from './offers.ts';
 import { averageRating, score, sortRanked, type GuestTaste, type Reason } from './ranking.ts';
 import { hasSun, terracesOf, type Terrace } from './sun.ts';
-import { HOUR, toInstant, toLocal } from './time.ts';
+import { closedOn, HOUR, toInstant, toLocal, windowsOn } from './time.ts';
 import type { GuestProfile, LatLng, Market, Venue } from './types.ts';
 
 export type Viewer = GuestTaste & Pick<GuestProfile, 'birthDate'>;
@@ -88,12 +88,14 @@ export function discover(args: Nearby & { market: Market; viewer: Viewer; query:
 
   const cards = sortRanked(ranked, query.sort).slice(0, LIST_LIMIT).map(({ venue: v, reasons }): VenueCard => {
     const at = nearestOpenings(openings(v.id), wanted);
+    const none = openings(v.id).length === 0;
+    const late = none && !closedOn(v.closed, query.date) && windowsOn(v, query.date, market.timeZone).length > 0;
     return {
       id: v.id, kind: v.kind, name: v.name, area: v.area, town: v.town, location: v.location, tastes: v.tastes, drinks: v.drinks, moods: v.moods,
       features: v.features, tier: v.tier, averagePerGuest: v.averagePerGuest, currency: market.currency,
       rating: averageRating(v), ratingCount: v.ratingCount, look: v.look, ways: from.map((p) => distanceMetres(p, v.location)), sunny: sunny(v),
       deposit: depositFor(v.deposit, { party: query.party, service: at[0]?.service ?? 'dinner' }),
-      openings: at, closed: openings(v.id).length === 0, reasons: reasons.filter(news), offer: special(v), entryAge: entryAge(v, market), ...(v.sample ? { sample: true } : {}),
+      openings: at, closed: none && !late, ...(late ? { late } : {}), reasons: reasons.filter(news), offer: special(v), entryAge: entryAge(v, market), ...(v.sample ? { sample: true } : {}),
     };
   });
   return { access, within, total: ranked.length, cards };

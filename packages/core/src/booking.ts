@@ -4,6 +4,7 @@ import { SentoError, type ChangeInput, type HoldInput } from './contracts.ts';
 import { cancelOutcome, depositFor, graceEnds, termsOf } from './deposit.ts';
 import { placesOf, tablesFor } from './floor.ts';
 import { tableOf } from './invitation.ts';
+import { noticeToChange, soonest } from './pace.ts';
 import { isActive } from './reservation.ts';
 import { BOOK_DAYS } from './rules.ts';
 import { businessDate, closedOn, MINUTE, SLOT_MINUTES, toLocal, windowAt, type Hours } from './time.ts';
@@ -40,6 +41,7 @@ export function planStay(args: { venue: Venue; market: Market; input: ChangeInpu
   if (closedOn(venue.closed, window.date)) throw new SentoError('closed_that_day', 'The venue is closed that day');
   // Five minutes of slack for a guest who was choosing while the clock ticked over.
   if (startsAt < now - 5 * MINUTE) throw new SentoError('not_allowed_now', 'That time has passed');
+  if (startsAt < soonest(venue, now) - 5 * MINUTE) throw new SentoError('too_soon', 'The venue wants to know sooner', { minutes: venue.notice });
   if (startsAt > now + (BOOK_DAYS + 1) * 24 * 60 * MINUTE) throw new SentoError('not_allowed_now', 'That is too far ahead');
 
   const table = placesOf(venue.floors).find((t) => t.id === input.tableId);
@@ -155,7 +157,7 @@ export function planChange(args: { venue: Venue; market: Market; r: Reservation;
   if (!free && businessDate(input.startsAt, market.timeZone) !== businessDate(r.startsAt, market.timeZone)) {
     throw new SentoError('too_late_for_another_day', 'Only to another time on the same day');
   }
-  const plan = planStay({ venue: { ...venue, deposit: terms }, market, input, now });
+  const plan = planStay({ venue: { ...venue, deposit: terms, notice: noticeToChange(venue, Date.parse(r.startsAt), now) }, market, input, now });
   checkEntryAge(venue, market, birthDate, toLocal(plan.startsAt, market.timeZone).date);
   const coming = tableOf(r).filter((g) => g.coming).length;
   if (input.party < coming) throw new SentoError('invalid', 'More people than that have said that they come', { coming });

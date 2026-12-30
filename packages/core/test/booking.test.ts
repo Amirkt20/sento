@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { marketById, sampleVenues } from '@sento/seed';
 import {
-  addDays, answer, ANYONE, BOOK_DAYS, businessDate, canArrive, canMarkNoShow, canMoveTo, canSayLate, claimOf, dietsAt, discover, discoverAround, ENOUGH, entryAge, hearsOfMove, HOST, LIST_LIMIT, openings, openVenue,
+  addDays, answer, ANYONE, BOOK_DAYS, businessDate, canArrive, canMarkNoShow, canTake, checkPace, canMoveTo, canSayLate, claimOf, dietsAt, discover, discoverAround, ENOUGH, entryAge, hearsOfMove, HOST, LIST_LIMIT, openings, openVenue,
   owedAfterRebooking, planByHand, planCancel, planChange, planHold, RINGS, SentoError, surprise, tableOf, tablesOf, termsAfterMove, toInstant, toListed, venuePage,
   type Answer, type ChangeInput, type DiscoverQuery, type HoldInput, type NewVenue, type Reservation, type Venue, type Viewer,
 } from '../src/index.ts';
@@ -236,6 +236,44 @@ describe('changing plans', () => {
   });
 });
 
+describe('a kitchen that cannot cook for everybody at once', () => {
+  const eight = { pace: 8 };
+  const come = (...all: [string, number][]) => all.map(([time, guests]) => ({ at: at(time), guests }));
+
+  it('takes so many guests in each half hour, and one big party when nobody else comes', () => {
+    const arrivals = come(['19:00', 4], ['19:15', 2], ['19:30', 8]);
+    expect([1, 2, 3].map((party) => canTake(eight, arrivals, at('19:00'), party))).toEqual([true, true, false]);
+    expect(canTake(eight, arrivals, at('19:30'), 1)).toBe(false);
+    expect(canTake(eight, arrivals, at('20:00'), 12)).toBe(true);
+    expect(canTake(eight, come(['20:00', 1]), at('20:00'), 12)).toBe(false);
+    expect([undefined, null].map((pace) => canTake({ ...(pace === undefined ? {} : { pace }) }, arrivals, at('19:30'), 20))).toEqual([true, true]);
+    expect(code(() => checkPace(eight, arrivals, at('19:30'), 2))).toBe('kitchen_full');
+  });
+
+  const day = (over: Partial<Parameters<typeof openings>[0]> = {}) => {
+    const { services, special, closed, floors } = venue('eu_rookrund');
+    return openings({ services: services.filter((s) => s.key === 'dinner'), special, closed, tables: tablesOf(floors), claims: [], timeZone: nl.timeZone, date: DAY, party: 2, now, ...over });
+  };
+  it('has no table at a busy time, however many are free, and says why', () => {
+    const with19 = day({ ...eight, arrivals: come(['19:00', 7]) });
+    expect(with19.filter((o) => o.busy).map((o) => [o.at, o.free])).toEqual([[at('19:00'), 0]]);
+    expect(with19.filter((o) => !o.busy)).toEqual(day().filter((o) => o.at !== at('19:00')));
+    expect(day({ ...eight, party: 1, arrivals: come(['19:00', 7]) }).some((o) => o.busy)).toBe(false);
+  });
+  it('shows no times that are too soon, and refuses them too', () => {
+    const first = (notice: number, when = now) => day({ notice, now: when })[0]?.at;
+    expect([first(0), first(330), first(360), first(24 * 60)]).toEqual([at('17:30'), at('17:30'), at('18:00'), undefined]);
+    const book = (notice: number, when: number) => code(() => planHold({ venue: { ...venue('eu_rookrund'), notice }, market: nl, birthDate: '1995-05-05', now: when, input: { venueId: 'eu_rookrund', tableId: 'eu_rookrund_t4', startsAt: new Date(at('19:30')).toISOString(), party: 4 } }));
+    // The same few minutes for somebody who is still choosing as with a time that goes by.
+    expect([book(120, at('17:30')), book(120, at('17:34')), book(120, at('17:36')), book(0, at('19:34'))]).toEqual(['ok', 'ok', 'too_soon', 'ok']);
+  });
+  it('lets guests who are expected already come at their own time or later, but not sooner', () => {
+    const v = { ...venue('eu_rookrund'), notice: 180, deposit: { ...venue('eu_rookrund').deposit, freeCancelHours: 0 } };
+    const move = (time: string, over: Partial<ChangeInput> = {}) => code(() => planChange({ venue: v, market: nl, r: booking(), birthDate: '1995-05-05', now: at('18:00'), input: { tableId: 'eu_rookrund_t4', startsAt: new Date(at(time)).toISOString(), party: 4, ...over } }));
+    expect([move('19:30', { tableId: 'eu_rookrund_t5' }), move('20:00'), move('19:00')]).toEqual(['ok', 'ok', 'too_soon']);
+  });
+});
+
 describe('the list', () => {
   const listed = venues.map(toListed);
   const viewer: Viewer = { ...ANYONE, tastes: ['steak'], drinks: ['negroni'], moods: ['quiet'], birthDate: '1995-05-05' };
@@ -251,6 +289,14 @@ describe('the list', () => {
     expect(run().cards[0]!.name).toBe('Rook & Rund');
     expect(run({}, { ...viewer, tastes: ['kebab'] }).cards[0]!.name).toBe('Korsi');
     expect(run().cards.every((c) => c.town === 'Amsterdam')).toBe(true);
+  });
+  it('knows closed from too late', () => {
+    const card = (over: Partial<Venue>, when = now) => {
+      const v = { ...venue('eu_rookrund'), ...over };
+      const { closed, late, openings: at } = discover({ venues: [toListed(v)], market: nl, viewer, query, now: when, within: null, openings: () => openings({ services: v.services, special: v.special, closed: v.closed, notice: v.notice, tables: tablesOf(v.floors), claims: [], timeZone: nl.timeZone, date: DAY, party: 2, now: when }) }).cards[0]!;
+      return at.length ? 'open' : closed ? 'closed' : late ? 'late' : 'full';
+    };
+    expect([card({}), card({ closed: [{ from: DAY, to: DAY, note: '' }] }), card({ notice: 1440 }), card({}, at('21:45')), card({ services: [] })]).toEqual(['open', 'closed', 'late', 'late', 'closed']);
   });
   it('hides alcohol from the young, but not the alcohol-free bar', () => {
     const young = { ...viewer, birthDate: '2010-01-01' };

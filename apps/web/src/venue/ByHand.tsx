@@ -26,13 +26,15 @@ interface Props {
   places: readonly FloorTable[];
   day: string;
   timesAt: (table: FloorTable) => readonly number[];
+  /** How many others come in then. */
+  comingAt: (at: number) => number;
   /** They have booked already, and rang again. */
   before?: Reservation | undefined;
   onClose: () => void;
 }
 
 /** Somebody calls. The host has one hand free, so everything has a good guess and nothing has to be filled in. */
-export function ByHand({ venue, market, places, day, timesAt, before, onClose }: Props) {
+export function ByHand({ venue, market, places, day, timesAt, comingAt, before, onClose }: Props) {
   const t = useText();
   const f = useFormats();
   const say = useSay();
@@ -47,6 +49,7 @@ export function ByHand({ venue, market, places, day, timesAt, before, onClose }:
   const [party, setParty] = useState(before?.party ?? Math.min(table.seats, Math.max(2, table.minParty)));
   const [words, setWords] = useState({ name: before?.guestName ?? '', phone: before?.phone ?? '', note: before?.note ?? '' });
   const at = choices.includes(chosen) ? chosen : null;
+  const others = at === null ? 0 : comingAt(at);
   /** At another table the same time may be gone. Then the nearest one is a good guess. */
   const sitAt = (x: FloorTable) => {
     const next = timesAt(x);
@@ -67,6 +70,7 @@ export function ByHand({ venue, market, places, day, timesAt, before, onClose }:
       {choices.length ? null : <p className="hint">{t('hand.none')}</p>}
       <div className="pair"><span>{t('picker.party')}</span><Stepper label={t('picker.party')} value={party} max={40} onChange={setParty} /></div>
       {party > table.seats ? <p className="hint">{t('hand.small', { n: table.seats })}</p> : null}
+      {at !== null && venue.pace && others && others + party > venue.pace ? <p className="hint" role="status">{t('hand.rush', { n: others, time: f.time(at, market), most: venue.pace })}</p> : null}
       <Field label={t('hand.name')}>{(id) => <input id={id} maxLength={80} dir="auto" {...field('name')} />}</Field>
       <Field label={t('hand.phone')}>{(id) => <input id={id} type="tel" maxLength={30} {...field('phone')} />}</Field>
       <Field label={t('hand.note')}>{(id) => <input id={id} maxLength={300} dir="auto" placeholder={t('hand.note_hint')} {...field('note')} />}</Field>
