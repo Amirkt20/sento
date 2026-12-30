@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { SavedPlace } from '@sento/core';
-import { useApi } from '../api/context.tsx';
+import { useApi, useSession } from '../api/context.tsx';
 import { useText } from '../i18n/index.tsx';
 import { IconButton, Switch, useRun } from '../ui/kit.tsx';
 
@@ -10,7 +10,8 @@ import { IconButton, Switch, useRun } from '../ui/kit.tsx';
 const KEY = ['saved'];
 export const useSaved = (): readonly SavedPlace[] | undefined => {
   const api = useApi();
-  return useQuery({ queryKey: KEY, queryFn: () => api.saved() }).data;
+  const known = Boolean(useSession().data);
+  return useQuery({ queryKey: KEY, queryFn: () => api.saved(), enabled: known }).data;
 };
 
 /** Shows at once what was pressed, and takes it back when it could not be kept. Null lets the place go. */
@@ -31,9 +32,11 @@ function useSave(id: string): (news: boolean | null) => void {
 
 export function SaveButton({ id, name }: { id: string; name: string }) {
   const t = useText();
+  const known = Boolean(useSession().data);
   const saved = useSaved();
   const save = useSave(id);
   const on = saved?.some((p) => p.venueId === id) ?? false;
+  if (!known) return null;
   return <span className="save"><IconButton icon="bookmark" label={t('saved.save', { name })} fill={on} aria-pressed={on} disabled={!saved} onClick={() => save(on ? null : true)} /></span>;
 }
 

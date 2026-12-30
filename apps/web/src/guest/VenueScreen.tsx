@@ -324,7 +324,10 @@ export function VenueScreen({ id, at, profile, onLook, onJoin }: { id: string; a
   const venue = useVenue(id);
   useTitle(venue.data?.name);
   if (venue.isPending) return <Loading />;
-  if (venue.isError) return <Empty title={t('error.load')} action={<Button onClick={nav.back}>{t('kit.back')}</Button>} />;
+  if (venue.isError) {
+    const gone = venue.error instanceof SentoError && venue.error.code === 'not_found';
+    return <Empty title={t(gone ? 'venue.gone' : 'error.load')} action={<Button onClick={gone ? () => nav.swap({ name: 'explore' }) : nav.back}>{t(gone ? 'venue.others' : 'kit.back')}</Button>} />;
+  }
   const v = venue.data;
   const hours = v.services.filter((s) => s.enabled && s.days.length);
   const today = toLocal(api.now(), v.market.timeZone).date;

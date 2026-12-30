@@ -244,8 +244,9 @@ main.scroller { position: relative; inset: auto; }
 
 /* ── Room to spread out: a laptop, or a tablet on its side ────────────────── */
 @container app (min-width: 860px) {
-  .guest > :is(main, nav) { --side: max(28px, calc(50cqw - 570px)); }
+  .guest > :is(main, nav, header) { --side: max(28px, calc(50cqw - 570px)); }
   .tabs { order: -1; align-items: center; gap: 4px; padding: 0 var(--side); border-top: 0; border-bottom: 1px solid var(--line); } .tabs-mark { display: block; margin-inline-end: auto; }
+  .visitor > header { padding: 7px var(--side); gap: 20px; }
   .tabs button { flex: none; display: flex; align-items: center; gap: 8px; padding: 17px 16px; font-size: 16px; } .tabs i { top: 14px; left: 30px; }
 
   .welcome { flex-direction: row; } .welcome-scene { flex: 1 1 55%; height: 100%; }
@@ -254,7 +255,7 @@ main.scroller { position: relative; inset: auto; }
 
   .screen.explore { display: grid; grid-template-columns: var(--side) minmax(0, 1.25fr) minmax(0, 1fr) var(--side); align-items: start; } .explore > * { grid-column: 2 / 4; } .explore > .explore-head { grid-column: 1 / -1; grid-template-columns: 1.15fr 1fr; padding-block: 30px 32px; padding-inline: var(--side) calc(var(--side) + 300px); gap: 16px; }
   .explore-head > .place-button, .explore-head > h1 { grid-column: 1 / -1; } .explore-head h1 { font-size: 46px; max-width: none; min-height: 0; } .cloth svg { overflow: visible; width: 350px; height: 350px; top: -62px; inset-inline-end: calc(var(--side) - 46px); } .app .when-button { padding-block: 15px; }
-  .explore > .search { grid-column: 2; margin: 20px 0 0; min-height: 50px; } .explore > .toolbar { grid-column: 3; grid-row: 2; padding: 20px 0 0 16px; padding-inline: 16px 0; } .explore > .tags { grid-column: 2 / 4; padding-inline: 0; }
+  .explore > .search { grid-column: 2; margin: 20px 0 0; min-height: 50px; } .explore > .toolbar { grid-column: 3; grid-row: 2; padding: 20px 0 0 16px; padding-inline: 16px 0; } .explore > .tags { grid-column: 2 / 4; padding-inline: 0; } .explore > .gate { margin: 18px 0 0; }
   .explore > .offers, .explore > .list-title { padding-top: 26px; } .explore .offers h2, .explore .list-title { padding-inline: 0; } .explore .rail { padding-inline: 0; scroll-padding-inline: 0; } .explore .cards { padding: 0 0 36px; gap: 32px 26px; } .explore .map-box.tall { height: max(480px, calc(100cqh - 420px)); margin: 24px 0; }
 
   .venue-screen { display: grid; grid-template: auto auto 1fr / var(--side) minmax(0, 1fr) minmax(0, 1.2fr) var(--side); padding-bottom: 48px; } .venue-art { grid-column: 1 / -1; height: 250px; } .venue-art > .icon-button { inset-inline-start: var(--side); top: 18px; } .venue-art .save .icon-button { inset-inline-end: var(--side); top: 18px; }

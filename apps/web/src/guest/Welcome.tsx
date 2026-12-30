@@ -53,7 +53,8 @@ function GoogleButton({ onToken }: { onToken: (idToken: string) => void }) {
   return clientId ? <div ref={box} className="google-button" /> : null;
 }
 
-export function Welcome({ host = false }: { host?: boolean }) {
+/** `onLook` is for somebody who first wants to see what there is. */
+export function Welcome({ host = false, onLook }: { host?: boolean; onLook?: () => void }) {
   const api = useApi();
   const t = useText();
   const links = useLinks();
@@ -85,6 +86,7 @@ export function Welcome({ host = false }: { host?: boolean }) {
             <p>{t(host ? 'welcome.host_text' : 'welcome.text')}</p>
             {demo ? <Button wide icon="user" busy={google.isPending} onClick={() => google.mutate(undefined)}>{t('welcome.google')}</Button> : <GoogleButton onToken={google.mutate} />}
             <Button wide {...(demo || settings.google ? { kind: 'line' as const } : {})} onClick={() => setForm('join')}>{t('welcome.email')}</Button>
+            {onLook ? <Button wide kind="soft" icon="search" onClick={onLook}>{t('welcome.look')}</Button> : null}
             <div className="welcome-links">
               {demo ? null : <button type="button" className="text-link" onClick={() => setForm('enter')}>{t('welcome.have')}</button>}
               {host ? <a className="text-link" href={links.guest}>{t('welcome.to_guest')}</a> : links.venue ? <a className="text-link" href={links.venue}>{t('welcome.to_host')}</a> : null}

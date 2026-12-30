@@ -1,6 +1,6 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
-import { addDays, minutesOf, toLocal, type Market, type VenueKind } from '@sento/core';
-import { useApi } from '../api/context.tsx';
+import { addDays, minutesOf, toInstant, toLocal, type Market, type VenueKind } from '@sento/core';
+import { useNow } from '../api/context.tsx';
 
 /** When the guest wants to go and with how many. Every screen reads the same answer. */
 export interface Plan {
@@ -34,14 +34,18 @@ export function sensibleTime(now: number, market: Market, kind: VenueKind): Pick
 }
 
 export function PlanProvider({ market, children }: { market: Market; children: ReactNode }) {
-  const api = useApi();
-  const [plan, setPlan] = useState<Plan>(() => ({ kind: 'restaurant', party: 2, ...sensibleTime(api.now(), market, 'restaurant') }));
-  const today = toLocal(api.now(), market.timeZone).date;
+  const now = useNow(60_000);
+  // Until somebody chooses a time it is ours, and we move it on when it has gone by.
+  const [usual, setUsual] = useState(() => sensibleTime(now, market, 'restaurant'));
+  if (toInstant(usual.date, usual.time, market.timeZone) < now) setUsual(sensibleTime(now, market, 'restaurant'));
+  const [chosen, setChosen] = useState<Partial<Plan>>({});
+  const plan = useMemo<Plan>(() => ({ kind: 'restaurant', party: 2, ...usual, ...chosen }), [usual, chosen]);
+  const today = toLocal(now, market.timeZone).date;
   const value = useMemo<PlanValue>(() => ({
     ...plan, market, today,
     // A date that slipped into the past (the page stayed open overnight) moves up to today.
     date: plan.date < today ? today : plan.date,
-    set: (patch) => setPlan((p) => ({ ...p, ...patch })),
+    set: (patch) => setChosen((p) => ({ ...p, ...patch })),
   }), [plan, market, today]);
   return <PlanContext.Provider value={value}>{children}</PlanContext.Provider>;
 }

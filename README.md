@@ -14,7 +14,8 @@ Both take whatever is pushed to `main`.
 - **Guests** get a list by taste, distance and rating, or say what they want: "sushi in Utrecht for 4 under 40". On the
   plan of the room they see which tables are free, which are quiet and when the sun reaches them. They pay the deposit
   with iDEAL or a card, invite friends who each pick a chair, change the booking or pass it on, and split what is left
-  of the bill. They save places, and hear when there is a new offer or event.
+  of the bill. They save places, and hear when there is a new offer or event. Anybody can look around first; an
+  account is only for a table.
 - **Bars** have moods, drinks and a door policy. Whoever is too young for one never sees it.
 - **Venues** draw their room, and set the deposit, hours, days off, menu and offers. On the evening itself they see who is
   coming, late or at the door, write down who rings, seat walk-ins, give guests another table and close the bill with

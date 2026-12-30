@@ -364,7 +364,8 @@ test('somebody says that a place is not real, and the operator takes it offline 
   await sure.getByRole('button', { name: 'Take it offline' }).click();
   await expect(boss.page.getByText('Offline. Guests do not see it.')).toBeVisible();
   await visitor.reload();
-  await expect(visitor.getByRole('button', { name: 'Sign up with email' })).toBeVisible();
+  await expect(visitor.getByText('This place is not here any more')).toBeVisible();
+  await expect(visitor.getByText('Kaneelhuis')).toHaveCount(0);
 
   await boss.page.getByRole('button', { name: 'Show it again' }).click();
   await expect(boss.page.getByRole('heading', { name: 'Nothing to check' })).toBeVisible();
@@ -410,10 +411,83 @@ test('somebody with a link looks around first, and finds their table again after
   await expect(page.locator('.ticket-status')).toHaveText('Confirmed');
 
   // A bar first has to know how old they are.
-  const { page: stranger } = await newPage(browser);
+  const { page: stranger, problems: more } = await newPage(browser);
   await stranger.goto('/venue/eu_avondrood');
-  await expect(stranger.getByRole('button', { name: 'Sign up with email' })).toBeVisible();
+  await expect(stranger.getByText('Bars are for people of 18 and over.')).toBeVisible();
   await expect(stranger.getByText('Avondrood')).toHaveCount(0);
+  await fine(stranger, 'A bar, without an account');
+  // Nothing of ours lies behind a link that somebody opened, so Back leads to the other places.
+  await stranger.goto('/venue/eu_rookrund');
+  await stranger.getByRole('button', { name: 'Back' }).click();
+  await expect(stranger.getByRole('heading', { name: 'Where are you?' })).toBeVisible();
+  await expect(stranger).toHaveURL(/\/$/);
+  expect([...problems, ...more]).toEqual([]);
+});
+
+test('somebody looks around without an account, and only signs up for a table', async ({ browser }) => {
+  const { page, problems } = await newPage(browser);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Look around first' }).click();
+  await expect(page.getByRole('button', { name: 'Show me tables' })).toBeDisabled();
+  await fine(page, 'Where are you, without an account');
+  await page.getByRole('combobox').fill('Maastricht');
+  await suggestion(page).click();
+  await page.getByRole('button', { name: 'Show me tables' }).click();
+  await expect(page.locator('.card').first()).toContainText('Maastricht');
+  await expect(page.getByRole('button', { name: /^Save/ })).toHaveCount(0); // nobody to keep it for
+  await fine(page, 'The list, without an account');
+
+  // Another starting point, kept through a reload.
+  await page.getByRole('button', { name: 'Maastricht' }).first().click();
+  await page.getByRole('dialog').getByRole('combobox').first().fill('Haarlem');
+  await suggestion(page).click();
+  await page.getByRole('button', { name: 'Start from here' }).click();
+  await expect(page.locator('.place-button')).toHaveText('Haarlem');
+  await page.reload();
+  await expect(page.locator('.place-button')).toHaveText('Haarlem');
+
+  // Bars say why they stay closed.
+  await page.getByRole('button', { name: 'Bars' }).click();
+  await expect(page.getByText('Bars are for people of 18 and over.')).toBeVisible();
+  await expect(page.locator('.app')).toHaveCSS('background-color', 'rgb(42, 16, 48)'); // the light has gone down
+  await fine(page, 'Bars, without an account');
+  await page.getByRole('button', { name: 'Restaurants' }).click();
+
+  // There and back again, to the same spot in the list.
+  const card = page.locator('.card').nth(3);
+  const name = (await card.locator('strong').textContent())!;
+  await card.locator('.card-main').click();
+  await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+  await page.getByRole('button', { name: 'Back' }).click();
+  await expect(card.locator('.card-main')).toBeInViewport();
+  await expect(card.locator('.card-main')).toBeFocused();
+
+  // For four on another day. That is still their plan once they have an account, and we do not ask again where they are.
+  await page.locator('.when-button').click();
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('dialog').locator('.day-strip button').nth(5).click();
+  await page.getByRole('button', { name: 'Find tables' }).click();
+  const plan = await page.locator('.when-button').textContent();
+  expect(plan).toContain('4 people');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByRole('button', { name: 'Sign up with email' }).click();
+  await page.getByLabel('Your name').fill('Lou Around');
+  await page.getByLabel('Email').fill(`lou.${unique()}@example.com`);
+  await page.getByLabel('Password').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Create account' }).click();
+  const next = page.getByRole('button', { name: 'Continue' });
+  await page.locator('input[type=date]').fill('1994-03-02');
+  await next.click();
+  await page.getByRole('button', { name: 'Steak' }).click();
+  await next.click();
+  await next.click();
+  await page.getByRole('button', { name: 'Show me tables' }).click();
+  await expect(page.locator('.place-button')).toHaveText('Haarlem');
+  await expect(page.locator('.when-button')).toHaveText(plan!);
+  await expect(page.getByRole('button', { name: /^Save/ }).first()).toBeVisible();
+  await page.reload();
+  await expect(page.locator('.place-button')).toHaveText('Haarlem'); // now it is in their account
   expect(problems).toEqual([]);
 });
 

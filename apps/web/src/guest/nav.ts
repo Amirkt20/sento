@@ -35,6 +35,9 @@ export interface Nav {
   back: () => void;
 }
 
+/** How many of our own screens lie behind this one. The browser keeps the number, also through a reload. */
+const behind = (): number => (history.state as { behind?: number } | null)?.behind ?? 0;
+
 /** In the browser every screen has its own address. In the demo the phone keeps its history to itself. */
 export function useNavigation(useBrowser: boolean): Nav {
   const [stack, setStack] = useState<Route[]>(() => [useBrowser ? fromPath(location.pathname) : { name: 'explore' }]);
@@ -45,16 +48,19 @@ export function useNavigation(useBrowser: boolean): Nav {
     return () => removeEventListener('popstate', pop);
   }, [useBrowser]);
   const go = useCallback((r: Route) => {
-    if (useBrowser) history.pushState(null, '', toPath(r));
+    if (useBrowser) history.pushState({ behind: behind() + 1 }, '', toPath(r));
     setStack((s) => (r.name === 'explore' || r.name === 'bookings' || r.name === 'profile' ? [r] : [...s, r]));
   }, [useBrowser]);
   const swap = useCallback((r: Route) => {
-    if (useBrowser) history.replaceState(null, '', toPath(r));
+    if (useBrowser) history.replaceState(history.state, '', toPath(r));
     setStack((s) => [...s.slice(0, -1), r]);
   }, [useBrowser]);
   const back = useCallback(() => {
-    if (useBrowser && history.length > 1) history.back();
-    else setStack((s) => (s.length > 1 ? s.slice(0, -1) : [{ name: 'explore' }]));
+    if (!useBrowser) return setStack((s) => (s.length > 1 ? s.slice(0, -1) : [{ name: 'explore' }]));
+    if (behind()) return history.back();
+    // They came in here: from a link, or from their bank. What lies behind is not ours, so go to the list.
+    history.replaceState(null, '', '/');
+    setStack([{ name: 'explore' }]);
   }, [useBrowser]);
   return useMemo(() => ({ route: stack.at(-1)!, go, swap, back }), [stack, go, swap, back]);
 }

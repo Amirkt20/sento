@@ -212,6 +212,9 @@ launch.
 - Bars that serve alcohol stay hidden until a guest's birth date says they are old
   enough *in that country*, and never below 18. The server checks it again at
   every booking. The birth date can be set once.
+- Anybody can look around: the list, the map and every restaurant, but no bars that serve alcohol. An account is only for
+  a table, a saved place or a bar. Where a visitor sets off from and the table they had in mind wait in their own browser
+  tab, so signing up brings them back to that table.
 - Passwords are hashed with scrypt. Access tokens live fifteen minutes; the refresh
   token sits in a cookie scripts cannot read and changes at every use. If an old
   one ever turns up, that sign-in ends: somebody has a copy.

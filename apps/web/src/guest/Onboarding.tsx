@@ -5,19 +5,21 @@ import { useText } from '../i18n/index.tsx';
 import { useArrive } from '../ui/arrive.ts';
 import { Icon } from '../ui/Icon.tsx';
 import { Button, Chip, Field, useExplain } from '../ui/kit.tsx';
-import { SpotPicker } from './Places.tsx';
+import { SpotPicker, type Spot } from './Places.tsx';
 import { MyTable, Tray } from './SetTable.tsx';
 
 export const toggled = <T,>(list: readonly T[], item: T): T[] => (list.includes(item) ? list.filter((x) => x !== item) : [...list, item]);
 
 type Step = 'place' | 'birth' | 'tastes' | 'drinks' | 'diets';
 
-export function Onboarding({ profile, market, onMode }: { profile: GuestProfile; market: Market; onMode: (night: boolean) => void }) {
+/** `from` is where they said they are while they looked around, so we do not ask again. */
+export function Onboarding({ profile, market, from, onMode }: { profile: GuestProfile; market: Market; from: Spot | null; onMode: (night: boolean) => void }) {
   const api = useApi();
   const t = useText();
   const explain = useExplain();
-  const [draft, setDraft] = useState(profile);
-  const [step, setStepState] = useState<Step>('place');
+  const known = from && !profile.homeLabel;
+  const [draft, setDraft] = useState(known ? { ...profile, home: from.at, homeLabel: from.label } : profile);
+  const [step, setStepState] = useState<Step>(known ? 'birth' : 'place');
   const save = useSessionAction((a, patch: Partial<GuestProfile>) => a.saveProfile(patch));
   const today = toLocal(api.now(), market.timeZone).date;
   const body = useRef<HTMLDivElement>(null);

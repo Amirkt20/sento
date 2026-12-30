@@ -193,13 +193,13 @@ function Card({ card, index, people }: { card: VenueCard; index: number; people:
 }
 
 /** Bars need a birth date, and the age the country asks for. Say which it is, and what to do. */
-function BarGate({ access, onBirth }: { access: Exclude<AlcoholAccess, 'ok'>; onBirth: () => void }) {
+function BarGate({ access, onBirth, onJoin }: { access: Exclude<AlcoholAccess, 'ok'>; onBirth: () => void; onJoin?: () => void }) {
   const t = useText();
   const { market } = usePlan();
   return (
     <div className="gate"><Icon name="lock" size={22} />
-      <p>{access === 'unknown_age' ? t('gate.unknown') : t(access === 'not_sold' ? 'gate.not_sold' : 'gate.young', { market: market.name })}</p>
-      {access === 'unknown_age' ? <Button kind="soft" onClick={onBirth}>{t('gate.add')}</Button> : null}
+      <p>{access === 'unknown_age' ? t(onJoin ? 'gate.visitor' : 'gate.unknown', { age: market.drinkingAge ?? 0 }) : t(access === 'not_sold' ? 'gate.not_sold' : 'gate.young', { market: market.name })}</p>
+      {access === 'unknown_age' ? <Button kind="soft" onClick={onJoin ?? onBirth}>{t(onJoin ? 'visitor.up' : 'gate.add')}</Button> : null}
     </div>
   );
 }
@@ -209,7 +209,8 @@ interface Elsewhere extends Spot {
   within?: number;
 }
 
-export function Explore({ profile }: { profile: GuestProfile }) {
+/** `visitor` is for somebody without an account: we remember where they are only here, and they join when they want more. */
+export function Explore({ profile, visitor }: { profile: GuestProfile; visitor?: { move: (spot: Spot) => void; join: () => void } }) {
   const t = useText();
   const f = useFormats();
   const say = useSay();
@@ -345,7 +346,7 @@ export function Explore({ profile }: { profile: GuestProfile }) {
         <IconButton icon={view === 'list' ? 'map' : 'list'} label={view === 'list' ? t('explore.map') : t('explore.list')} onClick={() => (setView(view === 'list' ? 'map' : 'list'), setLook(null))} />
       </div>
 
-      {plan.kind === 'bar' && access && access !== 'ok' ? <BarGate access={access} onBirth={() => nav.go({ name: 'profile' })} /> : null}
+      {plan.kind === 'bar' && access && access !== 'ok' ? <BarGate access={access} onBirth={() => nav.go({ name: 'profile' })} onJoin={visitor?.join} /> : null}
 
       {view === 'map' ? (
         <div className="map-box tall">
@@ -380,7 +381,7 @@ export function Explore({ profile }: { profile: GuestProfile }) {
               </div>
             </section>
           ) : null}
-          <div className="list-title"><h2>{t(filters.saved ? 'explore.saved' : sort === 'match' ? 'explore.for_you' : `sort.${sort}`)}<small>{result.data?.within === null ? t('explore.country') : t('explore.within', { n: result.data!.within! / 1000 })}</small></h2>
+          <div className="list-title"><h2>{t(filters.saved ? 'explore.saved' : sort === 'match' ? visitor ? 'explore.for_all' : 'explore.for_you' : `sort.${sort}`)}<small>{result.data?.within === null ? t('explore.country') : t('explore.within', { n: result.data!.within! / 1000 })}</small></h2>
             <Button kind="soft" icon="dice" onClick={lucky}>{t('explore.surprise')}</Button></div>
           <div className="cards" data-stale={result.isPlaceholderData || undefined}>{cards.map((c, i) => <Card key={c.id} card={c} index={i} people={c.ways.length > 1 ? names : []} />)}</div>
           {cards.some((c) => c.sample) ? <p className="fine sample">{t('demo.sample')}</p> : null}
@@ -392,7 +393,8 @@ export function Explore({ profile }: { profile: GuestProfile }) {
       {sheet === 'place' ? (
         <Sheet tall title={t('place.title')} onClose={() => setSheet(null)} footer={<Button wide busy={savePlace.isPending} onClick={() => {
           setElsewhere(null);
-          if (draft.label === profile.homeLabel && draft.at === profile.home) return setSheet(null);
+          if (visitor) visitor.move(draft);
+          if (visitor || (draft.label === profile.homeLabel && draft.at === profile.home)) return setSheet(null);
           savePlace.mutate({ home: draft.at, homeLabel: draft.label }, { onSuccess: () => setSheet(null) });
         }}>{t('place.use')}</Button>}>
           <SpotPicker label={t('place.title')} value={draft} onChange={({ at, label }) => setDraft({ at, label })} />

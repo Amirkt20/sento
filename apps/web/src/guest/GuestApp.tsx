@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { GuestProfile } from '@sento/core';
+import type { GuestProfile, Market } from '@sento/core';
 import { useApi, useMarket, useReservations, useSession, useVenue } from '../api/context.tsx';
 import { useText } from '../i18n/index.tsx';
 import { useArrive } from '../ui/arrive.ts';
@@ -12,6 +12,7 @@ import { ChangeScreen } from './Change.tsx';
 import { Explore } from './Explore.tsx';
 import { NavContext, useNavigation, type Route } from './nav.ts';
 import { Onboarding } from './Onboarding.tsx';
+import { SpotPicker, type Spot } from './Places.tsx';
 import { PlanProvider, usePlan } from './plan.tsx';
 import { Profile } from './Profile.tsx';
 import { VenueScreen, type Viewing } from './VenueScreen.tsx';
@@ -49,6 +50,21 @@ interface GuestAppProps {
   onNight?: (night: boolean) => void;
 }
 
+/** The list stays mounted behind other screens, so Back returns to the same place in it. */
+function Stage({ route, list: shown, children }: { route: Route; list: ReactNode; children: ReactNode }) {
+  const screen = `${route.name}${'id' in route ? route.id : ''}`;
+  const place = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const card = useRef<HTMLElement | null>(null);
+  useArrive(route.name === 'explore' ? list : place, screen, card);
+  return (
+    <main>
+      <div className="scroller" ref={list} tabIndex={-1} hidden={route.name !== 'explore'} onFocus={(e) => e.target.matches('button, a') && (card.current = e.target)}><Safe>{shown}</Safe></div>
+      {route.name === 'explore' ? null : <div className="scroller" key={screen} ref={place} tabIndex={-1}><Safe>{children}</Safe></div>}
+    </main>
+  );
+}
+
 function Main({ profile, onLook, onNight }: GuestAppProps & { profile: GuestProfile }) {
   const api = useApi();
   const plan = usePlan();
@@ -60,29 +76,16 @@ function Main({ profile, onLook, onNight }: GuestAppProps & { profile: GuestProf
     if (r.name === 'venue') onLook?.({ venueId: r.id });
     nav.go(r);
   } };
-  const screen = `${route.name}${'id' in route ? route.id : ''}`;
-  const place = useRef<HTMLDivElement>(null);
-  const list = useRef<HTMLDivElement>(null);
-  const card = useRef<HTMLElement | null>(null);
-  useArrive(route.name === 'explore' ? list : place, screen, card);
   return (
     <Themed className="main" night={night}>
       <NavContext.Provider value={tracked}>
-        <main>
-          {/* The list stays mounted behind other screens, so Back returns to the same place in it. */}
-          <div className="scroller" ref={list} tabIndex={-1} hidden={route.name !== 'explore'} onFocus={(e) => e.target.matches('button, a') && (card.current = e.target)}><Safe><Explore profile={profile} /></Safe></div>
-          {route.name === 'explore' ? null : (
-            <div className="scroller" key={screen} ref={place} tabIndex={-1}>
-              <Safe>
-                {route.name === 'venue' ? <VenueScreen id={route.id} at={route.at} profile={profile} onLook={onLook} />
-                  : route.name === 'checkout' ? <Checkout id={route.id} profile={profile} />
-                    : route.name === 'booking' ? <BookingScreen id={route.id} profile={profile} />
-                      : route.name === 'change' ? <ChangeScreen id={route.id} profile={profile} onLook={onLook} />
-                      : route.name === 'bookings' ? <Bookings /> : <Profile profile={profile} />}
-              </Safe>
-            </div>
-          )}
-        </main>
+        <Stage route={route} list={<Explore profile={profile} />}>
+          {route.name === 'venue' ? <VenueScreen id={route.id} at={route.at} profile={profile} onLook={onLook} />
+            : route.name === 'checkout' ? <Checkout id={route.id} profile={profile} />
+              : route.name === 'booking' ? <BookingScreen id={route.id} profile={profile} />
+                : route.name === 'change' ? <ChangeScreen id={route.id} profile={profile} onLook={onLook} />
+                  : route.name === 'bookings' ? <Bookings /> : <Profile profile={profile} />}
+        </Stage>
         {route.name === 'checkout' ? null : <Tabs route={route} go={tracked.go} />}
         <NoticeToasts />
       </NavContext.Provider>
@@ -90,23 +93,69 @@ function Main({ profile, onLook, onNight }: GuestAppProps & { profile: GuestProf
   );
 }
 
-/**
- * Somebody with a link to one place: from its website, from a code on the door,
- * from a friend. They may look around first. We ask who they are when they want
- * a table, and then they come back to this page.
- */
-function Visitor({ id, onJoin }: { id: string; onJoin: () => void }) {
+/** Where somebody said they are before they had an account. It stays in this tab, and signing up does not ask again. */
+const SPOT = 'sento.spot';
+const readSpot = (): Spot | null => {
+  try {
+    return JSON.parse(sessionStorage.getItem(SPOT) ?? 'null') as Spot | null;
+  } catch {
+    return null;
+  }
+};
+const keepSpot = (spot: Spot | null): void => {
+  try {
+    if (spot) sessionStorage.setItem(SPOT, JSON.stringify(spot));
+    else sessionStorage.removeItem(SPOT);
+  } catch { /* blocked: it lasts as long as the page does */ }
+};
+
+/** Without an account the list needs one answer: where they are. */
+function Where({ onPick }: { onPick: (spot: Spot) => void }) {
+  const t = useText();
+  const [spot, setSpot] = useState<Spot | null>(null);
+  return (
+    <div className="onboarding">
+      <div className="onboarding-body"><h1>{t('visitor.where')}</h1><p>{t('visitor.where_text')}</p>
+        <SpotPicker label={t('visitor.where')} value={spot} onChange={({ at, label }) => setSpot({ at, label })} /></div>
+      <footer><Button wide disabled={!spot} onClick={() => onPick(spot!)}>{t('start.finish')}</Button></footer>
+    </div>
+  );
+}
+
+/** A bar has to know how old somebody is before they see anything of it. */
+function Door({ id, at, onJoin }: { id: string; at?: number; onJoin: () => void }) {
   const t = useText();
   const venue = useVenue(id);
-  const nav = useMemo(() => ({ route: { name: 'venue' as const, id }, go: onJoin, swap: onJoin, back: onJoin }), [id, onJoin]);
-  if (venue.isPending) return <Themed className="center"><Loading /></Themed>;
-  // A bar has to know how old somebody is before they see anything.
-  if (venue.isError || venue.data.entryAge > 0) return <Themed className="is-welcome"><Welcome /></Themed>;
+  return venue.data?.kind === 'bar' && venue.data.entryAge > 0
+    ? <Empty title={t('visitor.bar')} action={<Button onClick={onJoin}>{t('visitor.up')}</Button>}>{t('gate.visitor', { age: venue.data.entryAge })}</Empty>
+    : <VenueScreen id={id} at={at} profile={null} onJoin={onJoin} />;
+}
+
+/**
+ * Somebody without an account: curious, or here from a restaurant's website, a code on its door or a
+ * friend. They may see everything but bars. We ask who they are when they want a table, and then they
+ * come back to where they were.
+ */
+function Visitor({ market, spot, onSpot, onJoin, onNight }: { market: Market; spot: Spot | null; onSpot: (spot: Spot) => void; onJoin: () => void; onNight?: (night: boolean) => void }) {
+  const t = useText();
+  const plan = usePlan();
+  const browser = useNavigation(true);
+  const nav = useMemo(() => ({ ...browser, go: (r: Route) => (r.name === 'explore' || r.name === 'venue' ? browser.go(r) : onJoin()) }), [browser, onJoin]);
+  const { route } = nav;
+  const at = route.name === 'venue' ? route : null;
+  const night = !at && plan.kind === 'bar';
+  useEffect(() => onNight?.(night), [night, onNight]);
+  const profile: GuestProfile | null = spot && {
+    name: '', email: '', emailConfirmed: false, birthDate: null, tastes: [], drinks: [], moods: [], diets: [], drinksAlcohol: null,
+    marketId: market.id, home: spot.at, homeLabel: spot.label, onboarded: false,
+  };
   return (
-    <Themed className="visitor">
+    <Themed className="visitor" night={night}>
       <NavContext.Provider value={nav}>
         <header><Wordmark size={26} /><p>{t('visitor.about')}</p><button type="button" className="text-link" onClick={onJoin}>{t('visitor.in')}</button></header>
-        <main><div className="scroller"><VenueScreen id={id} profile={null} onJoin={onJoin} /></div></main>
+        <Stage route={at ?? { name: 'explore' }} list={profile ? <Explore profile={profile} visitor={{ move: onSpot, join: onJoin }} /> : at ? null : <Where onPick={onSpot} />}>
+          {at ? <Door id={at.id} at={at.at} onJoin={onJoin} /> : null}
+        </Stage>
       </NavContext.Provider>
     </Themed>
   );
@@ -118,17 +167,28 @@ export function GuestApp({ onLook, onNight }: GuestAppProps) {
   const profile = session.data?.profile;
   const market = useMarket(profile?.marketId ?? 'nl');
   const [night, setNight] = useState(false);
-  const [joining, setJoining] = useState(false);
-  const api = useApi();
+  const live = useApi().mode === 'live';
+  const [spot, setSpot] = useState(readSpot);
+  // Whoever follows a link to one place, or was looking around before a reload, goes on with that.
+  const [looking, setLooking] = useState(() => live && (spot !== null || location.pathname.startsWith('/venue/')));
   useEffect(() => onNight?.(night), [night, onNight]);
+  useEffect(() => {
+    if (profile?.onboarded) keepSpot(null);
+  }, [profile?.onboarded]);
   if (session.isError) return <Themed className="center"><Empty title={t('error.load')} action={<Button onClick={() => session.refetch()}>{t('kit.again')}</Button>} /></Themed>;
   if (session.isPending || !market) return <Themed className="center"><Loading /></Themed>;
-  if (!profile) {
-    const [, what, id] = location.pathname.split('/');
-    return api.mode === 'live' && what === 'venue' && id && !joining
-      ? <PlanProvider market={market}><Visitor id={id} onJoin={() => setJoining(true)} /></PlanProvider>
-      : <Themed className="is-welcome"><Welcome /></Themed>;
-  }
-  if (!profile.onboarded) return <Themed className="is-onboarding" night={night}><Onboarding profile={profile} market={market} onMode={setNight} /></Themed>;
-  return <PlanProvider key={market.id} market={market}><Main profile={profile} onLook={onLook} onNight={onNight} /></PlanProvider>;
+  const look = () => {
+    // An address that is only for somebody with an account says nothing to a visitor.
+    if (!location.pathname.startsWith('/venue/')) history.replaceState(null, '', '/');
+    setLooking(true);
+  };
+  // One plan for all of them, so the evening that somebody chose is still there after they have signed up.
+  return (
+    <PlanProvider key={market.id} market={market}>
+      {profile?.onboarded ? <Main profile={profile} onLook={onLook} onNight={onNight} />
+        : profile ? <Themed className="is-onboarding" night={night}><Onboarding profile={profile} market={market} from={spot} onMode={setNight} /></Themed>
+          : looking ? <Visitor market={market} spot={spot} onSpot={(to) => (keepSpot(to), setSpot(to))} onJoin={() => setLooking(false)} onNight={onNight} />
+            : <Themed className="is-welcome"><Welcome onLook={live ? look : undefined} /></Themed>}
+    </PlanProvider>
+  );
 }
