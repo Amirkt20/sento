@@ -1,5 +1,5 @@
 import {
-  addDays, answer, bookingCode, BRAND, businessDate, canAnswer, canArrive, canCallOff, canMarkNoShow, canMove, canMoveTo, canRewrite, canSayLate, checkFloors, claimOf, closedOn, discoverAround,
+  addDays, answer, bookingCode, BRAND, businessDate, canAnswer, canArrive, canCallOff, canMarkNoShow, canMove, canMoveTo, canRewrite, canSayLate, checkFloors, checkPromises, claimOf, closedOn, discoverAround,
   entryAge, fits, hearsOfMove, HOST, isActive, LATE_STEP_MINUTES, mayList, MINUTE, openings, openVenue, overlaps, owedAfterRebooking, planByHand, planCancel, planChange, planHold,
   seatingFor, SentoError, settleBill, stay, tableOf, tablesOf, termsAfterMove, termsOf, toListed, toLocal, townCounts, venuePage, viewerOf, windowAt, windowsOn, withoutDiets,
   type Answer, type ChangeInput, type Claim, type Closure, type DiscoverQuery, type Floor, type FloorDay, type GuestProfile, type GuestReservation, type HandBooking, type HoldInput, type Invitation, type LiveEvent,
@@ -285,6 +285,7 @@ export class DemoWorld {
     if (this.claims(venue.id, date).some((c) => c.tableId === plan.table.id && overlaps(c, plan.claim))) {
       throw new SentoError('table_taken', 'Somebody just took this table');
     }
+    if (plan.deposit === 0) this.keepsPromises(plan.claim);
     return this.put({
       id: newId('r'), code: bookingCode(), venueId: venue.id, tableId: plan.table.id, tableLabel: plan.table.label,
       guestId: GUEST, guestName: this.profile?.name ?? 'Guest', party: input.party, service: plan.service,
@@ -294,6 +295,10 @@ export class DemoWorld {
       occasion: null, note: '', phone: null, diets: [], guests: [], reviewed: false,
       createdAt: new Date(now).toISOString(),
     });
+  }
+
+  private keepsPromises(wanted: { from: number; to: number }, but?: string): void {
+    checkPromises([...this.bookings.values()].filter((r) => r.guestId === GUEST && r.id !== but), wanted, this.now());
   }
 
   // ── The guest's API ────────────────────────────────────────────────────────
@@ -385,6 +390,7 @@ export class DemoWorld {
       const market = marketById(venue.marketId);
       if (r.tableId === input.tableId && r.party === input.party && Date.parse(r.startsAt) === Date.parse(input.startsAt)) return this.forGuest(r);
       const plan = planChange({ venue, market, r, input, birthDate: this.profile?.birthDate ?? null, now: this.now() });
+      if (plan.deposit === 0) this.keepsPromises(plan.claim, id);
       // Their own booking is no reason why the table would be taken.
       this.bookings.delete(id);
       const taken = this.claims(venue.id, businessDate(plan.startsAt, market.timeZone)).some((c) => c.tableId === plan.table.id && overlaps(c, plan.claim));

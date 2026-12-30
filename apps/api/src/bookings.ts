@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import {
-  addDays, answer, BOOK_DAYS, bookingCode, BRAND, businessDate, canAnswer, canArrive, canCallOff, canMarkNoShow, canMove, canMoveTo, canRewrite, canSayLate, checkEntryAge, claimOf, closedOn, entryAge, hearsOfMove, HOST, LATE_STEP_MINUTES, MINUTE, planByHand, planCancel, planChange, planHold,
+  addDays, answer, BOOK_DAYS, bookingCode, BRAND, businessDate, canAnswer, canArrive, canCallOff, canMarkNoShow, canMove, canMoveTo, canRewrite, canSayLate, checkEntryAge, checkPromises, claimOf, closedOn, entryAge, hearsOfMove, HOST, LATE_STEP_MINUTES, MINUTE, planByHand, planCancel, planChange, planHold,
   planStay, seatingFor, SentoError, settleBill, stay, tableOf, tablesOf, termsAfterMove, toLocal, windowsOn, withoutDiets,
   type Answer, type ChangeInput, type Closure, type DepositPolicy, type DepositStatus, type Diet, type FloorTable, type GuestReservation, type HandBooking, type HoldInput, type HoldPlan, type Invitation, type Market, type Minor, type Notice, type Occasion, type PayInput, type Reservation,
   type ReservationSource, type ReservationStatus, type ServiceKey, type TableGuest, type Venue, type VenueDay, type VenueInsights, type WaitInput,
@@ -216,6 +216,7 @@ export class Bookings {
         await this.queueFor(tx, plan.table.id);
         // One table on hold at a time, or a single phone could freeze a whole room.
         const before = await this.clearWay(tx, plan.table.id, plan.claim, user.id);
+        if (plan.deposit === 0) await this.keepsPromises(tx, user.id, plan.claim);
         const held = await this.insert(tx, {
           venue, market, tableId: plan.table.id, guest: user, party: input.party, service: plan.service,
           startsAt: plan.startsAt, claim: plan.claim, source: 'app', status: 'held', holdMinutes: BRAND.holdMinutes, deposit: plan.deposit,
@@ -272,8 +273,16 @@ export class Bookings {
     return transaction(this.d.dbs.forId(id), async (tx) => {
       const r = await this.lock(tx, id);
       if (r.status !== 'held') throw new SentoError('not_allowed_now');
+      // Again: they may have confirmed another one while this one was being held.
+      await this.keepsPromises(tx, r.guestId!, { from: Date.parse(r.startsAt), to: Date.parse(r.endsAt) }, id);
       return this.confirm(tx, r, 'none');
     });
+  }
+
+  private async keepsPromises(tx: Tx, guestId: string, wanted: { from: number; to: number }, but = ''): Promise<void> {
+    const now = this.d.now();
+    const { rows } = await tx.query<Row>(`SELECT ${COLUMNS} FROM reservations WHERE guest_id = $1 AND id <> $2 AND status IN ('confirmed', 'seated') AND upper(during) > $3 LIMIT 100`, [guestId, but, new Date(now)]);
+    checkPromises(rows.map(toReservation), wanted, now);
   }
 
   private async confirm(tx: Tx, r: Reservation, deposit: DepositStatus): Promise<Stored> {
@@ -375,6 +384,7 @@ export class Bookings {
         const venue = await this.d.venues.get(r.venueId);
         const market = await this.d.market(venue.marketId);
         const plan = planChange({ venue, market, r, input, birthDate: user.birthDate, now: this.d.now() });
+        if (plan.deposit === 0) await this.keepsPromises(tx, user.id, plan.claim, id);
         await this.clearWay(tx, plan.table.id, plan.claim, null);
         // Perhaps they had this very table on hold, for a second booking that they did not need after all.
         await tx.query(`UPDATE reservations SET status = 'cancelled', deposit_status = 'none', updated_at = $5 WHERE status = 'held' AND guest_id = $1 AND table_id = $2 AND during && tstzrange($3, $4)`,

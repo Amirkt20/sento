@@ -249,7 +249,7 @@ export type ErrorCode =
   | 'invalid' | 'unauthorized' | 'forbidden' | 'not_found' | 'rate_limited' | 'offline'
   | 'email_taken' | 'wrong_password' | 'age_restricted' | 'table_taken' | 'hold_expired' | 'payment_failed'
   | 'not_allowed_now' | 'too_late_for_another_day' | 'deposit_too_low' | 'wrong_code' | 'table_has_bookings' | 'floor_invalid' | 'not_table_service'
-  | 'closed_that_day' | 'table_full' | 'seat_taken' | 'link_expired' | 'photo_refused' | 'no_room' | 'one_at_a_time' | 'server';
+  | 'closed_that_day' | 'table_full' | 'seat_taken' | 'link_expired' | 'photo_refused' | 'no_room' | 'one_at_a_time' | 'double_booked' | 'many_booked' | 'server';
 
 export class SentoError extends Error {
   constructor(readonly code: ErrorCode, message: string = code, readonly data: Record<string, unknown> = {}) {

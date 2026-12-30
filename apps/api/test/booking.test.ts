@@ -762,6 +762,60 @@ describe('another table, because the venue needs this one', () => {
   });
 });
 
+describe('a table without a deposit', () => {
+  const at = 'eu_stilleuur';
+  const free = (n: number) => tableFor(w.venue(at), 2, n);
+  /** Nothing to pay there for a while. */
+  const withoutDeposit = async (work: () => Promise<void>) => {
+    const owner = await makeOwner(w, at);
+    const { about, averagePerGuest, minAge, features, diets, deposit, services } = (await owner.call<Venue>('GET', `/partner/venues/${at}`)).body;
+    const settings = { about, averagePerGuest, minAge, features, diets, services };
+    expect((await owner.call('PUT', `/partner/venues/${at}/settings`, { ...settings, deposit: { ...deposit, mode: 'none' } })).status).toBe(200);
+    await work().finally(() => owner.call('PUT', `/partner/venues/${at}/settings`, { ...settings, deposit }));
+  };
+  const code = async (answer: Promise<{ body: { error?: { code: string } } }>) => (await answer).body.error?.code ?? 'ok';
+
+  it('is for one evening at a time: nobody is in two places at once', () => withoutDeposit(async () => {
+    const guest = await w.join();
+    const first = await w.book(guest, { venueId: at, tableId: free(0), startsAt: evening('19:00', '2027-01-15') });
+    expect(first).toMatchObject({ status: 'confirmed', depositAmount: 0 });
+    expect(await code(w.hold(guest, { venueId: at, tableId: free(1), startsAt: evening('19:30', '2027-01-15') }))).toBe('double_booked');
+    // Where they pay, it is their own money.
+    const paid = await w.book(guest, { startsAt: evening('19:00', '2027-01-16') });
+    expect(await code(w.hold(guest, { venueId: at, tableId: free(1), startsAt: evening('19:30', '2027-01-16') }))).toBe('double_booked');
+    expect(await code(w.hold(guest, { startsAt: evening('19:00', '2027-01-15') }))).toBe('ok');
+    await guest.call('POST', `/reservations/${paid.id}/cancel`);
+    const second = await w.book(guest, { venueId: at, tableId: free(1), startsAt: evening('19:30', '2027-01-16') });
+    expect(await code(guest.call('POST', `/reservations/${second.id}/change`, { tableId: free(1), startsAt: evening('19:30', '2027-01-15'), party: 2 }))).toBe('double_booked');
+    expect(await code(guest.call('POST', `/reservations/${second.id}/change`, { tableId: free(1), startsAt: evening('20:00', '2027-01-16'), party: 2 }))).toBe('ok');
+  }));
+
+  it('is not something to collect', () => withoutDeposit(async () => {
+    const guest = await w.join();
+    const days = ['2027-01-12', '2027-01-13', '2027-01-14', '2027-01-15', '2027-01-16', '2027-01-19'];
+    const mine = [];
+    for (const day of days.slice(0, 5)) mine.push(await w.book(guest, { venueId: at, tableId: free(0), startsAt: evening('19:00', day) }));
+    const more = () => w.hold(guest, { venueId: at, tableId: free(0), startsAt: evening('19:00', days[5]) });
+    expect((await more()).body.error).toMatchObject({ code: 'many_booked', data: { count: 5 } });
+    await guest.call('POST', `/reservations/${mine[2]!.id}/cancel`);
+    expect(await code(more())).toBe('ok');
+  }));
+
+  it('stays one, also for somebody who asks for two in the same instant', () => withoutDeposit(async () => {
+    for (let round = 0; round < 8; round++) {
+      const guest = await w.join();
+      const startsAt = evening('19:00', '2027-01-15');
+      const tries = await Promise.all([0, 1, 2].map(async (n) => {
+        const held = await w.hold(guest, { venueId: at, tableId: free(n), startsAt });
+        return held.status === 200 ? (await guest.call('POST', `/reservations/${held.body.id}/pay`, {})).status : held.status;
+      }));
+      const { rows } = await w.s.dbs.region('eu').query<{ n: number }>(`SELECT count(*) AS n FROM reservations WHERE guest_id = $1 AND status = 'confirmed'`, [guest.id]);
+      expect([tries, rows[0]!.n <= 1]).toEqual([tries, true]);
+      await wipe();
+    }
+  }));
+});
+
 describe('a guest', () => {
   it('sees and changes only their own bookings', async () => {
     const [guest, stranger] = [await w.join(), await w.join()];

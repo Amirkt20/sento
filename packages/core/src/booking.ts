@@ -79,6 +79,19 @@ export function planCancel(venue: Pick<Venue, 'deposit'>, r: Pick<Reservation, '
   return terms.refundIfRebooked ? { status: 'passed_on', deposit: 'paid' } : { status: 'cancelled', deposit: 'kept' };
 }
 
+/** Somebody who has nothing to lose can promise to be everywhere. So without a deposit nobody has more tables ahead of them than this. */
+export const FREE_BOOKINGS = 5;
+
+/**
+ * Refuses a table without a deposit to a guest who is expected somewhere else at that time, or in many places already.
+ * With a deposit they may do as they like: it is their own money. `others` are the bookings that they have besides this one.
+ */
+export function checkPromises(others: readonly Pick<Reservation, 'status' | 'startsAt' | 'endsAt' | 'depositAmount'>[], wanted: { from: number; to: number }, now: number): void {
+  const ahead = others.map((r) => ({ from: Date.parse(r.startsAt), to: Date.parse(r.endsAt), free: r.depositAmount === 0, on: r.status === 'confirmed' || r.status === 'seated' })).filter((r) => r.on && r.to > now);
+  if (ahead.some((r) => overlaps(r, wanted))) throw new SentoError('double_booked', 'You have a table at that time already');
+  if (ahead.filter((r) => r.free).length >= FREE_BOOKINGS) throw new SentoError('many_booked', 'You have many tables waiting for you already', { count: FREE_BOOKINGS });
+}
+
 /** A booking that the venue writes down itself. It knows its own room, so how many people fit is up to them. It only has to be open. */
 export function planByHand(args: { venue: Venue; market: Market; input: ChangeInput; now: number }): Omit<HoldPlan, 'deposit'> {
   const { venue, market, input, now } = args;

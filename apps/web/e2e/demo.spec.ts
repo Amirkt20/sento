@@ -182,6 +182,25 @@ test.describe('a guest', () => {
     expect(problems).toEqual([]);
   });
 
+  test('books without a deposit, but cannot be at two tables at once', async ({ page }) => {
+    const { guest, problems } = await open(page);
+    await guest.getByRole('button', { name: 'Bars' }).click();
+    const take = async () => {
+      await guest.locator('.card', { hasText: 'Nuchter' }).locator('.card-main').click();
+      await guest.locator('.table[data-look="free"]').first().click();
+      await guest.getByRole('button', { name: /^Book it/ }).click();
+    };
+    await take();
+    await guest.getByRole('button', { name: /^Confirm/ }).click();
+    await expect(guest.locator('.ticket-status')).toHaveText('Confirmed');
+    await guest.getByRole('button', { name: 'Explore' }).click();
+    await take();
+    await expect(guest.locator('.messages')).toContainText('You have a table at that time already.');
+    await guest.getByRole('button', { name: 'Bookings' }).click();
+    await expect(guest.locator('.booking-row')).toHaveCount(1);
+    expect(problems).toEqual([]);
+  });
+
   test('comes back later and finds everything where it was', async ({ page }) => {
     const { guest } = await tour(page);
     await book(guest, 'Rook & Rund');

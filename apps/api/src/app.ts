@@ -22,7 +22,7 @@ import { web } from './web.ts';
 const STATUS: Record<ErrorCode, number> = {
   invalid: 400, unauthorized: 401, wrong_password: 401, payment_failed: 402, forbidden: 403, age_restricted: 403, not_found: 404, wrong_code: 404,
   email_taken: 409, table_taken: 409, not_allowed_now: 409, table_has_bookings: 409, hold_expired: 410, floor_invalid: 422, not_table_service: 422,
-  closed_that_day: 409, too_late_for_another_day: 409, deposit_too_low: 409, table_full: 409, seat_taken: 409, link_expired: 410, photo_refused: 422, no_room: 409, one_at_a_time: 409,
+  closed_that_day: 409, too_late_for_another_day: 409, deposit_too_low: 409, table_full: 409, seat_taken: 409, link_expired: 410, photo_refused: 422, no_room: 409, one_at_a_time: 409, double_booked: 409, many_booked: 409,
   rate_limited: 429, server: 500, offline: 503,
 };
 
