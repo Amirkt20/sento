@@ -1,4 +1,4 @@
-import type { Floor, FloorFixture, FloorTable, FixtureKind } from './types.ts';
+import type { Floor, FloorFixture, FloorTable, FixtureKind, JoinedTables, Reservation } from './types.ts';
 
 export interface Point {
   x: number;
@@ -139,6 +139,7 @@ export type FloorIssue =
   | { kind: 'outside'; label: string }
   | { kind: 'same_label'; label: string }
   | { kind: 'no_seats'; label: string }
+  | { kind: 'joined'; label: string }
   | { kind: 'no_tables' };
 
 const SOLID: readonly FixtureKind[] = ['wall', 'water', 'bar', 'kitchen', 'stage', 'plant', 'stairs', 'wc', 'fire'];
@@ -162,6 +163,10 @@ export function checkFloors(floors: readonly Floor[]): FloorIssue[] {
         if (SOLID.includes(f.kind) && collide(t, f, 8)) issues.push({ kind: 'overlap', a: t.label, b: f.kind });
       }
     });
+    for (const j of floor.joined ?? []) {
+      const one = asOneTable(floor, j);
+      if (!one || j.minParty < 1 || j.minParty > j.seats) issues.push({ kind: 'joined', label: one?.label ?? '' });
+    }
   }
   if (labels.size === 0) issues.push({ kind: 'no_tables' });
   return issues;
@@ -169,6 +174,36 @@ export function checkFloors(floors: readonly Floor[]): FloorIssue[] {
 
 export function tablesOf(floors: readonly Floor[]): FloorTable[] {
   return floors.flatMap((f) => f.tables);
+}
+
+/** Which tables are gone when somebody has this one: itself, or the ones it stands for. */
+export const partsOf = (table: Pick<FloorTable, 'id' | 'parts'>): readonly string[] => table.parts ?? [table.id];
+/** The same for a booking. */
+export const tablesFor = (r: Pick<Reservation, 'tableId' | 'parts'>): readonly string[] => r.parts ?? [r.tableId];
+
+/** Tables that go together, as the one long table they are for a group. Null when one of them has left the plan. */
+export function asOneTable(floor: Pick<Floor, 'tables'>, { id, tables, seats, minParty }: JoinedTables): FloorTable | null {
+  const parts = floor.tables.filter((t) => tables.includes(t.id));
+  if (parts.length < 2 || parts.length !== tables.length) return null;
+  const middle = (pick: (t: FloorTable) => number) => parts.reduce((a, t) => a + pick(t), 0) / parts.length;
+  const own = parts.flatMap((t) => t.depositOverride ?? []);
+  return {
+    id, parts: tables, label: parts.map((t) => t.label).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).join('+'), shape: 'rect',
+    x: middle((t) => t.x), y: middle((t) => t.y), w: Math.max(DEFAULT_SIZE.rect.w, Math.ceil(seats / 2) * 60), h: DEFAULT_SIZE.rect.h, rot: 0, seats, minParty,
+    bookable: parts.every((t) => t.bookable), features: parts[0]!.features.filter((f) => parts.every((t) => t.features.includes(f))),
+    depositOverride: own.length ? own.reduce((a, b) => a + b) : null,
+  };
+}
+
+/** Tables no longer go together once one of them has left the plan. */
+export function tidyJoined({ joined, ...floor }: Floor): Floor {
+  const whole = joined?.filter((j) => j.tables.every((id) => floor.tables.some((t) => t.id === id)));
+  return whole?.length ? { ...floor, joined: whole } : floor;
+}
+
+/** Everything that somebody can book: each table by itself, and the ones that go together. */
+export function placesOf(floors: readonly Floor[]): FloorTable[] {
+  return floors.flatMap((f) => [...f.tables, ...(f.joined ?? []).flatMap((j) => asOneTable(f, j) ?? [])]);
 }
 
 export function nextLabel(floors: readonly Floor[]): string {

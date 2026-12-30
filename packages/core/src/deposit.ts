@@ -4,13 +4,14 @@ import type { DepositPolicy, FloorTable, Minor, Reservation, ServiceKey, Venue }
 /** What a guest pays now to keep the table. It is a part-payment of the bill, never an extra charge. */
 export function depositFor(
   policy: DepositPolicy,
-  booking: { party: number; service: ServiceKey; table?: Pick<FloorTable, 'depositOverride'> | null },
+  { party, service, table }: { party: number; service: ServiceKey; table?: Pick<FloorTable, 'depositOverride' | 'parts'> | null },
 ): Minor {
   if (policy.mode === 'none') return 0;
-  const special = booking.table?.depositOverride;
-  if (special !== null && special !== undefined) return special;
-  const amount = policy.byService?.[booking.service] ?? policy.amount;
-  return policy.mode === 'per_guest' ? amount * booking.party : amount;
+  const special = table?.depositOverride ?? null;
+  if (special !== null && !table?.parts) return special;
+  const amount = policy.byService?.[service] ?? policy.amount;
+  // A group that has two tables keeps two tables from others.
+  return Math.max(special ?? 0, policy.mode === 'per_guest' ? amount * party : amount * (table?.parts?.length ?? 1));
 }
 
 /** What holds for this booking: what was agreed then, or for a booking from before we wrote that down, what the venue asks today. */

@@ -1,6 +1,6 @@
 import { tidyContact } from './contact.ts';
 import { SentoError, type NewVenue } from './contracts.ts';
-import { checkFloors } from './floor.ts';
+import { checkFloors, tidyJoined } from './floor.ts';
 import { fromMajor } from './money.ts';
 import { canJoin, isRegistration } from './rules.ts';
 import type { Market, DepositPolicy, ServiceHours, Venue, VenueKind } from './types.ts';
@@ -26,7 +26,8 @@ const startingDeposit = (currency: string): DepositPolicy => (
 export function openVenue(id: string, input: NewVenue, market: Market): Venue {
   if (!canJoin(input)) throw new SentoError('not_table_service', 'Sento is for places with table service');
   if (!isRegistration(input.registration, market.country)) throw new SentoError('invalid', 'That is not a company number', { field: 'registration' });
-  const issues = checkFloors(input.floors);
+  const floors = input.floors.map(tidyJoined);
+  const issues = checkFloors(floors);
   if (issues.length) throw new SentoError('floor_invalid', 'Fix the plan first', { issues });
   const bar = input.kind === 'bar';
   return {
@@ -37,6 +38,6 @@ export function openVenue(id: string, input: NewVenue, market: Market): Venue {
     minAge: 0, servesAlcohol: true,
     services: startingHours(input.kind), deposit: startingDeposit(market.currency),
     look: { surface: bar ? 'walnut' : 'oak', plates: input.tastes.slice(0, 1), glasses: input.drinks.slice(0, 2) },
-    floors: input.floors, menu: [], offers: [], photos: [],
+    floors, menu: [], offers: [], photos: [],
   };
 }

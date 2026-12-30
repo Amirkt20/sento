@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
-  businessDate, canCallOff, canMarkNoShow, canMoveTo, canRewrite, claimOf, closedOn, currencyDigits, dietsAt, isActive, MINUTE, overlaps, settleBill, stay, tableOf, windowsOn,
+  businessDate, canCallOff, canMarkNoShow, canMoveTo, canRewrite, claimOf, closedOn, currencyDigits, dietsAt, isActive, MINUTE, overlaps, placesOf, settleBill, stay, tableOf, tablesFor, windowsOn,
   type Market, type FloorTable, type Reservation, type ServiceKey, type Venue,
 } from '@sento/core';
 import { useAction, useNow, useVenueDay } from '../api/context.tsx';
@@ -67,6 +67,7 @@ function BookingCard({ venue, market, r, visits, onMove, onRewrite }: { venue: V
   return (
     <article className="host-booking" data-status={r.status} data-source={r.source}>
       <header><b dir="auto">{name}</b><span>{f.parts(f.time(r.startsAt, market), r.party ? t('people', { n: r.party }) : '')}</span></header>
+      {r.parts ? <p className="good-note"><Icon name="link" size={17} />{t('table.name', { label: r.tableLabel })}</p> : null}
       {r.note ? <p className="hint" dir="auto">{r.note}</p> : null}
       {r.phone ? <a className="host-call" href={`tel:${r.phone.replace(/[^\d+]/g, '')}`}><Icon name="phone" size={18} />{r.phone}</a> : null}
       {r.arrivedAt && r.status === 'confirmed' ? <p className="good-note"><Icon name="check" size={17} />{t('host.at_door')}</p> : null}
@@ -138,7 +139,7 @@ export function Tonight({ venue, market, mayClose, focus }: { venue: Venue; mark
   const bookings = day.data?.reservations ?? [];
   const inService = bookings.filter((r) => r.service === current);
   const live = inService.filter((r) => isActive(r.status));
-  const at = (table: FloorTable) => live.filter((r) => r.tableId === table.id).sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+  const at = (table: FloorTable) => live.filter((r) => tablesFor(r).includes(table.id)).sort((a, b) => a.startsAt.localeCompare(b.startsAt));
   /** The booking that decides a table's colour: who is sitting there, then who needs attention, then who comes next. */
   const lead = (table: FloorTable): Reservation | undefined => {
     const urgency = (r: Reservation) => (r.status === 'seated' ? 0 : r.arrivedAt ? 1 : r.status === 'held' ? 2 : 3);
@@ -149,10 +150,17 @@ export function Tonight({ venue, market, mayClose, focus }: { venue: Venue; mark
   const nameOf = (r: Reservation) => r.guestName || t(`source.${r.source as 'phone'}`);
   const mayTake = (table: FloorTable, r: Reservation) => {
     const claim = claimOf(r, venue, market);
-    return claim !== null && !takenAt(table.id, bookings, venue, market, r.id).some((c) => overlaps(c, claim));
+    return claim !== null && !takenAt(table, bookings, venue, market, r.id).some((c) => overlaps(c, claim));
+  };
+  /** This table, and then all of those that it goes together with. */
+  const placesAt = (table: FloorTable) => [table, ...placesOf(floors).filter((x) => x.parts?.includes(table.id))];
+  /** Where these guests sit when somebody presses this table for them. When they are too many for it, that is a group of tables. */
+  const placeFor = (table: FloorTable, r: Reservation) => {
+    const enough = placesAt(table).filter((x) => x.seats >= r.party);
+    return enough.find((x) => mayTake(x, r)) ?? enough[0] ?? table;
   };
   const look = (table: FloorTable): Look => {
-    if (moving) return table.id === moving.tableId ? 'yours' : mayTake(table, moving) ? 'free' : 'taken';
+    if (moving) return tablesFor(moving).includes(table.id) ? 'yours' : mayTake(placeFor(table, moving), moving) ? 'free' : 'taken';
     const first = lead(table);
     if (!table.bookable && !first) return 'closed';
     if (!first) return 'free';
@@ -160,6 +168,11 @@ export function Tonight({ venue, market, mayClose, focus }: { venue: Venue; mark
     return first.status === 'seated' ? 'seated' : first.status === 'held' ? 'held' : first.arrivedAt ? 'due' : 'taken';
   };
   const tables = floors.flatMap((x) => x.tables);
+  /** How many of them sit at this table: a group fills its tables one after the other. */
+  const sittingAt = (table: FloorTable, r: Reservation) => {
+    const before = tablesFor(r).slice(0, tablesFor(r).indexOf(table.id));
+    return Math.max(0, r.party - tables.reduce((n, x) => n + (before.includes(x.id) ? x.seats : 0), 0));
+  };
   const table = tables.find((x) => x.id === tableId) ?? null;
   const guests = live.reduce((n, r) => n + (r.source === 'block' ? 0 : r.party), 0);
   const free = tables.filter((x) => x.bookable && at(x).length === 0).length;
@@ -176,11 +189,12 @@ export function Tonight({ venue, market, mayClose, focus }: { venue: Venue; mark
   };
   const pick = (to: FloorTable) => {
     if (!moving) return show(to.id === tableId ? null : to.id);
-    if (to.id === moving.tableId) return setMovingId(null);
-    if (!mayTake(to, moving)) return say(t('host.move_taken', { table: to.label }));
+    if (tablesFor(moving).includes(to.id)) return setMovingId(null);
+    const place = placeFor(to, moving);
+    if (!mayTake(place, moving)) return say(t('host.move_taken', { table: place.label }));
     void run(async () => {
-      await move.mutateAsync({ id: moving.id, tableId: to.id });
-      say(t('host.moved_to', { name: nameOf(moving), table: to.label }), 'good');
+      await move.mutateAsync({ id: moving.id, tableId: place.id });
+      say(t('host.moved_to', { name: nameOf(moving), table: place.label }), 'good');
       show(to.id);
     });
   };
@@ -199,7 +213,7 @@ export function Tonight({ venue, market, mayClose, focus }: { venue: Venue; mark
   }, [isMoving]);
 
   const here = table ? at(table) : [];
-  const taken = table ? takenAt(table.id, bookings, venue, market) : [];
+  const taken = table ? takenAt(table, bookings, venue, market) : [];
   const times = table && current ? timesLeft(venue, market, date, current, taken, now) : [];
   const window = windows.find((w) => w.key === current);
   const over = window !== undefined && now >= window.closes;
@@ -212,7 +226,7 @@ export function Tonight({ venue, market, mayClose, focus }: { venue: Venue; mark
     void run(async () => {
       const r = await checkIn.mutateAsync(code);
       setCode('');
-      show(r.tableId);
+      show(tablesFor(r)[0]!);
       say(t('host.seated', { name: r.guestName, table: r.tableLabel }), 'good');
     });
   };
@@ -226,8 +240,8 @@ export function Tonight({ venue, market, mayClose, focus }: { venue: Venue; mark
       <NotifyOffer side="venue">{t('push.for_venue')}</NotifyOffer>
       {shut ? <ClosedDay key={date} venue={venue} market={market} date={date} days={shut} left={booked} calls={calls} /> : null}
       {writing && table && current ? (
-        <ByHand venue={venue} market={market} table={table} day={f.day(date, today)} before={writing === 'new' ? undefined : writing} onClose={() => setWriting(null)}
-          times={writing === 'new' ? times : timesLeft(venue, market, date, current, takenAt(table.id, bookings, venue, market, writing.id), now)} />
+        <ByHand venue={venue} market={market} places={placesAt(table)} day={f.day(date, today)} before={writing === 'new' ? undefined : writing} onClose={() => setWriting(null)}
+          timesAt={(x) => timesLeft(venue, market, date, current, takenAt(x, bookings, venue, market, writing === 'new' ? undefined : writing.id), now)} />
       ) : null}
       {shut && !booked && !calls ? null : !current ? <Empty title={t('picker.closed')} /> : day.isPending ? <Loading /> : (
         <>
@@ -238,10 +252,11 @@ export function Tonight({ venue, market, mayClose, focus }: { venue: Venue; mark
             <div className="tonight-plan" ref={plan}>
               {floors.length > 1 ? <div className="chips">{floors.map((x, i) => <Chip key={x.id} on={i === floorIndex} onClick={() => setFloorIndex(i)}>{x.name}</Chip>)}</div> : null}
               {moving ? <div className="notice-box" role="group" aria-labelledby={noteId} tabIndex={-1} ref={note}><p id={noteId}>{t('host.moving', { name: nameOf(moving) })}</p><Button kind="line" onClick={() => setMovingId(null)}>{t('kit.cancel')}</Button></div> : null}
-              <div className="plan-box"><FloorPlan floor={floor} title={t('picker.plan', { floor: floor.name })} look={look} selected={moving ? moving.tableId : tableId} onPick={pick}
+              <div className="plan-box"><FloorPlan floor={floor} title={t('picker.plan', { floor: floor.name })} look={look} selected={moving ? tablesFor(moving) : tableId} onPick={pick}
+                bands={live.filter((r) => r.parts && r.source !== 'block' && floor.tables.some((x) => x.id === r.parts![0])).map((r) => ({ tables: r.parts!, look: r.status === 'seated' ? 'seated' : 'taken' }))}
                 party={(x) => {
                   const r = lead(x);
-                  return r?.status === 'seated' ? r.party : 0;
+                  return r?.status === 'seated' ? sittingAt(x, r) : 0;
                 }}
                 badge={(x) => {
                   const r = lead(x);
@@ -273,7 +288,7 @@ export function Tonight({ venue, market, mayClose, focus }: { venue: Venue; mark
               <section><h3>{t('host.list')}</h3>
                 {live.filter((r) => r.source !== 'block').length === 0 ? <p className="hint">{t('host.no_list')}</p> : (
                   <ul className="arrivals">{live.filter((r) => r.source !== 'block').map((r) => (
-                    <li key={r.id}><button type="button" data-status={r.arrivedAt && r.status === 'confirmed' ? 'arrived' : r.status} aria-pressed={r.tableId === tableId} onClick={() => show(r.tableId === tableId ? null : r.tableId)}>
+                    <li key={r.id}><button type="button" data-status={r.arrivedAt && r.status === 'confirmed' ? 'arrived' : r.status} aria-pressed={here.includes(r)} onClick={() => show(here.includes(r) ? null : tablesFor(r)[0]!)}>
                       <time>{f.time(r.startsAt, market)}</time><span><b dir="auto">{nameOf(r)}</b><small>{t('people', { n: r.party })}</small></span><i>{r.tableLabel}</i>
                     </button></li>
                   ))}</ul>

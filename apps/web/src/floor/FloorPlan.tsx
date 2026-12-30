@@ -44,6 +44,14 @@ export function TableArt({ table, look, party = 0, label = true }: { table: Floo
   );
 }
 
+/** Tables that go together: a band underneath that links them. */
+export function Band({ tables, look }: { tables: readonly FloorTable[]; look: Look }) {
+  const span = (all: number[]) => Math.max(...all) - Math.min(...all);
+  const wide = span(tables.map((t) => t.x)) >= span(tables.map((t) => t.y));
+  const line = [...tables].sort((a, b) => (wide ? a.x - b.x : a.y - b.y)).map((t) => `${t.x} ${t.y}`);
+  return <path className="band" data-look={look} d={`M${line.join('L')}`} />;
+}
+
 const Burner = ({ x, y }: { x: number; y: number }) => <g transform={`translate(${x} ${y})`}><circle r="15" className="fx-dark" /><circle r="9" className="fx-ring" /></g>;
 
 export function FixtureArt({ item, name }: { item: FloorFixture; name?: string }) {
@@ -157,7 +165,9 @@ export interface FloorPlanProps {
   floor: Floor;
   look: (table: FloorTable) => Look;
   party?: (table: FloorTable) => number;
-  selected?: string | null;
+  selected?: string | readonly string[] | null | undefined;
+  /** Tables that go together, and that somebody has or can have now. */
+  bands?: readonly { tables: readonly string[]; look: Look }[] | undefined;
   onPick?: (table: FloorTable) => void;
   /** What a screen reader says for a table: number, seats, state. */
   describe: (table: FloorTable) => string;
@@ -170,7 +180,8 @@ export interface FloorPlanProps {
   sun?: Sun | null | undefined;
 }
 
-export function FloorPlan({ floor, look, party, selected, onPick, describe, title, fixtureName, heat, badge, sun }: FloorPlanProps) {
+export function FloorPlan({ floor, look, party, selected, bands, onPick, describe, title, fixtureName, heat, badge, sun }: FloorPlanProps) {
+  const isOn = (t: FloorTable) => (typeof selected === 'string' ? selected === t.id : selected?.includes(t.id) ?? false);
   const pick = (t: FloorTable) => () => onPick?.(t);
   const key = (t: FloorTable) => (e: KeyboardEvent) => {
     if (e.key === 'Enter' || e.key === ' ') {
@@ -185,14 +196,15 @@ export function FloorPlan({ floor, look, party, selected, onPick, describe, titl
           const v = heat(t);
           return v === null ? null : <circle key={t.id} cx={t.x} cy={t.y} r={56 + v * 72} className="heat" style={{ opacity: 0.06 + v ** 1.7 * 0.6 }} pointerEvents="none" />;
         }) : null}
+        {bands?.map((b, i) => <Band key={i} look={b.look} tables={floor.tables.filter((t) => b.tables.includes(t.id))} />)}
         {/* From 1 up, for whoever goes through them one by one. */}
         {[...floor.tables].sort((a, b) => a.label.localeCompare(b.label, 'en', { numeric: true })).map((t) => {
           const l = look(t);
           const b = hitBox(t);
           const note = badge?.(t);
           return (
-            <g key={t.id} transform={`translate(${t.x} ${t.y})`} className="table" data-look={l} data-table={t.label} data-selected={selected === t.id || undefined}
-              role={onPick ? 'button' : 'img'} tabIndex={onPick ? 0 : undefined} aria-pressed={onPick ? selected === t.id : undefined} aria-label={note ? `${describe(t)}, ${note}` : describe(t)}
+            <g key={t.id} transform={`translate(${t.x} ${t.y})`} className="table" data-look={l} data-table={t.label} data-selected={isOn(t) || undefined}
+              role={onPick ? 'button' : 'img'} tabIndex={onPick ? 0 : undefined} aria-pressed={onPick ? isOn(t) : undefined} aria-label={note ? `${describe(t)}, ${note}` : describe(t)}
               onClick={pick(t)} onKeyDown={key(t)}>
               <rect {...{ x: b.x, y: b.y, width: b.w, height: b.h }} rx="26" className="hit" transform={`rotate(${t.rot})`} />
               <TableArt table={t} look={l} party={party?.(t) ?? 0} />

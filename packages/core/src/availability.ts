@@ -1,5 +1,6 @@
 import { arrivals, closedOn, MINUTE, windowsOn, type ServiceWindow } from './time.ts';
-import type { Closure, Floor, FloorTable, ServiceHours, ServiceKey, SpecialDay } from './types.ts';
+import { partsOf } from './floor.ts';
+import type { Closure, FloorTable, ServiceHours, ServiceKey, SpecialDay } from './types.ts';
 
 export type ClaimState = 'held' | 'booked' | 'seated' | 'blocked';
 
@@ -31,17 +32,12 @@ export function tableState(
   table: FloorTable, claims: readonly Claim[], range: { from: number; to: number }, party: number,
 ): TableState {
   if (!table.bookable) return 'closed';
-  const claim = claims.find((c) => c.tableId === table.id && overlaps(c, range));
-  if (claim) return claim.state === 'held' ? 'held' : 'taken';
+  const parts = partsOf(table);
+  const others = claims.filter((c) => parts.includes(c.tableId) && overlaps(c, range));
+  if (others.length) return others.every((c) => c.state === 'held') ? 'held' : 'taken';
   if (party > table.seats) return 'too_small';
   if (party < table.minParty) return 'too_big';
   return 'free';
-}
-
-export function freeTables(
-  floors: readonly Floor[], claims: readonly Claim[], range: { from: number; to: number }, party: number,
-): FloorTable[] {
-  return floors.flatMap((f) => f.tables).filter((t) => tableState(t, claims, range, party) === 'free');
 }
 
 export interface Opening {
@@ -51,7 +47,7 @@ export interface Opening {
 }
 
 /** All that counting free tables needs to know about one. */
-export type BookableTable = Pick<FloorTable, 'id' | 'seats' | 'minParty' | 'bookable'>;
+export type BookableTable = Pick<FloorTable, 'id' | 'seats' | 'minParty' | 'bookable' | 'parts'>;
 
 export interface OpeningsQuery {
   services: ServiceHours[];
@@ -81,7 +77,7 @@ export function openings(q: OpeningsQuery): Opening[] {
     for (const at of arrivals(window)) {
       if (at < q.now) continue;
       const range = stay(window, at);
-      const free = fitting.reduce((n, t) => n + Number(!taken.get(t.id)?.some((c) => overlaps(c, range))), 0);
+      const free = fitting.reduce((n, t) => n + Number(!partsOf(t).some((id) => taken.get(id)?.some((c) => overlaps(c, range)))), 0);
       out.push({ at, service: window.key, free });
     }
   }

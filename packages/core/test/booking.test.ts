@@ -135,10 +135,15 @@ describe('changing plans', () => {
   });
   it('returns the deposit when somebody else takes the table that was given up', () => {
     const gone = booking({ status: 'passed_on' });
-    const taken = { tableId: gone.tableId, from: at('20:00'), to: at('22:00') };
-    expect(owedAfterRebooking([gone], taken)).toHaveLength(1);
-    expect(owedAfterRebooking([gone], { ...taken, tableId: 'other' })).toHaveLength(0);
-    expect(owedAfterRebooking([gone], { ...taken, from: at('21:30') })).toHaveLength(0);
+    const taken = { tableId: gone.tableId, from: at('20:00'), to: at('22:00'), state: 'booked' as const };
+    expect(owedAfterRebooking([gone], [taken])).toHaveLength(1);
+    expect(owedAfterRebooking([gone], [{ ...taken, state: 'held' }])).toHaveLength(0);
+    expect(owedAfterRebooking([gone], [{ ...taken, tableId: 'other' }])).toHaveLength(0);
+    expect(owedAfterRebooking([gone], [{ ...taken, from: at('21:30') }])).toHaveLength(0);
+    // Two tables that went together: half of them is not enough.
+    const two = { ...gone, tableId: 'together', parts: [gone.tableId, 'other'] };
+    expect(owedAfterRebooking([two], [taken])).toHaveLength(0);
+    expect(owedAfterRebooking([two], [taken, { ...taken, tableId: 'other' }])).toHaveLength(1);
   });
   const change = (r: Reservation, over: Partial<ChangeInput> = {}, v = venue('eu_rookrund')) =>
     () => planChange({ venue: v, market: nl, r, birthDate: '1995-05-05', now, input: { tableId: r.tableId, startsAt: r.startsAt, party: r.party, ...over } });

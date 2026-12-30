@@ -92,6 +92,7 @@ const fixture = z.object({
 const floor = z.object({
   id: anyId, name, outdoor: z.boolean().optional(), north: z.number().int().min(0).max(359).optional(), width: z.number().int().min(100).max(10_000), height: z.number().int().min(100).max(10_000),
   tables: list(table, 200), fixtures: list(fixture, 200),
+  joined: list(z.object({ id: anyId, tables: z.array(anyId).min(2).max(8), seats: party, minParty: party }), 60).optional(),
 });
 export const floors = z.object({ floors: z.array(floor).min(1).max(12) }) satisfies z.ZodType<{ floors: Floor[] }>;
 

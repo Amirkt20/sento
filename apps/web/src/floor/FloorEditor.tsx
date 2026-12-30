@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import {
-  checkFloors, DEFAULT_SIZE, FIXTURE_SIZE, nextLabel, TABLE_FEATURES,
-  toMajor, type Market, type FixtureKind, type Floor, type FloorFixture, type FloorIssue, type FloorTable, type TableShape,
+  asOneTable, checkFloors, DEFAULT_SIZE, FIXTURE_SIZE, nextLabel, TABLE_FEATURES, tidyJoined,
+  toMajor, type Market, type FixtureKind, type Floor, type FloorFixture, type FloorIssue, type FloorTable, type JoinedTables, type TableShape,
 } from '@sento/core';
 import { useFormats, useText } from '../i18n/index.tsx';
 import { Icon } from '../ui/Icon.tsx';
 import { Button, Chip, Field, IconButton, Segmented, Stepper, Switch } from '../ui/kit.tsx';
 import { parseAmount } from '../venue/Tonight.tsx';
-import { FixtureArt, hitBox, Room, TableArt } from './FloorPlan.tsx';
+import { Band, FixtureArt, hitBox, Room, TableArt } from './FloorPlan.tsx';
 
 const GRID = 5;
 const SHAPES: TableShape[] = ['round', 'square', 'rect', 'booth', 'stool'];
@@ -40,6 +40,38 @@ function issueLabels(issues: FloorIssue[]): Set<string> {
   return new Set(issues.flatMap((i) => (i.kind === 'overlap' ? [i.a, i.b] : 'label' in i ? [i.label] : [])));
 }
 
+/** Which tables a group can have together with this one. */
+function Together({ floor, table, newId, onChange }: { floor: Floor; table: FloorTable; newId: () => string; onChange: (joined: JoinedTables[]) => void }) {
+  const t = useText();
+  const [mates, setMates] = useState<string[]>([]);
+  const all = floor.joined ?? [];
+  const away = (x: FloorTable) => Math.hypot(x.x - table.x, x.y - table.y);
+  const near = floor.tables.filter((x) => x.id !== table.id).sort((a, b) => away(a) - away(b)).slice(0, 6);
+  const chosen = floor.tables.filter((x) => x.id === table.id || mates.includes(x.id));
+  const seats = chosen.reduce((n, x) => n + x.seats, 0);
+  const next: JoinedTables = { id: '', tables: chosen.map((x) => x.id), seats, minParty: Math.min(seats, Math.max(...chosen.map((x) => x.seats)) + 1) };
+  const label = asOneTable(floor, next)?.label ?? '';
+  const known = all.some((j) => j.tables.length === chosen.length && chosen.every((x) => j.tables.includes(x.id)));
+  const patch = (id: string, change: Partial<JoinedTables>) => onChange(all.map((j) => (j.id === id ? { ...j, ...change } : j)));
+  return (
+    <>
+      <h4>{t('editor.together')}</h4><p className="hint">{t('editor.together_hint')}</p>
+      {all.filter((j) => j.tables.includes(table.id)).map((j) => {
+        const name = asOneTable(floor, j)?.label ?? '';
+        return (
+          <div className="joined" key={j.id} role="group" aria-label={t('table.name', { label: name })}><b>{t('table.name', { label: name })}</b>
+            <div className="pair"><span>{t('editor.seats')}</span><Stepper label={t('editor.seats')} value={j.seats} min={2} max={40} onChange={(n) => patch(j.id, { seats: n, minParty: Math.min(j.minParty, n) })} /></div>
+            <div className="pair"><span>{t('editor.min')}</span><Stepper label={t('editor.min')} value={j.minParty} max={j.seats} onChange={(minParty) => patch(j.id, { minParty })} /></div>
+            <button type="button" className="text-link" onClick={() => onChange(all.filter((x) => x.id !== j.id))}>{t('editor.apart')}</button>
+          </div>
+        );
+      })}
+      <div className="chips" role="group" aria-label={t('editor.together')}>{near.sort((a, b) => a.label.localeCompare(b.label, 'en', { numeric: true })).map((x) => <Chip key={x.id} on={mates.includes(x.id)} onClick={() => setMates(mates.includes(x.id) ? mates.filter((id) => id !== x.id) : [...mates, x.id])}>{x.label}</Chip>)}</div>
+      {mates.length && !known ? <Button kind="soft" icon="link" onClick={() => (onChange([...all, { ...next, id: newId() }]), setMates([]))}>{t('editor.put_together', { label })}</Button> : null}
+    </>
+  );
+}
+
 export function FloorEditor({ floors: saved, market, idPrefix, onSave, saving, saveLabel, onChange }: {
   floors: Floor[]; market: Market; idPrefix: string; saving?: boolean; saveLabel?: string;
   onSave?: (floors: Floor[]) => void; onChange?: (floors: Floor[]) => void;
@@ -70,7 +102,7 @@ export function FloorEditor({ floors: saved, market, idPrefix, onSave, saving, s
     fixtures: floor.fixtures.map((x) => (x.id === id ? { ...x, ...change } as FloorFixture : x)),
   }, quiet);
   const remove = (id: string) => {
-    write({ ...floor, tables: floor.tables.filter((x) => x.id !== id), fixtures: floor.fixtures.filter((x) => x.id !== id) });
+    write(tidyJoined({ ...floor, tables: floor.tables.filter((x) => x.id !== id), fixtures: floor.fixtures.filter((x) => x.id !== id) }));
     setSelected(null);
   };
   /** The first clear spot, scanning from the middle of the room outwards. */
@@ -205,6 +237,7 @@ export function FloorEditor({ floors: saved, market, idPrefix, onSave, saving, s
                   <FixtureArt item={x} name={x.kind === 'bar' || x.kind === 'kitchen' || x.kind === 'wc' ? t(`fixture.${x.kind}`) : undefined} />
                 </g>
               ))}
+              {floor.joined?.map((j) => <Band key={j.id} look={selected && j.tables.includes(selected) ? 'yours' : 'free'} tables={floor.tables.filter((x) => j.tables.includes(x.id))} />)}
               {floor.tables.map((x) => {
                 const b = hitBox(x);
                 return (
@@ -235,6 +268,7 @@ export function FloorEditor({ floors: saved, market, idPrefix, onSave, saving, s
               <h4>{t('editor.features')}</h4>
               <div className="chips">{TABLE_FEATURES.filter((x) => x !== 'booth' && x !== 'counter').map((x) => <Chip key={x} on={item.features.includes(x)} onClick={() => patch(item.id, { features: item.features.includes(x) ? item.features.filter((y) => y !== x) : [...item.features, x] })}>{t(`tf.${x}`)}</Chip>)}</div>
               <Field label={t('editor.deposit')} hint={t('editor.deposit_hint')}>{(id) => <input key={item.id} id={id} inputMode="decimal" defaultValue={item.depositOverride == null ? '' : toMajor(item.depositOverride, market.currency)} onChange={(e) => patch(item.id, { depositOverride: parseAmount(e.target.value, market.currency) }, true)} />}</Field>
+              {floor.tables.length > 1 ? <Together key={item.id} floor={floor} table={item} newId={() => `${idPrefix}_j${randomId()}`} onChange={(joined) => write(tidyJoined({ ...floor, joined }))} /> : null}
               <div className="inspector-actions">
                 <Button kind="soft" icon="rotate" onClick={() => patch(item.id, { rot: (item.rot + 45) % 360 })}>{t('editor.turn')}</Button><Button kind="soft" icon="copy" onClick={() => duplicate(item)}>{t('editor.copy')}</Button><Button kind="danger" icon="trash" onClick={() => remove(item.id)}>{t('editor.remove')}</Button>
               </div>

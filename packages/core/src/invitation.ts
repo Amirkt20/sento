@@ -1,4 +1,5 @@
 import { SentoError } from './contracts.ts';
+import { placesOf } from './floor.ts';
 import { DIETS, type Diet, type Floor, type FloorTable, type Reservation, type TableGuest } from './types.ts';
 
 // Whoever books shares a link. Friends say whether they come, what they cannot
@@ -25,7 +26,7 @@ export const withoutDiets = (guests: readonly TableGuest[], mine?: string): Tabl
 /** The table and its room, for friends to pick a chair. Null when it has left the plan. What it costs is not their business. */
 export function seatingFor(floors: readonly Floor[], tableId: string): { room: string; table: FloorTable } | null {
   for (const floor of floors) {
-    const found = floor.tables.find((t) => t.id === tableId);
+    const found = placesOf([floor]).find((t) => t.id === tableId);
     if (!found) continue;
     const { depositOverride: _, ...table } = found;
     return { room: floor.name, table };

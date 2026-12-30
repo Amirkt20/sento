@@ -1,5 +1,5 @@
 import {
-  checkFloors, openVenue, PHOTO_LIMIT, SentoError, tablesOf, tidyContact, toLocal, windowAt,
+  checkFloors, openVenue, PHOTO_LIMIT, placesOf, SentoError, tidyContact, tidyJoined, toLocal, windowAt,
   type Closure, type Market, type Floor, type Member, type MenuSection, type NewVenue, type Offer, type Photo, type ReservationStatus, type SpecialDay, type Statement, type Venue, type VenueBalance, type VenueRole, type VenueSettings, type VenueToReview,
 } from '@sento/core';
 import { newId, regionOf, type Databases, type Db } from './db.ts';
@@ -57,7 +57,11 @@ export class Partners {
   private ownIds(venueId: string, floors: readonly Floor[], keep: ReadonlySet<string> = new Set()): Floor[] {
     const region = regionOf(venueId);
     const own = (id: string, kind: string) => (keep.has(id) ? id : newId(`${region}_${kind}`));
-    return floors.map((f) => ({ ...f, id: own(f.id, 'f'), tables: f.tables.map((t) => ({ ...t, id: own(t.id, 't') })) }));
+    return floors.map((f) => {
+      const now = new Map(f.tables.map((t) => [t.id, own(t.id, 't')]));
+      const joined = f.joined?.map((j) => ({ ...j, id: own(j.id, 't'), tables: j.tables.map((t) => now.get(t)!) }));
+      return { ...f, id: own(f.id, 'f'), tables: f.tables.map((t) => ({ ...t, id: now.get(t.id)! })), ...(joined ? { joined } : {}) };
+    });
   }
 
   /** Changes the parts of a venue that live in one document, then tells everyone who has it open. */
@@ -146,14 +150,15 @@ export class Partners {
     return this.edit(venueId, ({ special = [] }) => ({ special: special.filter((s) => s.date !== date) }));
   }
 
-  saveFloors(venueId: string, floors: Floor[]): Promise<Venue> {
+  saveFloors(venueId: string, sent: Floor[]): Promise<Venue> {
+    const floors = sent.map(tidyJoined);
     const issues = checkFloors(floors);
     if (issues.length) throw new SentoError('floor_invalid', 'Fix the plan first', { issues });
     return this.edit(venueId, async (venue, db) => {
-      const known = new Set([...venue.floors.map((f) => f.id), ...tablesOf(venue.floors).map((t) => t.id)]);
+      const known = new Set([...venue.floors, ...placesOf(venue.floors)].map((x) => x.id));
       const next = this.ownIds(venueId, floors, known);
-      const kept = new Set(tablesOf(next).map((t) => t.id));
-      const gone = tablesOf(venue.floors).filter((t) => !kept.has(t.id)).map((t) => t.id);
+      const kept = new Set(placesOf(next).map((t) => t.id));
+      const gone = placesOf(venue.floors).filter((t) => !kept.has(t.id)).map((t) => t.id);
       if (gone.length) {
         // Nobody can take one of these tables between the check and the removal.
         await db.query('SELECT 1 FROM tables WHERE id = ANY($1) ORDER BY id FOR UPDATE', [gone]);

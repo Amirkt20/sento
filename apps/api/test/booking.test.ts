@@ -10,7 +10,7 @@ afterAll(() => w.close());
 
 const wipe = async () => {
   for (const pool of w.s.dbs.regions.values()) {
-    await pool.query('TRUNCATE reservations, payments, ledger, waitlist, notices, outbox, jobs, idempotency, reviews');
+    await pool.query('TRUNCATE claims, reservations, payments, ledger, waitlist, notices, outbox, jobs, idempotency, reviews');
   }
   w.payments.refunds.length = 0;
   w.payments.transfers.length = 0;

@@ -55,7 +55,7 @@ async function crowd(): Promise<Venue[]> {
     const id = `eu_load${i}`;
     all.push({
       ...v, id, name: `${v.name} ${i}`, location: { lat: city.lat + Math.sin(angle) * distance, lng: city.lng + (Math.cos(angle) * distance) / 0.61 },
-      floors: v.floors.map((f, k) => ({ ...f, id: `${id}_f${k}`, tables: f.tables.map((t, j) => ({ ...t, id: `${id}_t${k}_${j}` })) })),
+      floors: v.floors.map(({ joined: _, ...f }, k) => ({ ...f, id: `${id}_f${k}`, tables: f.tables.map((t, j) => ({ ...t, id: `${id}_t${k}_${j}` })) })),
     });
   }
   for (let i = rows[0]!.n; i < all.length; i += 50) {

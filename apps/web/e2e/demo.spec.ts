@@ -1,4 +1,4 @@
-import { expect, test, type Locator } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { ask, book, emptyTable, EVENING, GUEST, open, table, tour, towns, visit, watch } from './preview.ts';
 import { fine } from './fine.ts';
 
@@ -732,6 +732,85 @@ test.describe('both sides', () => {
     await expect(dish).toContainText('€9.50');
     await expect(guest.locator('.menu li', { hasText: 'Sorbet' })).toContainText('vegan');
     await expect(guest.locator('.menu li', { hasText: 'Pils' })).toContainText('5%');
+    expect(problems).toEqual([]);
+  });
+
+  /** Goes to the first day on which this party can have the table with this number. */
+  const dayWith = async (guest: Locator, label: string, page: Page) => {
+    for (let i = 0; i < 14; i++) {
+      await guest.locator('.day-strip button').nth(i).click();
+      await page.waitForTimeout(150);
+      if ((await guest.locator('.table').count()) && (await table(guest, label).getAttribute('data-look')) === 'free') return;
+    }
+    throw new Error(`Table ${label} is taken for two weeks`);
+  };
+
+  test('nine people: two tables that go together are one booking, for them and for the venue', async ({ page }) => {
+    const { guest, venue, problems } = await tour(page);
+    await visit(guest, 'Rook & Rund');
+    await guest.locator('.picker-party').getByRole('button', { name: 'More' }).click({ clickCount: 7 });
+    await dayWith(guest, '11', page);
+    await expect(table(guest, '1')).toHaveAttribute('data-look', 'too_small');
+    const bar = guest.locator('.pick-bar');
+    await table(guest, '12').click();
+    await expect(bar).toContainText('Table 11+12');
+    await expect(bar).toContainText('seats 10');
+    for (const label of ['11', '12']) await expect(table(guest, label)).toHaveAttribute('data-look', 'yours');
+    await expect(table(guest, '11')).toHaveAccessibleName('Tables 11+12 together, seats 10, your choice');
+    await fine(page, 'Two tables for one group', '.phone');
+    // There is no other group with this table, so the next press lets go of it.
+    await table(guest, '11').click();
+    await expect(bar).toHaveCount(0);
+    await table(guest, '11').click();
+    await bar.getByRole('button', { name: 'Hold it for €135' }).click();
+    await guest.getByRole('button', { name: /^Pay/ }).click();
+    await expect(guest.locator('.ticket-status')).toHaveText('Confirmed', { timeout: 10_000 });
+    await expect(guest.locator('.ticket')).toContainText('11+12');
+    for (const label of ['11', '12']) {
+      await expect(table(venue, label)).toHaveAttribute('data-look', 'taken');
+      await table(venue, label).click();
+      await expect(venue.locator('.host-booking', { hasText: 'Sam Rivers' })).toContainText('9 people');
+    }
+    await expect(venue.locator('.band')).toHaveCount(1);
+    // One of them cannot come, and eight have a choice.
+    await guest.getByRole('button', { name: 'Change time, table or people' }).click();
+    await expect(table(guest, '11')).toHaveAttribute('data-look', 'yours');
+    await expect(table(guest, '12')).toHaveAttribute('data-look', 'yours');
+    expect(problems).toEqual([]);
+  });
+
+  test('the owner puts two tables together, guests can have them, and the phone rings for the same', async ({ page }) => {
+    const { guest, venue, problems } = await tour(page);
+    await visit(guest, 'Rook & Rund');
+    await venue.getByRole('button', { name: 'Plan' }).click();
+    await venue.locator('.movable.table').nth(6).click();
+    await venue.getByRole('group', { name: 'Goes together with' }).getByRole('button', { name: '8', exact: true }).click();
+    await venue.getByRole('button', { name: 'Put 7+8 together' }).click();
+    const both = venue.getByRole('group', { name: 'Table 7+8' });
+    await expect(both.locator('output')).toHaveText(['8', '7']);
+    await fine(page, 'Tables that go together, in the editor', '.tablet');
+    await both.getByRole('group', { name: 'Seats' }).getByRole('button', { name: 'More' }).click({ clickCount: 3 });
+    await venue.getByRole('button', { name: 'Publish plan' }).click();
+    // Eleven people: before, nobody here could have them.
+    await guest.locator('.picker-party').getByRole('button', { name: 'More' }).click({ clickCount: 9 });
+    await dayWith(guest, '7', page);
+    await table(guest, '7').click();
+    await expect(guest.locator('.pick-bar')).toContainText('Table 7+8');
+    await venue.getByRole('button', { name: 'Floor' }).click();
+    await table(venue, '8').click();
+    await venue.getByRole('button', { name: 'Booked by phone' }).click();
+    const sheet = venue.getByRole('dialog', { name: 'A booking by phone' });
+    await sheet.getByRole('button', { name: 'Table 7+8, seats 11' }).click();
+    await sheet.getByLabel('Name').fill('Rowing club');
+    await sheet.getByRole('button', { name: 'Write it down' }).click();
+    await expect(venue.locator('.arrivals li', { hasText: 'Rowing club' })).toContainText('7+8');
+    await expect(venue.locator('.host-booking', { hasText: 'Rowing club' })).toContainText('Table 7+8');
+    // Nobody takes apart what somebody has booked.
+    await venue.getByRole('button', { name: 'Plan' }).click();
+    await venue.locator('.movable.table').nth(7).click();
+    await venue.getByRole('button', { name: 'Take them apart' }).click();
+    await venue.getByRole('button', { name: 'Publish plan' }).click();
+    await expect(venue.locator('.messages')).toContainText('already booked at 7+8');
     expect(problems).toEqual([]);
   });
 

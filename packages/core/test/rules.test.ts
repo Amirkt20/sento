@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addressOf, ageOn, alcoholAccess, ambienceOf, arrivals, averageRating, bookingCode, calendarFile, canJoin, canMove, cancelOutcome, checkFloors, dialOf, hoursMakeSense, isOn,
+  addressOf, ageOn, alcoholAccess, ambienceOf, arrivals, asOneTable, averageRating, bookingCode, calendarFile, canJoin, canMove, cancelOutcome, checkFloors, dialOf, hoursMakeSense, isOn,
   collide, depositFor, distanceMetres, drinkingAge, entryAge, fits, formatMoney, graceEnds, houseSides, inSun, isRegistration, mealFor, menuFor,
-  middleOf, nearestOpenings, nextDay, offerOn, offersAhead, openings, overlaps, placeBook, politeTime, postcodeOf, readWish, routeTo, score, seatsOf, serviceWindow, settleBill, sortRanked, splitBill,
-  splitPlace, statementFile, stay, steadyRating, suggestAverage, sunAt, sunSpell, tableState, tidyContact, toInstant, toLocal, travel, websiteOf, windowAt, windowsOn,
+  middleOf, nearestOpenings, nextDay, offerOn, offersAhead, openings, overlaps, placeBook, placesOf, politeTime, postcodeOf, readWish, routeTo, score, seatsOf, serviceWindow, settleBill, sortRanked, splitBill,
+  splitPlace, statementFile, stay, steadyRating, suggestAverage, sunAt, sunSpell, tableState, tidyContact, tidyJoined, toInstant, toLocal, travel, websiteOf, windowAt, windowsOn,
   type Claim, type DepositPolicy, type Floor, type FloorTable, type Offer, type ServiceHours, type StatementLine,
 } from '../src/index.ts';
 
@@ -25,6 +25,58 @@ const floor = (over: Partial<Floor> = {}): Floor => ({
 const policy: DepositPolicy = {
   mode: 'per_guest', amount: 1000, byService: { lunch: 500 }, graceMinutes: 15, freeCancelHours: 24, refundIfRebooked: true,
 };
+
+describe('tables that go together', () => {
+  const [one, two, far] = [table({ features: ['window', 'step_free'] }), table({ id: 't2', label: '10', x: 500, seats: 6, minParty: 4, features: ['step_free'] }), table({ id: 't3', label: '3', y: 800 })];
+  const group = { id: 'j1', tables: ['t2', 't1'], seats: 9, minParty: 7 };
+  const room = floor({ tables: [one, two, far], joined: [group] });
+  const both = asOneTable(room, group)!;
+  const range = { from: 1000, to: 2000 };
+  const claim = (tableId: string, over: Partial<Claim> = {}): Claim => ({ tableId, from: 0, to: 1500, state: 'booked', ...over });
+
+  it('are one table for whoever books them', () => {
+    expect(both).toMatchObject({ id: 'j1', label: '1+10', x: 400, y: 300, seats: 9, minParty: 7, bookable: true, features: ['step_free'], parts: ['t2', 't1'] });
+    expect(placesOf([room]).map((t) => t.label)).toEqual(['1', '10', '3', '1+10']);
+    expect(seatsOf(both)).toHaveLength(9);
+    expect(asOneTable({ tables: [one, { ...two, bookable: false }] }, group)!.bookable).toBe(false);
+  });
+  it('are free when each of them is', () => {
+    expect(tableState(both, [], range, 8)).toBe('free');
+    expect(tableState(both, [claim('t3')], range, 8)).toBe('free');
+    expect(tableState(both, [claim('t1')], range, 8)).toBe('taken');
+    expect(tableState(both, [claim('t2', { state: 'held' })], range, 8)).toBe('held');
+    expect(tableState(both, [claim('t2', { state: 'held' }), claim('t1')], range, 8)).toBe('taken');
+    expect(tableState(both, [claim('t1', { to: 900 })], range, 8)).toBe('free');
+    expect(tableState(both, [], range, 6)).toBe('too_big');
+    expect(tableState(both, [], range, 10)).toBe('too_small');
+  });
+  it('count as one more place for a group, and for nobody else', () => {
+    const day = (party: number, claims: Claim[] = []) => openings({ services: [dinner], special: undefined, closed: undefined, tables: placesOf([room]), claims, timeZone: AMS, date: '2027-01-08', party, now: 0 });
+    expect(day(2)[0]!.free).toBe(2);
+    expect(day(8)[0]!.free).toBe(1);
+    const [from, to] = [toInstant('2027-01-08', '18:00', AMS), toInstant('2027-01-08', '20:00', AMS)];
+    expect(day(8, [claim('t2', { from, to })]).map((o) => o.free)).toEqual([0, 0, 0, 0, 1, 1, 1, 1]);
+  });
+  it('ask for the deposit of each of them', () => {
+    const [guest, perTable] = [{ party: 8, service: 'dinner' as const }, { ...policy, mode: 'per_table' as const }];
+    expect(depositFor(policy, { ...guest, table: both })).toBe(8000);
+    expect(depositFor(perTable, { ...guest, table: both })).toBe(2000);
+    // The own deposit of a table counts as well, and never makes a group cheaper.
+    const special = asOneTable({ tables: [{ ...one, depositOverride: 5000 }, two] }, group)!;
+    expect(depositFor(perTable, { ...guest, table: special })).toBe(5000);
+    expect(depositFor(policy, { ...guest, table: special })).toBe(8000);
+  });
+  it('fall apart when one of them leaves', () => {
+    const without = { ...room, tables: [one, far] };
+    expect(asOneTable(without, group)).toBeNull();
+    expect(placesOf([without]).map((t) => t.label)).toEqual(['1', '3']);
+    expect(tidyJoined(without)).not.toHaveProperty('joined');
+    expect(tidyJoined(room)).toEqual(room);
+    expect(checkFloors([room])).toEqual([]);
+    expect(checkFloors([{ ...room, joined: [{ ...group, minParty: 10 }] }])).toEqual([{ kind: 'joined', label: '1+10' }]);
+    expect(checkFloors([{ ...room, joined: [{ ...group, tables: ['t1', 't1'] }] }])).toEqual([{ kind: 'joined', label: '' }]);
+  });
+});
 
 describe('time', () => {
   it('converts wall-clock time in winter and in summer', () => {

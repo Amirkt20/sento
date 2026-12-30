@@ -2,7 +2,7 @@ import { ageOn, entryAge } from './age.ts';
 import { fits, overlaps, stay, type Claim } from './availability.ts';
 import { SentoError, type ChangeInput, type HoldInput } from './contracts.ts';
 import { cancelOutcome, depositFor, graceEnds, termsOf } from './deposit.ts';
-import { tablesOf } from './floor.ts';
+import { placesOf, tablesFor } from './floor.ts';
 import { tableOf } from './invitation.ts';
 import { isActive } from './reservation.ts';
 import { BOOK_DAYS } from './rules.ts';
@@ -42,7 +42,7 @@ export function planStay(args: { venue: Venue; market: Market; input: ChangeInpu
   if (startsAt < now - 5 * MINUTE) throw new SentoError('not_allowed_now', 'That time has passed');
   if (startsAt > now + (BOOK_DAYS + 1) * 24 * 60 * MINUTE) throw new SentoError('not_allowed_now', 'That is too far ahead');
 
-  const table = tablesOf(venue.floors).find((t) => t.id === input.tableId);
+  const table = placesOf(venue.floors).find((t) => t.id === input.tableId);
   if (!table) throw new SentoError('not_found', 'No such table');
   if (!table.bookable) throw new SentoError('table_taken', 'This table is not bookable');
   if (!Number.isInteger(input.party) || !fits(table, input.party)) {
@@ -101,7 +101,7 @@ export function planByHand(args: { venue: Venue; market: Market; input: ChangeIn
   if (closedOn(venue.closed, window.date)) throw new SentoError('closed_that_day', 'The venue is closed that day');
   const claim = stay(window, startsAt);
   if (claim.to <= now) throw new SentoError('not_allowed_now', 'That time has passed');
-  const table = tablesOf(venue.floors).find((t) => t.id === input.tableId);
+  const table = placesOf(venue.floors).find((t) => t.id === input.tableId);
   if (!table) throw new SentoError('not_found', 'No such table');
   return { table, startsAt, service: window.key, claim };
 }
@@ -166,10 +166,11 @@ export function planChange(args: { venue: Venue; market: Market; r: Reservation;
   return { ...plan, deposit, back: paid - deposit, terms: free ? terms : { ...terms, freeCancelHours: NEVER_FREE_HOURS } };
 }
 
-/** Guests who gave up this table and now get their deposit back, because it has been taken again. */
-export function owedAfterRebooking(all: readonly Reservation[], taken: { tableId: string; from: number; to: number }): Reservation[] {
-  return all.filter((r) => r.status === 'passed_on' && r.depositStatus === 'paid' && r.tableId === taken.tableId
-    && overlaps({ from: Date.parse(r.startsAt), to: Date.parse(r.endsAt) }, taken));
+/** Guests who gave up their table and now get the deposit back, because somebody else has it. Each of them, when they had more than one. */
+export function owedAfterRebooking(all: readonly Reservation[], claims: readonly Claim[]): Reservation[] {
+  const taken = claims.filter((c) => c.state === 'booked' || c.state === 'seated');
+  return all.filter((r) => r.status === 'passed_on' && r.depositStatus === 'paid'
+    && tablesFor(r).every((id) => taken.some((c) => c.tableId === id && overlaps({ from: Date.parse(r.startsAt), to: Date.parse(r.endsAt) }, c))));
 }
 
 export const LATE_STEP_MINUTES = 15;
@@ -197,11 +198,18 @@ export function canCallOff(r: Pick<Reservation, 'status' | 'source'>): boolean {
   return r.status === 'confirmed' && r.source === 'app';
 }
 
-export function claimOf(r: Reservation, venue: Hours, market: Pick<Market, 'timeZone'>): Claim | null {
+/** When nobody else can have what they booked, and why. Null once that is over. */
+export function claimOf(r: Reservation, venue: Hours, market: Pick<Market, 'timeZone'>): Omit<Claim, 'tableId'> | null {
   if (!isActive(r.status)) return null;
   const start = Date.parse(r.startsAt);
   const window = windowAt(venue, start, market.timeZone);
   const range = window?.turnMinutes === 0 ? stay(window, start) : { from: start, to: Date.parse(r.endsAt) };
   const state = r.source === 'block' ? 'blocked' : r.status === 'held' ? 'held' : r.status === 'seated' ? 'seated' : 'booked';
-  return { tableId: r.tableId, ...range, state };
+  return { ...range, state };
+}
+
+/** The same, for each table that they have. */
+export function claimsOf(r: Reservation, venue: Hours, market: Pick<Market, 'timeZone'>): Claim[] {
+  const claim = claimOf(r, venue, market);
+  return claim ? tablesFor(r).map((tableId) => ({ tableId, ...claim })) : [];
 }

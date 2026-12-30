@@ -2,6 +2,9 @@ import { createContext, useContext, useMemo, useState, type ReactNode } from 're
 import { addDays, minutesOf, toInstant, toLocal, type Market, type VenueKind } from '@sento/core';
 import { useNow } from '../api/context.tsx';
 
+/** A bigger group is a party that the place has to plan for. */
+export const PARTY_MAX = 20;
+
 /** When the guest wants to go and with how many. Every screen reads the same answer. */
 export interface Plan {
   kind: VenueKind;

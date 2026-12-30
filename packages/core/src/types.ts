@@ -62,6 +62,17 @@ export interface FloorTable {
   features: TableFeature[];
   /** Replaces the venue's usual deposit for this table (a chef's counter, say). */
   depositOverride?: Minor | null;
+  /** Only when it stands for tables that go together: which ones. */
+  parts?: string[];
+}
+
+/** Tables next to each other that one group can have, when it is too big for one of them. It is booked like any other table. */
+export interface JoinedTables {
+  id: string;
+  /** Two or more on the same floor. */
+  tables: string[];
+  seats: number;
+  minParty: number;
 }
 
 export type FixtureKind =
@@ -86,6 +97,8 @@ export interface Floor {
   width: number;
   height: number;
   tables: FloorTable[];
+  /** Missing as long as there are none. */
+  joined?: JoinedTables[];
   fixtures: FloorFixture[];
 }
 
@@ -299,6 +312,8 @@ export interface Reservation {
   venueId: string;
   tableId: string;
   tableLabel: string;
+  /** When they have tables that go together: which ones. `tableId` is then the group of tables, not one of them. */
+  parts?: string[];
   guestId: string | null;
   guestName: string;
   party: number;

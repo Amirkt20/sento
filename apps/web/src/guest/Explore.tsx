@@ -16,7 +16,7 @@ import { Button, Chip, Empty, IconButton, Loading, Segmented, Sheet, Stepper, Sw
 import { useNav } from './nav.ts';
 import { toggled } from './Onboarding.tsx';
 import { Friends, nameSpot, SpotPicker, type Spot } from './Places.tsx';
-import { usePlan } from './plan.tsx';
+import { PARTY_MAX, usePlan } from './plan.tsx';
 import { SaveButton, useSaved } from './Saved.tsx';
 
 interface Filters {
@@ -65,7 +65,7 @@ export function WhenSheet({ onClose }: { onClose: () => void }) {
   return (
     <Sheet title={t('when.title')} onClose={onClose} footer={<Button wide onClick={onClose}>{t('when.done')}</Button>}>
       <h3>{t('when.party')}</h3>
-      <Stepper label={t('when.party')} value={plan.party} max={12} onChange={(party) => plan.set({ party })} show={(n) => t('people', { n })} />
+      <Stepper label={t('when.party')} value={plan.party} max={PARTY_MAX} onChange={(party) => plan.set({ party })} show={(n) => t('people', { n })} />
       <h3>{t('when.day')}</h3>
       <DayStrip value={plan.date} today={plan.today} onChange={(date) => plan.set({ date })} />
       <h3>{t('when.time')}</h3>
@@ -267,7 +267,7 @@ export function Explore({ profile, visitor }: { profile: GuestProfile; visitor?:
     const book = await places().catch(() => null);
     const { place, name } = splitPlace(w.rest, (words) => book?.find(words) ?? null);
     plan.set({
-      ...(w.kind ? { kind: w.kind } : {}), ...(w.party ? { party: Math.min(12, w.party) } : {}), ...(w.time ? { time: w.time } : {}),
+      ...(w.kind ? { kind: w.kind } : {}), ...(w.party ? { party: Math.min(PARTY_MAX, w.party) } : {}), ...(w.time ? { time: w.time } : {}),
       ...(w.day === undefined ? {} : { date: addDays(plan.today, w.day) }),
       ...(w.service === 'breakfast' && !w.time ? { time: '09:00' } : (w.service === 'lunch' || w.sunny) && !w.time ? { time: '12:30' } : {}),
     });

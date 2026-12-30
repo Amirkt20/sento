@@ -1,4 +1,4 @@
-import { addDays, businessDate, toLocal, type Market, type Offer, type Reservation, type Venue } from '@sento/core';
+import { addDays, asOneTable, businessDate, toLocal, type Market, type Offer, type Reservation, type Venue } from '@sento/core';
 import { MARKETS, sampleReservations, sampleVenues, seeded } from '@sento/seed';
 import type { Db } from './db.ts';
 import type { Services } from './services.ts';
@@ -16,7 +16,8 @@ async function insertAll(db: Db, market: Market, list: readonly Reservation[]): 
     deposit_amount: r.depositAmount, deposit_status: r.depositStatus, bill_total: r.billTotal, currency: r.currency, occasion: r.occasion, created_at: r.createdAt, sample: true,
   }));
   const made = await db.query<{ id: string }>(
-    `INSERT INTO reservations (${COLUMNS}) SELECT ${COLUMNS} FROM jsonb_populate_recordset(NULL::reservations, $1) ON CONFLICT DO NOTHING RETURNING id`, [JSON.stringify(rows)]);
+    `INSERT INTO reservations (${COLUMNS}) SELECT ${COLUMNS} FROM jsonb_populate_recordset(NULL::reservations, $1) new
+      WHERE NOT EXISTS (SELECT 1 FROM claims c WHERE c.table_id = new.table_id AND c.during && new.during) ON CONFLICT DO NOTHING RETURNING id`, [JSON.stringify(rows)]);
   const ids = made.rows.map((r) => r.id);
   await db.query(
     `INSERT INTO payments (id, reservation_id, provider, provider_ref, amount, currency)
@@ -92,6 +93,13 @@ export async function seed(s: Services, options: SeedOptions): Promise<{ venues:
         // The operator can come later, or become somebody else.
         if (options.ownerId) await db.query('DELETE FROM venue_members WHERE venue_id = $1 AND user_id <> $2', [venue.id, options.ownerId]);
         if (options.ownerId) await db.query(`INSERT INTO venue_members (venue_id, user_id, role) VALUES ($1, $2, 'owner') ON CONFLICT DO NOTHING`, [venue.id, options.ownerId]);
+        // Samples from before tables could go together. Who takes such a group apart, does not get it back.
+        if ((await db.query('SELECT 1 FROM tables WHERE venue_id = $1 AND parts IS NOT NULL LIMIT 1', [venue.id])).rowCount) return;
+        for (const floor of (await s.venues.fresh(db, venue.id)).floors) {
+          const joined = venue.floors.find((f) => f.id === floor.id)?.joined?.filter((j) => asOneTable(floor, j));
+          if (joined?.length) await s.venues.writeJoined(db, venue.id, { ...floor, joined });
+        }
+        db.emit(channelFor.venue(venue.id), { type: 'venue', venueId: venue.id });
         return;
       }
       await s.venues.insert(db, venue, options.ownerId);

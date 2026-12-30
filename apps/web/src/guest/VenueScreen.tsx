@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ambienceOf, BRAND, businessDate, closedOn, depositFor, distanceMetres, freeCancelUntil, HOST, inSun, isAlcoholic, mealFor, minutesOf, nearestOpenings, openings, overlaps,
-  planChange, SentoError, stay, sunAt, sunSpell, tablesOf, tableState, toInstant, toLocal, windowAt,
+  ambienceOf, BRAND, businessDate, closedOn, depositFor, distanceMetres, fits, freeCancelUntil, HOST, inSun, isAlcoholic, mealFor, minutesOf, nearestOpenings, openings, overlaps,
+  partsOf, placesOf, planChange, SentoError, stay, sunAt, sunSpell, tablesFor, tableState, toInstant, toLocal, windowAt,
   type ChangePlan, type Diet, type Floor, type FloorTable, type GuestProfile, type GuestReservation, type MenuSection, type Offer, type Opening, type ServiceKey, type Sun, type VenuePage,
 } from '@sento/core';
 import { useAction, useApi, useFloorDay, useNow, useVenue } from '../api/context.tsx';
@@ -18,19 +18,19 @@ import { Reach } from './Reach.tsx';
 import { DayStrip, kindLine, Rating, Way } from './Explore.tsx';
 import { ReportLink } from './Report.tsx';
 import { useNav } from './nav.ts';
-import { usePlan } from './plan.tsx';
+import { PARTY_MAX, usePlan } from './plan.tsx';
 import { NewsSwitch, SaveButton } from './Saved.tsx';
 
 const spread = (id: string) => [...id].reduce((h, c) => (h * 33 + c.charCodeAt(0)) % 997, 5);
 
-/** The free table that suits this party best: not oversized, near a window, quiet, and in the sun when there is any. */
+/** The free table that suits this party best: not oversized, near a window, quiet, and in the sun when there is any. Two that go together only when no other will do. */
 function bestTable(floors: readonly Floor[], isFree: (t: FloorTable) => boolean, party: number, sun: Sun | null): FloorTable | null {
   let best: { table: FloorTable; score: number } | null = null;
   for (const floor of floors) {
-    for (const table of floor.tables) {
+    for (const table of placesOf([floor])) {
       if (!isFree(table)) continue;
       const a = ambienceOf(floor, table);
-      const score = -Math.max(0, table.seats - party) * 0.7 + (a.byWindow ? 0.8 : 0) + (1 - a.sound) + (table.features.includes('view') ? 0.6 : 0) + (floor.outdoor && sun && inSun(floor, table, sun) ? 0.9 : 0) - (table.shape === 'stool' ? 0.4 : 0);
+      const score = -Math.max(0, table.seats - party) * 0.7 + (a.byWindow ? 0.8 : 0) + (1 - a.sound) + (table.features.includes('view') ? 0.6 : 0) + (floor.outdoor && sun && inSun(floor, table, sun) ? 0.9 : 0) - (table.shape === 'stool' ? 0.4 : 0) - (table.parts ? 20 : 0);
       if (!best || score > best.score) best = { table, score };
     }
   }
@@ -42,6 +42,7 @@ export function useTableWords(): (floor: Floor, table: FloorTable) => string[] {
   return (floor, table) => {
     const a = ambienceOf(floor, table);
     const words: string[] = [];
+    if (table.parts) words.push(t('table.together'));
     if (table.features.includes('private')) words.push(t('table.private'));
     if (table.shape === 'stool') words.push(t('table.counter'));
     if (table.shape === 'booth') words.push(t('table.booth'));
@@ -145,11 +146,11 @@ export function TablePicker({ venue, at: startAt, onLook, onJoin, change }: { ve
   // The table that they have now is free for them.
   const claims = useMemo(() => {
     const own = mine && { from: Date.parse(mine.startsAt), to: Date.parse(mine.endsAt) };
-    return (day.data?.claims ?? []).filter((c) => !(own && c.tableId === mine.tableId && overlaps(c, own)));
+    return (day.data?.claims ?? []).filter((c) => !(own && tablesFor(mine).includes(c.tableId) && overlaps(c, own)));
   }, [day.data, mine]);
   const now = useNow(60_000);
   const all = useMemo(
-    () => (day.data ? openings({ services: venue.services, special: venue.special, closed: venue.closed, tables: tablesOf(day.data.floors), claims, timeZone: market.timeZone, date, party, now }) : []),
+    () => (day.data ? openings({ services: venue.services, special: venue.special, closed: venue.closed, tables: placesOf(day.data.floors), claims, timeZone: market.timeZone, date, party, now }) : []),
     [day.data, claims, venue.services, venue.special, venue.closed, date, party, market.timeZone, now],
   );
   const why = closedOn(venue.closed, date)?.note;
@@ -162,14 +163,23 @@ export function TablePicker({ venue, at: startAt, onLook, onJoin, change }: { ve
   const window = chosen ? windowAt(venue, chosen.at, market.timeZone) : null;
   const range = window && chosen ? stay(window, chosen.at) : null;
   const stateOf = (table: FloorTable) => (range ? tableState(table, claims, range, party) : 'closed');
-  const tables = floors.flatMap((fl) => fl.tables);
-  const table = tables.find((x) => x.id === tableId) ?? null;
-  const tableFloor = floors.find((fl) => fl.tables.some((x) => x.id === tableId));
+  const table = placesOf(floors).find((x) => x.id === tableId) ?? null;
+  const roomWith = (test: (x: FloorTable) => boolean) => floors.findIndex((fl) => placesOf([fl]).some(test));
+  const tableFloor = floors[roomWith((x) => x.id === tableId)];
   const state = table ? stateOf(table) : null;
   const sun = chosen ? sunAt(chosen.at, venue.location) : null;
   const suggestion = range ? bestTable(floors, (x) => stateOf(x) === 'free', party, sun) : null;
-  const floorIndex = room ?? Math.max(0, floors.findIndex((fl) => fl.tables.some((x) => x.id === before?.table)));
+  // The first room, unless there is only something for them in the next one.
+  const floorIndex = room ?? Math.max(0, roomWith((x) => (before ? x.id === before.table : stateOf(x) === 'free')));
   const floor = floors[floorIndex] ?? floors[0];
+  /** For a group that is too big for one table: the ones here that go together, and are many enough. */
+  const groups = floor ? placesOf([floor]).filter((x) => x.parts && x.bookable && fits(x, party)) : [];
+  /** What a press on a table can mean: that one, or all of those that it goes together with. A free one first. */
+  const choices = (x: FloorTable): FloorTable[] => {
+    const wide = party > x.seats ? groups.filter((g) => partsOf(g).includes(x.id)) : [];
+    return wide.length ? wide.sort((a, b) => Number(stateOf(b) === 'free') - Number(stateOf(a) === 'free') || a.seats - b.seats) : [x];
+  };
+  const chosenAt = (x: FloorTable): FloorTable => (table && partsOf(table).includes(x.id) ? table : choices(x)[0]!);
   // A terrace that knows which way it faces can say when the sun is on it.
   const spell = table && tableFloor && range && chosen ? sunSpell(tableFloor, table, venue.location, { from: chosen.at, to: range.to }) : null;
   const deposit = table && service ? depositFor(venue.deposit, { party, service, table }) : 0;
@@ -224,16 +234,20 @@ export function TablePicker({ venue, at: startAt, onLook, onJoin, change }: { ve
     nav.swap({ name: 'booking', id: mine!.id });
   });
 
-  const describe = (x: FloorTable) => t('table.describe', { label: x.label, n: x.seats, state: t(`state.${x.id === tableId && stateOf(x) === 'free' ? 'yours' : stateOf(x)}`) });
-  const look = (x: FloorTable): Look => {
+  const look = (one: FloorTable): Exclude<Look, 'due' | 'seated' | 'plain'> => {
+    const x = chosenAt(one);
     const s = stateOf(x);
     return x.id === tableId && s === 'free' ? 'yours' : s;
+  };
+  const describe = (one: FloorTable) => {
+    const x = chosenAt(one);
+    return t(x.parts ? 'table.describe_group' : 'table.describe', { label: x.label, n: x.seats, state: t(`state.${look(one)}`) });
   };
 
   return (
     <section className="picker" aria-label={t('picker.title')}>
       {change ? null : <h2>{t('picker.title')}</h2>}
-      <div className="picker-party"><span>{t('picker.party')}</span><Stepper label={t('picker.party')} value={party} min={change?.least ?? 1} max={12} onChange={(n) => (setParty(n), change || setTableId(null))} /></div>
+      <div className="picker-party"><span>{t('picker.party')}</span><Stepper label={t('picker.party')} value={party} min={change?.least ?? 1} max={PARTY_MAX} onChange={(n) => (setParty(n), change || setTableId(null))} /></div>
       {change && !change.anyDay ? null : <DayStrip value={date} today={plan.today} onChange={(d) => (setDate(d), setWanted(null), setTableId(null))} />}
       {special ? <p className="sun-line"><Icon name="clock" size={18} /><span>{t('special.guest')}{special.note ? <span dir="auto"> {special.note}</span> : null}</span></p> : null}
       {services.length > 1 ? (
@@ -258,15 +272,18 @@ export function TablePicker({ venue, at: startAt, onLook, onJoin, change }: { ve
           </div>
           {floor ? (
             <div className="plan-box" ref={planBox} inert={stale}>
-              <FloorPlan floor={floor} title={t('picker.plan', { floor: floor.name })} selected={tableId} look={look} describe={describe}
+              <FloorPlan floor={floor} title={t('picker.plan', { floor: floor.name })} selected={table && partsOf(table)} look={look} describe={describe}
+                bands={groups.map((g) => ({ tables: partsOf(g), look: g.id === tableId && stateOf(g) === 'free' ? 'yours' : stateOf(g) }))}
                 onPick={(x) => {
-                  setTableId(x.id === tableId ? null : x.id);
+                  // Once more: the next group that this table can be in, and after the last one nothing.
+                  const all = choices(x);
+                  setTableId(all[all.findIndex((c) => c.id === tableId) + 1]?.id ?? null);
                   reveal(planBox.current?.querySelector(`[data-table="${CSS.escape(x.label)}"]`));
                 }}
                 party={(x) => (stateOf(x) === 'taken' ? Math.min(x.seats, Math.max(1, x.seats - (spread(x.id) % 2))) : 0)}
                 sun={showSound ? null : sun}
                 heat={showSound ? (x) => ambienceOf(floor, x).sound : undefined}
-                badge={(x) => (!tableId && suggestion?.id === x.id ? t('picker.good_fit') : null)}
+                badge={(x) => (!tableId && suggestion && partsOf(suggestion)[0] === x.id ? t('picker.good_fit') : null)}
                 fixtureName={(k) => (k === 'bar' || k === 'kitchen' || k === 'wc' ? t(`fixture.${k}`) : undefined)} />
             </div>
           ) : null}

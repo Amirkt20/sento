@@ -381,7 +381,14 @@ describe('the sample data', () => {
       expect([await hideSamples(fresh.s), await seen()]).toEqual([done.venues, 0]);
       // Another operator in the settings takes over, and the one before is out.
       const next = await fresh.join('Next owner');
+      // These samples are from before tables could go together, and somebody has taken the ones in one place apart.
+      const eu = fresh.s.dbs.region('eu');
+      await eu.query(`DELETE FROM tables WHERE parts IS NOT NULL AND venue_id <> 'eu_meel'`);
+      await eu.query(`UPDATE tables SET removed_at = now() WHERE parts IS NOT NULL OR id = 'eu_rookrund_t4'`);
       await seed(fresh.s, { ownerId: next.id, daysBack: 1, daysAhead: 1 });
+      const groups = async (id: string) => (await fresh.s.venues.fresh(eu, id)).floors.flatMap((f) => f.joined ?? []).map((j) => j.id);
+      expect(await groups('eu_rookrund')).toEqual(['eu_rookrund_j11-12']);
+      expect(await groups('eu_meel')).toEqual([]);
       expect([(await next.call('GET', '/partner/venues/eu_rookrund')).status, (await owner.call('GET', '/partner/venues/eu_rookrund')).status]).toEqual([200, 403]);
       expect(await seen()).toBe(done.venues);
       const books = await fresh.accounts('eu');

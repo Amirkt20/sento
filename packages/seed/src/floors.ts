@@ -1,5 +1,5 @@
 import { DEFAULT_SIZE, FIXTURE_SIZE } from '@sento/core';
-import type { FixtureKind, Floor, FloorFixture, FloorTable, TableFeature, TableShape } from '@sento/core';
+import type { FixtureKind, Floor, FloorFixture, FloorTable, JoinedTables, TableFeature, TableShape } from '@sento/core';
 
 // Room templates, in centimetres. New venues start from one of these and drag
 // things around; the sample venues use them too.
@@ -16,6 +16,8 @@ interface Room {
   width: number;
   height: number;
   tables: TableSpec[];
+  /** Which tables go together for a group, and from how many people. */
+  joined?: [labels: string[], minParty: number][];
   fixtures: FixtureSpec[];
 }
 
@@ -32,6 +34,7 @@ const TERRACE: Room = {
     ['T4', 'round', 185, 290], ['T5', 'round', 575, 290],
     ['T6', 'round', 240, 455], ['T7', 'round', 520, 455],
   ],
+  joined: [[['T1', 'T2', 'T3'], 5], [['T6', 'T7'], 5]],
 };
 
 /** The same, with the water where the street would be. */
@@ -47,6 +50,7 @@ const QUAY: Room = {
     ['T5', 'square', 130, 450, { features: ['view'] }], ['T6', 'square', 315, 450, { features: ['view'] }],
     ['T7', 'square', 505, 450, { features: ['view'] }], ['T8', 'square', 690, 450, { features: ['view'] }],
   ],
+  joined: [[['T5', 'T6', 'T7', 'T8'], 5]],
 };
 
 const ROOMS: Record<TemplateName, Room[]> = {
@@ -64,6 +68,7 @@ const ROOMS: Record<TemplateName, Room[]> = {
       ['9', 'booth', 92, 720, { rot: 270 }], ['10', 'booth', 92, 938, { rot: 270 }],
       ['11', 'round', 340, 745], ['12', 'round', 565, 755, { w: 125, h: 125, seats: 6, minParty: 4 }],
     ],
+    joined: [[['4', '5'], 7], [['11', '12'], 8]],
   }],
   long_room: [{
     name: 'Main room', width: 760, height: 1100,
@@ -79,6 +84,7 @@ const ROOMS: Record<TemplateName, Room[]> = {
       ['9', 'round', 300, 605], ['10', 'round', 520, 620, { w: 72, h: 72, seats: 2, minParty: 1 }],
       ['11', 'round', 300, 830], ['12', 'booth', 530, 850],
     ],
+    joined: [[['5', '7'], 7], [['6', '8'], 7]],
   }, TERRACE],
   quay: [],
   fine: [{
@@ -110,6 +116,7 @@ const ROOMS: Record<TemplateName, Room[]> = {
       ['6', 'round', 330, 635], ['7', 'round', 555, 660],
       ['8', 'square', 200, 860], ['9', 'square', 460, 860],
     ],
+    joined: [[['6', '7'], 5]],
   }],
   lounge: [{
     name: 'Lounge', width: 780, height: 1040,
@@ -125,6 +132,7 @@ const ROOMS: Record<TemplateName, Room[]> = {
       ['6', 'round', 390, 385, { w: 74, h: 74, seats: 3 }], ['7', 'round', 290, 720, { w: 74, h: 74, seats: 3 }], ['8', 'round', 500, 720, { w: 74, h: 74, seats: 3 }],
       ['9', 'round', 370, 905, { w: 120, h: 120, seats: 6, minParty: 4 }],
     ],
+    joined: [[['7', '8', '9'], 7]],
   }],
   rooftop: [{
     name: 'Roof deck', outdoor: true, width: 880, height: 960,
@@ -141,6 +149,7 @@ const ROOMS: Record<TemplateName, Room[]> = {
       ['9', 'square', 200, 850, { features: ['view', 'outdoor'] }], ['10', 'square', 380, 850, { features: ['view', 'outdoor'] }],
       ['11', 'square', 560, 850, { features: ['view', 'outdoor'] }], ['12', 'square', 730, 850, { features: ['view', 'outdoor'] }],
     ],
+    joined: [[['5', '6'], 5], [['7', '8'], 5], [['9', '10', '11', '12'], 5]],
   }],
   cabaret: [{
     name: 'Club room', width: 820, height: 1040,
@@ -157,6 +166,7 @@ const ROOMS: Record<TemplateName, Room[]> = {
       ['12', 'booth', 92, 770, { rot: 270 }], ['13', 'booth', 728, 770, { rot: 90 }],
       ['B1', 'stool', 275, 905, { seats: 2 }], ['B2', 'stool', 410, 905, { seats: 2 }], ['B3', 'stool', 545, 905, { seats: 2 }],
     ],
+    joined: [[['5', '6', '7'], 5], [['10', '11'], 5]],
   }],
   pub: [{
     name: 'Taproom', width: 800, height: 1000,
@@ -171,6 +181,7 @@ const ROOMS: Record<TemplateName, Room[]> = {
       ['5', 'booth', 708, 290, { rot: 90 }], ['6', 'booth', 708, 506, { rot: 90 }], ['7', 'booth', 708, 722, { rot: 90 }],
       ['8', 'round', 290, 800], ['9', 'round', 520, 800],
     ],
+    joined: [[['3', '4'], 9]],
   }],
   blank: [{ name: 'Main room', width: 800, height: 900, fixtures: [['door', 400, 0, 110]], tables: [['1', 'round', 250, 300]] }],
 };
@@ -213,7 +224,11 @@ export function makeFloors(template: TemplateName, idPrefix: string, mirror = fa
         depositOverride: extra.depositOverride ?? null,
       };
     });
-    return { id: `${idPrefix}_f${i}`, name: room.name, outdoor: room.outdoor ?? false, width: room.width, height: room.height, tables, fixtures };
+    const joined: JoinedTables[] | undefined = room.joined?.map(([labels, minParty]) => {
+      const parts = tables.filter((t) => labels.includes(t.label));
+      return { id: `${idPrefix}_j${labels.join('-')}`, tables: parts.map((t) => t.id), seats: parts.reduce((n, t) => n + t.seats, 0), minParty };
+    });
+    return { id: `${idPrefix}_f${i}`, name: room.name, outdoor: room.outdoor ?? false, width: room.width, height: room.height, tables, ...(joined ? { joined } : {}), fixtures };
   });
 }
 

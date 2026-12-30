@@ -54,15 +54,23 @@ If one region's database is down, the other carries on. There is a test for that
 This is the promise everything else rests on, so it is not left to the code:
 
 ```sql
-EXCLUDE USING gist (table_id WITH =, during WITH &&)
-WHERE (status IN ('held', 'confirmed', 'seated'))
+CREATE TABLE claims (
+  reservation_id, table_id, during,
+  EXCLUDE USING gist (table_id WITH =, during WITH &&)
+);
 ```
 
 Postgres refuses to store two live bookings for one table at overlapping times,
-whatever the servers do. Guests, walk-ins, phone bookings and blocked tables are
-all rows in the same table, so they can never disagree either. Requests for the
-same table wait for each other on a lock first, which turns a deadlock into a
+whatever the servers do. It also keeps these claims itself: a trigger adds them when
+a booking is held, and takes them away when it ends. Guests, walk-ins, phone bookings
+and blocked tables are all bookings, so they can never disagree either. Requests for
+the same table wait for each other on a lock first, which turns a deadlock into a
 short queue.
+
+**Tables that go together** for a big group are one booking with two or more claims. On
+the plan such a group of tables is a table like the others, that says which ones it is
+made of (`parts`). So the list, the deposit, the waiting list and moving guests work the
+same for it, and whoever takes one of its tables makes the whole of it unavailable.
 
 One test lets sixty guests ask for the same table at the same moment. Exactly one
 gets it.
@@ -187,14 +195,14 @@ Both are free and need no key. If they do not answer, the drawings stay.
 ## What was measured
 
 `npm run load`, on one machine with two cores that also ran Postgres, Redis, the
-worker and the program making the requests. 1,500 venues in one city, 37,900
+worker and the program making the requests. 1,500 venues in one city, 40,400
 bookings on the evening everybody asked about, 50 connections at once:
 
 | | per second | half were answered within |
 | --- | --- | --- |
-| The list of places near me | 280 | 180 ms |
-| A floor plan | 4,900 | 9 ms |
-| Tables booked, from hold to paid | 158 | 126 ms for each step |
+| The list of places near me | 270 | 180 ms |
+| A floor plan | 5,600 | 8 ms |
+| Tables booked, from hold to paid | 131 | 155 ms for each step |
 
 No table was given twice, and the books added up to zero.
 

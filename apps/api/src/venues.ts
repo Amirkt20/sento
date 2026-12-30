@@ -1,7 +1,7 @@
 import { gridDisk, latLngToCell } from 'h3-js';
 import {
-  asCrowFlies, mayList, openings, SentoError, tablesOf, toListed, toLocal,
-  type AlcoholAccess, type BookableTable, type Claim, type ClaimState, type DiscoverQuery, type Floor, type FloorDay, type FloorFixture, type FloorTable,
+  asCrowFlies, asOneTable, mayList, openings, placesOf, SentoError, toListed, toLocal,
+  type AlcoholAccess, type BookableTable, type Claim, type ClaimState, type DiscoverQuery, type Floor, type FloorDay, type FloorFixture, type FloorTable, type JoinedTables,
   type LatLng, type ListedVenue, type Market, type Nearby, type Opening, type TownCount, type Venue, type VenueKind, type VenueState, type Viewer,
 } from '@sento/core';
 import type { Cache } from './cache.ts';
@@ -48,18 +48,19 @@ export class Venues {
     const ids = rows.map((r) => r.id);
     const floors = await db.query<{ id: string; venue_id: string; name: string; outdoor: boolean; north: number | null; width: number; height: number; fixtures: FloorFixture[] }>(
       'SELECT id, venue_id, name, outdoor, north, width, height, fixtures FROM floors WHERE venue_id = ANY($1) ORDER BY sort', [ids]);
-    const tables = await db.query<{ id: string; floor_id: string; label: string; seats: number; min_party: number; bookable: boolean; layout: Layout }>(
-      'SELECT id, floor_id, label, seats, min_party, bookable, layout FROM tables WHERE venue_id = ANY($1) AND removed_at IS NULL ORDER BY id', [ids]);
-    const byFloor = new Map<string, FloorTable[]>();
+    const tables = await db.query<{ id: string; floor_id: string; label: string; seats: number; min_party: number; bookable: boolean; layout: Layout; parts: string[] | null }>(
+      'SELECT id, floor_id, label, seats, min_party, bookable, layout, parts FROM tables WHERE venue_id = ANY($1) AND removed_at IS NULL ORDER BY id', [ids]);
+    const byFloor = new Map<string, { tables: FloorTable[]; joined: JoinedTables[] }>(floors.rows.map((f) => [f.id, { tables: [], joined: [] }]));
     for (const t of tables.rows) {
-      const list = byFloor.get(t.floor_id) ?? [];
-      list.push({ id: t.id, label: t.label, seats: t.seats, minParty: t.min_party, bookable: t.bookable, ...t.layout });
-      byFloor.set(t.floor_id, list);
+      const on = byFloor.get(t.floor_id)!;
+      if (t.parts) on.joined.push({ id: t.id, tables: t.parts, seats: t.seats, minParty: t.min_party });
+      else on.tables.push({ id: t.id, label: t.label, seats: t.seats, minParty: t.min_party, bookable: t.bookable, ...t.layout });
     }
     const byVenue = new Map<string, Floor[]>();
     for (const f of floors.rows) {
       const list = byVenue.get(f.venue_id) ?? [];
-      list.push({ id: f.id, name: f.name, outdoor: f.outdoor, ...(f.north === null ? {} : { north: f.north }), width: f.width, height: f.height, fixtures: f.fixtures, tables: byFloor.get(f.id) ?? [] });
+      const { tables: alone, joined } = byFloor.get(f.id)!;
+      list.push({ id: f.id, name: f.name, outdoor: f.outdoor, ...(f.north === null ? {} : { north: f.north }), width: f.width, height: f.height, fixtures: f.fixtures, tables: alone, ...(joined.length ? { joined } : {}) });
       byVenue.set(f.venue_id, list);
     }
     return rows.map((r) => ({ ...r.doc, ratingSum: r.rating_sum, ratingCount: r.rating_count, floors: byVenue.get(r.id) ?? [] }));
@@ -178,7 +179,7 @@ export class Venues {
       const { rows } = await db.query<VenueRow>(`SELECT id, doc, rating_sum, rating_count FROM venues WHERE state = 'open' AND hex = ANY($1)`, [missing.map((key) => key.slice(4))]);
       const out = new Map<string, Listed[]>(missing.map((key) => [key, []]));
       for (const venue of await this.assemble(db, rows)) {
-        out.get(`hex:${hexOf(venue.location)}`)!.push({ venue: toListed(venue), tables: tablesOf(venue.floors).map(({ id, seats, minParty, bookable }) => ({ id, seats, minParty, bookable })) });
+        out.get(`hex:${hexOf(venue.location)}`)!.push({ venue: toListed(venue), tables: placesOf(venue.floors).map(({ id, seats, minParty, bookable, parts }) => ({ id, seats, minParty, bookable, ...(parts ? { parts } : {}) })) });
       }
       return out;
     });
@@ -229,8 +230,8 @@ export class Venues {
 
   /** Who has which table on one evening, at several venues at once. Carries no names. */
   async claims(db: Db, venueIds: readonly string[], date: string, now: number): Promise<Map<string, Claim[]>> {
-    const { rows } = await db.query<{ venue_id: string; table_id: string; from_at: Date; to_at: Date; status: string; source: string }>(
-      `SELECT venue_id, table_id, lower(during) AS from_at, upper(during) AS to_at, status, source
+    const { rows } = await db.query<{ venue_id: string; tables: string[]; from_at: Date; to_at: Date; status: string; source: string }>(
+      `SELECT venue_id, COALESCE(parts, ARRAY[table_id]) AS tables, lower(during) AS from_at, upper(during) AS to_at, status, source
          FROM reservations
         WHERE venue_id = ANY($1) AND business_date = $2
           AND (status IN ('confirmed', 'seated') OR (status = 'held' AND hold_expires_at > $3))`,
@@ -239,7 +240,7 @@ export class Venues {
     const out = new Map<string, Claim[]>(venueIds.map((id) => [id, []]));
     for (const r of rows) {
       const state: ClaimState = r.source === 'block' ? 'blocked' : r.status === 'held' ? 'held' : r.status === 'seated' ? 'seated' : 'booked';
-      out.get(r.venue_id)!.push({ tableId: r.table_id, from: r.from_at.getTime(), to: r.to_at.getTime(), state });
+      out.get(r.venue_id)!.push(...r.tables.map((tableId) => ({ tableId, from: r.from_at.getTime(), to: r.to_at.getTime(), state })));
     }
     return out;
   }
@@ -279,20 +280,34 @@ export class Venues {
       );
       for (const t of f.tables) {
         const layout: Layout = { shape: t.shape, x: t.x, y: t.y, w: t.w, h: t.h, rot: t.rot, features: t.features, depositOverride: t.depositOverride ?? null };
-        const { rowCount } = await db.query(
-          `INSERT INTO tables (id, venue_id, floor_id, label, seats, min_party, bookable, layout) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-           ON CONFLICT (id) DO UPDATE SET floor_id = $3, label = $4, seats = $5, min_party = $6, bookable = $7, layout = $8, removed_at = NULL
-             WHERE tables.venue_id = $2`,
-          [t.id, venueId, f.id, t.label, t.seats, t.minParty, t.bookable, layout],
-        );
-        // Zero rows means the id belongs to another venue. Refuse rather than touch it.
-        if (rowCount === 0) throw new SentoError('invalid', 'That table belongs to another venue');
+        await this.writeTable(db, venueId, f, t, layout, null);
       }
+      await this.writeJoined(db, venueId, f);
     }
-    await db.query('UPDATE tables SET removed_at = now() WHERE venue_id = $1 AND removed_at IS NULL AND id <> ALL($2)', [venueId, tablesOf(floors).map((t) => t.id)]);
+    await db.query('UPDATE tables SET removed_at = now() WHERE venue_id = $1 AND removed_at IS NULL AND id <> ALL($2)', [venueId, placesOf(floors).map((t) => t.id)]);
     await db.query(
       `DELETE FROM floors f WHERE venue_id = $1 AND id <> ALL($2) AND NOT EXISTS (SELECT 1 FROM tables t WHERE t.floor_id = f.id)`,
       [venueId, floors.map((f) => f.id)],
     );
+  }
+
+  /** The tables on this floor that go together. */
+  async writeJoined(db: Db, venueId: string, floor: Floor): Promise<void> {
+    for (const j of floor.joined ?? []) {
+      const one = asOneTable(floor, j);
+      // Always in the same order, so that two people who are after the same tables wait for each other and do not get stuck.
+      if (one) await this.writeTable(db, venueId, floor, { ...one, bookable: true }, {}, [...j.tables].sort());
+    }
+  }
+
+  private async writeTable(db: Db, venueId: string, floor: Floor, t: FloorTable, layout: Layout | object, parts: string[] | null): Promise<void> {
+    const { rowCount } = await db.query(
+      `INSERT INTO tables (id, venue_id, floor_id, label, seats, min_party, bookable, layout, parts) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+       ON CONFLICT (id) DO UPDATE SET floor_id = $3, label = $4, seats = $5, min_party = $6, bookable = $7, layout = $8, parts = $9, removed_at = NULL
+         WHERE tables.venue_id = $2`,
+      [t.id, venueId, floor.id, t.label, t.seats, t.minParty, t.bookable, layout, parts],
+    );
+    // Zero rows means the id belongs to another venue. Refuse rather than touch it.
+    if (rowCount === 0) throw new SentoError('invalid', 'That table belongs to another venue');
   }
 }
