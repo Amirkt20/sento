@@ -12,6 +12,9 @@ the bill. Restaurants and bars draw their floor plan, set the deposit and run th
 
 *One evening in half a minute. The guest is on the left, the restaurant on the right, and both look at the same room.*
 
+> **I am looking for an investor.** Sento works, from the table you tap to the deposit on the bill. Now I want to take it from
+> one town to millions of guests. [What is ready, and what the money is for](#looking-for-an-investor)
+
 | Open it | What it is |
 | --- | --- |
 | **[Live demo](https://sento-demo.onrender.com/#/tour)** | Both apps next to each other, in your browser. Nothing to install and no account: tap **Look around first**. |
@@ -32,6 +35,7 @@ provinces, and no real money moves.
 [Design](#name-colours-and-drawings) ·
 [Technology](#how-it-is-built) ·
 [Growing](#from-one-town-to-millions-of-guests) ·
+[Investors](#looking-for-an-investor) ·
 [Safety](#safety-and-privacy) ·
 [Run it](#run-it-on-your-own-computer) ·
 [Launch](#before-real-guests-come)
@@ -274,6 +278,36 @@ What it would cost in a month on AWS, in euros, without people, marketing and ta
 
 So the servers are the small part. The guesses behind these numbers are in [what it costs to grow](docs/COSTS.md). The set-up for
 AWS has been validated and tried against a simulated AWS, not yet in a real account.
+
+## Looking for an investor
+
+Sento is built and tested, and runs on one small server, with invented places and test money. To open it for real, and on
+a large scale, I am looking for an investor.
+
+**What is ready**
+
+- The whole product, for guests, for restaurants and bars, and for the manager of the site, in the whole of the
+  Netherlands. [Try it yourself](https://sento-demo.onrender.com/#/tour).
+- A server that booked 105 tables in a second on a machine with two cores, and never gave one table to two parties.
+- The set-up for AWS, with a database for each region, and a calculation of [what it costs to grow](docs/COSTS.md).
+- About 480 tests, which run at every change.
+
+**What the money is for**
+
+- Servers and cloud that grow with the number of guests.
+- Opening for real: a company, a lawyer and a domain.
+- The first real restaurants and bars, town by town.
+- Apps for the App Store and Google Play.
+- More languages and more countries.
+
+**How it can earn**
+
+Sento can keep a small share of each deposit that reaches a restaurant or bar. The guest pays nothing extra. With a million
+guests in a month, about €6.4 million in deposits would go through it. Servers and payments cost 1.3% of that, and each per
+cent on top is about €64,000 in a month, before people, marketing and taxes. This is a calculation from
+[these guesses](docs/COSTS.md#what-it-rests-on), not a result: no real restaurant has used Sento yet.
+
+**Interested?** [Open an issue](https://github.com/Amirkt20/sento/issues/new?title=Investing%20in%20Sento), and we will talk.
 
 ## Safety and privacy
 

@@ -6,6 +6,7 @@ the prices for Germany of 30 December 2026.
 | Guests in a month | 10,000 | 100,000 | 1,000,000 | 10,000,000 |
 | --- | ---: | ---: | ---: | ---: |
 | Tables booked | 3,000 | 30,000 | 300,000 | 3,000,000 |
+| Deposits that reach a venue | 64,000 | 640,000 | 6,400,000 | 64,000,000 |
 | Servers, at least two | 2 | 2 | 2 | 6 |
 | Servers, database, network, pictures, mail | 330 | 340 | 830 | 6,700 |
 | Stripe, for the deposits | 850 | 8,500 | 85,000 | 850,000 |
@@ -14,7 +15,8 @@ the prices for Germany of 30 December 2026.
 
 **Servers are the small part.** Taking the money is nearly all of it: €0.29 for iDEAL, and 1.5% and €0.25 for a card.
 The platform pays that, also when the deposit goes back to the guest. `PLATFORM_FEE_BPS` says what it keeps of a
-deposit that reaches a venue. That is 0 until somebody sets it, so until then every table costs money. 500 is 5%.
+deposit that reaches a venue. That is 0 until somebody sets it, so until then every table costs money. 500 is 5%. With a
+million guests in a month, each per cent is about €64,000.
 
 ## What it rests on
 
